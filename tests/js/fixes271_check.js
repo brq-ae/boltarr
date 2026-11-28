@@ -71,6 +71,7 @@ const click = el => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }
 
 (async () => {
   await sleep(700);
+  require("./told")(w, errors);   // a failure in Boltarr's own window counts too (S-34)
   const toasts = [];
   const realToast = w.showToast; w.showToast = m => { toasts.push(m); };
   // showToast is looked up by name inside the app's files, so wrap the shared one

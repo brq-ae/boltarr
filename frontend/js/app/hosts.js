@@ -507,7 +507,7 @@ async function addLinkFromDetail(ip) {
         if (newList) listEl.replaceWith(newList);
       }
     });
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't add the link", e.message); }
 }
 
 

@@ -65,6 +65,7 @@ const click = el => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }
 
 (async () => {
   await sleep(700);
+  require("./told")(w, errors);   // a failure in Boltarr's own window counts too (S-34)
   w.eval('APP_TZ = "America/New_York"');
 
   // ── F-38: Last seen / First seen in Boltarr's timezone ──

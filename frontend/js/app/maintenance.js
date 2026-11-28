@@ -172,7 +172,7 @@ async function maintSave() {
       : await api("POST", "/api/maintenance-windows", body);
     maintWindows = r.windows || [];
   } catch (e) {
-    alert("Not saved.\n\n" + e.message);
+    tell("Maintenance not saved", e.message);
     return;
   }
   showToast(maintEditing ? "Maintenance saved" : "Maintenance planned");
@@ -185,7 +185,7 @@ async function maintSave() {
 
 async function _maintAct(promise, toast) {
   try { maintWindows = (await promise).windows || []; }
-  catch (e) { alert(e.message); return; }
+  catch (e) { tell("Couldn't change the maintenance", e.message); return; }
   if (toast) showToast(toast);
   renderMaintList();
   _maintAfterChange();

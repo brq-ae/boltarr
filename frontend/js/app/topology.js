@@ -179,8 +179,8 @@ async function addVlan() {
   const tag   = parseInt(document.getElementById("newVlanTag").value);
   const name  = document.getElementById("newVlanName").value.trim();
   const color = document.getElementById("newVlanColor").value;
-  if (!tag || tag < 1 || tag > 4094) return alert("VLAN tag must be 1–4094.");
-  if (!name) return alert("VLAN name is required.");
+  if (!tag || tag < 1 || tag > 4094) return formMsg("newVlanTag", "The VLAN tag must be a number from 1 to 4094.");
+  if (!name) return formMsg("newVlanName", "Enter a name for the VLAN.");
   try {
     const v = await api("POST", "/api/vlans", { tag, name, color });
     allVlans.push(v);
@@ -189,7 +189,7 @@ async function addVlan() {
     document.getElementById("newVlanName").value  = "";
     document.getElementById("newVlanColor").value = "#888888";
     renderVlans();
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't add the VLAN", e.message); }
 }
 
 function openEditVlan(id) {
@@ -213,8 +213,8 @@ async function saveEditVlan() {
   const tag   = parseInt(document.getElementById("editVlanTag").value);
   const name  = document.getElementById("editVlanName").value.trim();
   const color = document.getElementById("editVlanColor").value;
-  if (!tag || tag < 1 || tag > 4094) return alert("VLAN tag must be 1–4094.");
-  if (!name) return alert("VLAN name is required.");
+  if (!tag || tag < 1 || tag > 4094) return formMsg("editVlanTag", "The VLAN tag must be a number from 1 to 4094.");
+  if (!name) return formMsg("editVlanName", "Enter a name for the VLAN.");
   try {
     const v = await api("PUT", `/api/vlans/${id}`, { tag, name, color });
     allVlans = allVlans.map(v2 => v2.id === id ? v : v2);
@@ -222,7 +222,7 @@ async function saveEditVlan() {
     cancelEditVlan();
     renderVlans();
     await refreshAfterSave(loadGraph);
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't save the VLAN", e.message); }
 }
 
 async function deleteVlan(id) {

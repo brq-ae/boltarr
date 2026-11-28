@@ -284,7 +284,7 @@ async function addServiceToHost(ip) {
   const port   = parseInt(document.getElementById("newSvcPort").value) || null;
   const status = document.getElementById("newSvcStatus").value;
   const url    = document.getElementById("newSvcUrl").value.trim() || null;
-  if (!name) return alert("Service name is required.");
+  if (!name) return formMsg("newSvcName", "Enter a name for the service.");
   try {
     const svc = await api("POST", `/api/hosts/${ip}/services`, { name, port, status, url });
     allServices.push(svc);
@@ -297,7 +297,7 @@ async function addServiceToHost(ip) {
       listEl.insertAdjacentHTML("beforeend", svcRowHTML(svc, ip));
     }
     renderServicesTable();
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't add the service", e.message); }
 }
 
 async function deleteSvc(id, hostIp) {
@@ -500,7 +500,7 @@ async function saveServiceModal() {
   const monitored   = document.getElementById("svcModalMonitored").checked;
   const isPublic    = document.getElementById("svcModalPublic").checked;
   const publicName  = document.getElementById("svcModalPublicName").value.trim();
-  if (!name) return alert("Service name is required.");
+  if (!name) return formMsg("svcName", "Enter a name for the service.");
 
   try {
     let svcId;
@@ -536,7 +536,7 @@ async function saveServiceModal() {
     }
     renderServicesTable();
     closeServiceModal();
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't save the service", e.message); }
 }
 
 async function deleteServiceFromModal() {

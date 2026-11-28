@@ -203,7 +203,7 @@ async function saveScanProfile() {
       applyScanProfile();
       showToast("Profile saved");
     });
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't save the profile", e.message); }
 }
 
 async function deleteScanProfile() {
@@ -214,19 +214,19 @@ async function deleteScanProfile() {
   try {
     await api("DELETE", `/api/scan-profiles/${p.id}`);
     await refreshAfterSave(async () => { await loadScanProfiles(); applyScanProfile(); });
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't delete the profile", e.message); }
 }
 
 async function runScanFromBuilder() {
   const id = parseInt(document.getElementById("scanTarget").value);
-  if (!id) return alert("Pick a target subnet.");
+  if (!id) return formMsg("scanTarget", "Pick the subnet to scan.");
   try {
     const { run_id } = await api("POST", `/api/scan/${id}`, _scanOptsFromFields());
     activeRunId = run_id;
     startPolling(id);
     setScanTab("history");
     await refreshAfterSave(async () => { await loadScans(); showToast("Scan started"); });
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't start the scan", e.message); }
 }
 
 async function loadScans() {

@@ -89,10 +89,10 @@ async function renderLoginSettings(keepEdits = false) {
 async function enableLogin() {
   const $ = id => document.getElementById(id);
   const pw = $("loginNewPw").value;
-  if (pw !== $("loginNewPw2").value) return alert("The two passwords don't match.");
+  if (pw !== $("loginNewPw2").value) return formMsg("loginNewPw2", "The two passwords don't match.");
   try {
     await api("POST", "/api/auth/setup", { username: $("loginNewUser").value.trim() || "admin", password: pw });
-  } catch (e) { return alert("Login not turned on: " + e.message); }
+  } catch (e) { return tell("Login not turned on", e.message); }
   showToast("Login is on — this browser stays signed in");
   await renderLoginSettings(true);
   await loadLoginState();
@@ -100,10 +100,10 @@ async function enableLogin() {
 
 async function changeLoginPassword() {
   const $ = id => document.getElementById(id);
-  if ($("loginChgPw").value !== $("loginChgPw2").value) return alert("The two new passwords don't match.");
+  if ($("loginChgPw").value !== $("loginChgPw2").value) return formMsg("loginChgPw2", "The two new passwords don't match.");
   try {
     await api("POST", "/api/auth/password", { current: $("loginCurPw").value, new: $("loginChgPw").value });
-  } catch (e) { return alert("Password not changed: " + e.message); }
+  } catch (e) { return tell("Password not changed", e.message); }
   showToast("Password changed");
   await renderLoginSettings(true);
 }
@@ -131,7 +131,7 @@ async function saveLoginProxy() {
 async function disableLogin() {
   try {
     await api("POST", "/api/auth/disable", { password: document.getElementById("loginOffPw").value });
-  } catch (e) { return alert("Login is still on: " + e.message); }
+  } catch (e) { return tell("Login is still on", e.message); }
   showToast("Login is off");
   await renderLoginSettings(true);
   await loadLoginState();

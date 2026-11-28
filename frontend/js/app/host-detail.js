@@ -396,12 +396,12 @@ async function saveAddHost() {
     device_type: document.getElementById("addHostDeviceType").value,
     notes:       document.getElementById("addHostNotes").value.trim() || null,
   };
-  if (!payload.ip && !payload.hostname) return alert("Enter at least an IP or hostname.");
+  if (!payload.ip && !payload.hostname) return formMsg("addHostIp", "Enter an IP address or a hostname (or both).");
   try {
     await api("POST", "/api/hosts", payload);
     closeAddHost();
     await refreshAfterSave(async () => { await loadHosts(); renderHostsTable(); await loadGraph(); });
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't add the device", e.message); }
 }
 
 // ── Edit host ─────────────────────────────────────────────────────────────────
@@ -474,12 +474,12 @@ async function deleteHost(ip) {
     await api("DELETE", `/api/hosts/${ip}`);
     hideHostDetail();
     await refreshAfterSave(async () => { await loadHosts(); renderHostsTable(); await loadGraph(); });
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't delete the device", e.message); }
 }
 
 function openMergeHost(ip) {
   const others = allHosts.filter(h => h.ip !== ip);
-  if (!others.length) return alert("No other hosts to merge with.");
+  if (!others.length) return tell("Nothing to merge with", "There are no other devices yet.");
   const sel = document.getElementById("mergeTargetIp");
   sel.innerHTML = others.map(h =>
     `<option value="${escHtml(h.ip)}">${h.ip.startsWith("node-") ? "" : escHtml(h.ip) + " — "}${escHtml(hostName(h) || h.device_type || "unknown")}</option>`
@@ -506,7 +506,7 @@ async function saveMergeHost() {
       await loadHosts(); renderHostsTable(); await loadGraph();
       await showHostDetail(ip);
     });
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't merge the devices", e.message); }
 }
 
 async function removeAlias(ip, aliasIp) {
@@ -514,7 +514,7 @@ async function removeAlias(ip, aliasIp) {
   try {
     await api("DELETE", `/api/hosts/${ip}/aliases/${aliasIp}`);
     await refreshAfterSave(async () => { await loadHosts(); renderHostsTable(); await showHostDetail(ip); });
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't remove the second address", e.message); }
 }
 async function saveHostEdit() {
   const originalIp = document.getElementById("editIp").value;
@@ -525,7 +525,7 @@ async function saveHostEdit() {
     try {
       await api("POST", `/api/hosts/${encodeURIComponent(originalIp)}/rename`, { new_ip: newIp });
     } catch (e) {
-      alert("Couldn't change the IP: " + e.message);
+      tell("Couldn't change the IP", e.message);
       return;
     }
   }
@@ -562,7 +562,7 @@ async function saveHostEdit() {
       await loadHosts(); renderHostsTable(); await loadGraph();
       await showHostDetail(ip);
     });
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't save the device", e.message); }
 }
 
 // ── Ports ─────────────────────────────────────────────────────────────────────
@@ -572,7 +572,7 @@ async function addPort(ip) {
   const proto   = document.getElementById("newProto").value;
   const service = document.getElementById("newService").value.trim() || null;
   const version = document.getElementById("newVersion").value.trim() || null;
-  if (!port || port < 1 || port > 65535) return alert("Enter a valid port (1–65535).");
+  if (!port || port < 1 || port > 65535) return formMsg("newPort", "Enter a port number from 1 to 65535.");
   try {
     await api("POST", `/api/hosts/${ip}/ports`, { port, protocol: proto, service, version });
     await refreshAfterSave(async () => {
@@ -580,7 +580,7 @@ async function addPort(ip) {
       await showHostDetail(ip);
       switchDetailTab("ports");
     });
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't add the port", e.message); }
 }
 
 async function deletePort(portId, ip) {

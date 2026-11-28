@@ -355,7 +355,7 @@ async function saveConnection() {
     }});
     applyEdgeVlanStyle(edgeEl);
     closeConnModal();
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't add the link", e.message); }
 }
 
 function closeConnModal() {
@@ -488,7 +488,7 @@ async function saveMultiConnections() {
   closeMultiConnModal();
   clearMultiConnect();
   if (multiConnectMode) toggleMultiConnectMode();
-  if (errors.length) alert("Some links failed:\n" + errors.join("\n"));
+  if (errors.length) tell("Some links couldn't be added", errors.join("\n"));
 }
 
 // ── Layout persistence ────────────────────────────────────────────────────────
@@ -539,7 +539,7 @@ function applySubnetVisibility() {
 
 function arrangeSelectedInGrid(spacing = 90) {
   const sel = cy.$(':selected').filter('node').not('[overlay_conn]');
-  if (sel.length < 2) { alert("Select at least 2 nodes first."); return; }
+  if (sel.length < 2) { showToast("Select at least 2 devices first."); return; }
   const before = _spots();
   const n    = sel.length;
   const cols = Math.ceil(Math.sqrt(n));

@@ -151,12 +151,12 @@ const w = dom.window, d = w.document;
   check(!win().classList.contains("open") && !sent.some(s => s[0] === "DELETE") && row(1), "Escape cancels: nothing deleted");
   await openDel(1);
   check(!box().checked && btn().textContent === "Delete subnet", "reopening starts unticked again");
-  refuseDelete = true; let alerts = []; w.alert = m => alerts.push(String(m));
+  refuseDelete = true; const alerts = []; require("./told")(w, alerts);   // the failure shows in Boltarr's own window (S-34 step 2)
   box().checked = true; box().dispatchEvent(new w.Event("change", { bubbles: true }));
   clickEl(btn()); await sleep(50);
-  check(alerts.some(a => /Error: demo refused/.test(a)) && win().classList.contains("open") && !sent.some(s => s[1] === "/api/hosts") && row(1),
+  check(alerts.some(a => /Couldn't delete the subnet demo refused/.test(a)) && win().classList.contains("open") && !sent.some(s => s[1] === "/api/hosts") && row(1),
     "server refuses: Error shown, window stays, devices untouched");
-  refuseDelete = false; sent.length = 0; alerts = [];
+  w.closeAsk(); refuseDelete = false; sent.length = 0; alerts.length = 0;
   clickEl(btn()); await sleep(100);
   const hostDel = sent.find(s => s[0] === "DELETE" && s[1] === "/api/hosts");
   check(sent.some(s => s[0] === "DELETE" && s[1] === "/api/subnets/1") && !row(1) && !win().classList.contains("open"), "Delete removes the subnet and closes the window");

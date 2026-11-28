@@ -55,6 +55,7 @@ const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true
 const w = dom.window;
 (async () => {
   await sleep(700);
+  require("./told")(w, errors);   // a failure in Boltarr's own window counts too (S-34)
   w.openSettings(); await sleep(400);
   await w.saveSettings(); await sleep(200);
   console.log(JSON.stringify({ put, errors }));

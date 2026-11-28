@@ -59,6 +59,7 @@ const w = dom.window;
   const check = (ok, m) => { console.log(`${ok ? "ok  " : "FAIL"}  ${m}`); if (!ok) process.exitCode = 1; };
   const $ = id => w.document.getElementById(id);
   await sleep(700);
+  require("./told")(w, errors);   // a failure in Boltarr's own window counts too (S-34)
   w.openSettings(); await sleep(400);
   await w.saveSettings(); await sleep(200);
   check(authPuts.length === 0, "login service not sent when unchanged");

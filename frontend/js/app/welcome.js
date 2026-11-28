@@ -57,7 +57,7 @@ async function welcomeStart() {
     }
   } catch (e) {
     btn.disabled = false;
-    return alert("Couldn't save: " + e.message);
+    return tell("Couldn't save", e.message);
   }
   btn.disabled = false;
   await _welcomeFinish();

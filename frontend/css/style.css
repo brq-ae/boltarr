@@ -200,14 +200,18 @@ body {
 .digest-preview-note { color: var(--yellow); font-size: 11.5px; }
 
 /* ── Toast ─────────────────────────────────────────────────────────────────── */
+/* Short notes ("Settings saved"): top middle, over the top bar, where you're looking (S-34) */
 .toast {
-  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px);
-  background: var(--surface3); border: 1px solid var(--border2);
-  color: var(--text); padding: 8px 18px; border-radius: var(--radius);
-  font-size: 12px; pointer-events: none; opacity: 0;
+  position: fixed; top: 8px; left: 50%; transform: translateX(-50%) translateY(-12px);
+  background: var(--surface3); border: 1px solid var(--border2); border-left: 3px solid var(--accent);
+  color: var(--text); padding: 9px 18px; border-radius: var(--radius);
+  font-size: 13px; line-height: 1.4; text-align: center; width: max-content; max-width: min(560px, calc(100vw - 32px));
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.45);
+  pointer-events: none; opacity: 0;
   transition: opacity 0.2s, transform 0.2s; z-index: 9999;
 }
 .toast-show { opacity: 1; transform: translateX(-50%) translateY(0); }
+@media (prefers-reduced-motion: reduce) { .toast { transition: opacity 0.2s; } }
 
 /* ── Top bar ───────────────────────────────────────────────────────────────── */
 .topbar {
@@ -1065,7 +1069,10 @@ tbody td {
 }
 .modal-overlay.open { display: flex; }
 .ask-overlay { z-index: 110; }   /* on top of the window that asked (S-34) */
-.ask-text { font-size: 13px; color: var(--text-2); margin: 0 0 14px; white-space: pre-line; }
+.ask-text { font-size: 13px; color: var(--text-2); margin: 0 0 14px; white-space: pre-line; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
+.form-msg { font-size: 12.5px; color: var(--red); margin: 8px 0 4px; white-space: pre-line; }
+.form-msg:empty { display: none; }
+.svc-detail-panel > .form-msg { margin: 8px 16px 0; }
 .ask-text:empty { display: none; }
 
 .modal {

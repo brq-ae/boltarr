@@ -55,6 +55,7 @@ const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true
 const w = dom.window, d = w.document;
 (async () => {
   await sleep(600);
+  require("./told")(w, errors);   // a failure in Boltarr's own window counts too (S-34)
   check(errors.length === 0, `boots with no errors${errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""}`);
   const A = w.eval("ACTIONS");
   const names = [...d.querySelectorAll("[data-click],[data-change],[data-input]")].map(el => el.dataset.click || el.dataset.change || el.dataset.input);

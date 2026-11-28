@@ -191,11 +191,11 @@ function toggleLinkHostsForm() {
 async function saveHostLink() {
   const src = document.getElementById("linkSrc").value;
   const dst = document.getElementById("linkDst").value;
-  if (!src || !dst || src === dst) return alert("Pick two different hosts.");
+  if (!src || !dst || src === dst) return formMsg(src ? "linkDst" : "linkSrc", "Pick two different hosts.");
   try {
     await api("POST", "/api/connections", { src_ip: src, dst_ip: dst, type: "host-link" });
     await refreshAfterSave(async () => { await loadGraph(); toggleLinkHostsForm(); renderSvcTopology(); });
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't link the hosts", e.message); }
 }
 
 async function deleteSelectedHostLink() {
@@ -268,7 +268,7 @@ async function addSvcDep() {
     renderDepsModal(fromId);
     _refreshPanelDeps();
     if (currentSvcTab === "topology") renderSvcTopology();
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't add the dependency", e.message); }
 }
 
 async function removeSvcDep(depId, svcId) {
@@ -368,17 +368,17 @@ async function loadSvcUptime(id, monitored) {
 async function resetSvcUptime(id) {
   if (!await askConfirm("Reset uptime history for this service?", { text: "Clears its outages and restarts the % from now.", button: "Reset", danger: true })) return;
   try { await api("POST", `/api/services/${id}/uptime/reset`); await refreshAfterSave(() => loadSvcUptime(id, true)); }
-  catch (e) { alert("Error: " + (e.message || e)); }
+  catch (e) { tell("Couldn't reset the uptime history", e.message || String(e)); }
 }
 async function resetHostUptime(ip) {
   if (!await askConfirm("Reset uptime history for this host?", { text: "Clears its outages and restarts the % from now.", button: "Reset", danger: true })) return;
   try { await api("POST", `/api/hosts/${ip}/uptime/reset`); await refreshAfterSave(() => loadHostUptime(ip)); }
-  catch (e) { alert("Error: " + (e.message || e)); }
+  catch (e) { tell("Couldn't reset the uptime history", e.message || String(e)); }
 }
 async function resetAllUptime() {
   if (!await askConfirm("Reset uptime history for ALL services and hosts?", { text: "Clears every outage record and restarts all percentages from now. This can't be undone.", button: "Reset all", danger: true })) return;
-  try { await api("POST", "/api/uptime/reset-all"); alert("Uptime history reset for all services and hosts."); }
-  catch (e) { alert("Error: " + (e.message || e)); }
+  try { await api("POST", "/api/uptime/reset-all"); showToast("Uptime history reset for all services and hosts"); }
+  catch (e) { tell("Couldn't reset the uptime history", e.message || String(e)); }
 }
 
 // The panel's monitor row from the service: tick box, dot + label, Pause button.
@@ -472,7 +472,7 @@ function updateSvcDetailUrlBtn() {
 async function saveSvcDetail() {
   if (!svcDetailId) return;
   const name  = document.getElementById("svcDetailName").value.trim();
-  if (!name) return alert("Service name is required.");
+  if (!name) return formMsg("svcDetailName", "Enter a name for the service.");
   const port  = parseInt(document.getElementById("svcDetailPort").value) || null;
   const proto = document.getElementById("svcDetailProto")?.value || "tcp";
   const url   = document.getElementById("svcDetailUrl").value.trim() || null;
@@ -495,7 +495,7 @@ async function saveSvcDetail() {
     if (currentSvcTab === "topology") renderSvcTopology();
     _setSvcDetailIcon(name);
     showToast("Service saved");
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't save the service", e.message); }
 }
 
 async function deleteSvcDetail() {
@@ -508,7 +508,7 @@ async function deleteSvcDetail() {
     renderServicesTable();
     if (currentSvcTab === "topology") renderSvcTopology();
     hideSvcDetail();
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't delete the service", e.message); }
 }
 
 function renderSvcDetailDeps(svcId) {
@@ -544,7 +544,7 @@ function _unusedContainerIps() {
 function openBulkAddContainers() {
   const containers = _unusedContainerIps();
   if (containers.length === 0) {
-    alert("No container hosts available to import.");
+    tell("No containers to import", "Every device marked as a container already has a service, or none is marked as a container yet.");
     return;
   }
   bulkSelectedIps = new Map();
@@ -659,7 +659,7 @@ async function saveConnEdit() {
     });
     applyEdgeVlanStyle(edge);
     closeEditConn();
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't save the link", e.message); }
 }
 async function deleteConnFromEdit() {
   const connId = document.getElementById("editConnId").value;

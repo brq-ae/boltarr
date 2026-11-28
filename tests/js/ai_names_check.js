@@ -59,6 +59,7 @@ const click = el => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }
 
 (async () => {
   await sleep(700);
+  require("./told")(w, errors);   // a failure in Boltarr's own window counts too (S-34)
 
   // ── F-20: the network's name on hover ──
   await w.loadHosts(); w.renderHostsTable(); await sleep(20);

@@ -40,6 +40,7 @@ async function boot() {
   w.eval(["markdown", "export", "chat", "peek", ...require("./appfiles"), "fitcols", "search"].map(f => fs.readFileSync(`${BOLTARR}/frontend/js/${f}.js`, "utf8")).join("\n;\n"));
   d.dispatchEvent(new w.Event("DOMContentLoaded"));
   await sleep(300);
+  require("./told")(w, st.alerts);   // failures show in Boltarr's own window (S-34 step 2)
   return { w, d, st, toast: () => d.getElementById("_toast")?.textContent || "" };
 }
 

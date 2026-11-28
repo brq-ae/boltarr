@@ -539,7 +539,7 @@ async function saveSettings() {
     _rememberSecrets(saved);   // the new addresses are now the saved ones (F-16)
     try { await saveLoginProxy(); }   // Login & Security → Login service in front (its own server part)
     catch (e) {
-      alert("Everything else was saved, but not the login service settings (Login & Security):\n\n" + e.message);
+      tell("Everything else was saved, but not the login service settings", "Settings → Login & Security → Login service in front:\n\n" + e.message);
       return;                           // the save bar stays, so they can be fixed and saved
     }
     _setDirty(false);
@@ -558,7 +558,7 @@ async function saveSettings() {
     }
     showToast("Settings saved");
   } catch (e) {
-    alert("Settings not saved — nothing was changed.\n\n" + e.message);
+    tell("Settings not saved", "Nothing was changed.\n\n" + e.message);
   }
 }
 
@@ -806,7 +806,7 @@ async function loadMonitorHealth() {
 }
 
 // ms: how long it stays; give errors longer so they can be read (F-44)
-function showToast(msg, ms = 2500) {
+function showToast(msg, ms = 4000) {   // at the top middle (S-34)
   let t = document.getElementById("_toast");
   if (!t) {
     t = document.createElement("div");
@@ -943,7 +943,7 @@ async function _checkRestoreFile(password) {
       return;
     }
     $("restoreBox").hidden = true;
-    alert("This backup can't be restored — nothing was changed.\n\n" + e.message);
+    tell("This backup can't be restored", "Nothing was changed.\n\n" + e.message);
   }
 }
 
@@ -1055,9 +1055,9 @@ async function doFactoryReset() {
   const keep = document.getElementById("resetKeepSettings").checked;
   try {
     await api("POST", "/api/factory-reset", { keep_settings: keep });
-    alert("Factory reset complete." + (keep ? "" : " Settings were reset to defaults too."));
+    await tell("Factory reset complete", keep ? "" : "Settings were reset to defaults too.");
     location.reload();
-  } catch (e) { alert("Reset failed: " + e.message); }
+  } catch (e) { tell("Factory reset failed", e.message); }
 }
 
 registerActions({

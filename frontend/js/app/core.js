@@ -120,11 +120,12 @@ function dialogClose(overlay) {
 
 let _ask = null;   // { resolve, input } while the window is open
 
-function _askOpen(title, { text = "", button = "OK", danger = false, input = null } = {}) {
+function _askOpen(title, { text = "", button = "OK", danger = false, input = null, cancel = true } = {}) {
   if (_ask) _askDone(null);   // a new question replaces one still open
   const $ = id => document.getElementById(id);
   $("askTitle").textContent = title;
   $("askText").textContent = text;
+  $("askCancel").hidden = !cancel;
   const box = $("askInput"), ok = $("askOk");
   box.hidden = !input; box.value = (input && input.value) || ""; box.placeholder = (input && input.placeholder) || "";
   ok.textContent = button;
@@ -142,6 +143,42 @@ function _askDone(answer) {
 }
 function askConfirm(title, opts) { return _askOpen(title, opts).then(a => a === true); }
 function askText(title, opts = {}) { return _askOpen(title, { ...opts, input: opts.input || {} }).then(a => typeof a === "string" ? a : null); }
+// A message with only OK (S-34 step 2), for something that failed or needs reading:
+// tell("Couldn't save the service", e.message). Resolves when it's closed.
+function tell(title, text = "") { return _askOpen(title, { text, cancel: false }).then(() => {}); }
+
+// A problem with what's typed in a form, shown in red inside that form (S-34 step 2), not in
+// a window: the form stays open and the field to fix gets the cursor. Gone as soon as you
+// change something in the form, or close it. formMsg(fieldId, "") clears it.
+function formMsg(fieldId, msg) {
+  const field = document.getElementById(fieldId);
+  if (!field) { if (msg) tell(msg); return; }
+  const scope = field.closest(".modal, .set-card, .detail-tab-panel, #svcTopoToolbar, #svcDetailPanel") || field.parentElement;
+  let el = scope.querySelector(".form-msg");
+  if (!el) {
+    if (!msg) return;
+    el = document.createElement("div");
+    el.className = "form-msg";
+    el.setAttribute("role", "alert");          // screen readers read it out
+    const clear = () => { el.textContent = ""; };
+    scope.addEventListener("input", clear); scope.addEventListener("change", clear);
+    const overlay = scope.closest(".modal-overlay");
+    if (overlay) new MutationObserver(() => { if (!overlay.classList.contains("open")) clear(); })
+      .observe(overlay, { attributes: true, attributeFilter: ["class"] });
+  }
+  // Where: under a one-line form; above the buttons of the part of the window the field is in;
+  // else under the field's row.
+  const line = field.closest(".add-port-form, #linkHostsForm, .svc-detail-header");
+  let spot = null;
+  for (let n = field.parentElement; !line && n && scope.contains(n); n = n.parentElement) {
+    const act = n.querySelector(":scope > .modal-actions") || n.querySelector(".modal-actions");
+    if (act) { spot = act.parentElement === n ? () => act.before(el) : () => n.append(el); break; }
+  }
+  if (line) line.after(el); else if (spot) spot(); else (field.closest(".form-row") || field).after(el);
+  el.textContent = msg;
+  if (msg) field.focus();
+}
+
 function askOk() { _askDone(_ask && _ask.input ? document.getElementById("askInput").value : true); }
 function closeAsk() { _askDone(null); }
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "askInput") { e.preventDefault(); askOk(); } });
@@ -310,14 +347,14 @@ async function confirmDeleteSubnet() {
   const btn = document.getElementById("delSubnetBtn");
   btn.disabled = true;
   try { await api("DELETE", `/api/subnets/${id}`); }
-  catch (e) { btn.disabled = false; return alert("Error: " + e.message); }
+  catch (e) { btn.disabled = false; return tell("Couldn't delete the subnet", e.message); }
   closeDeleteSubnet();
   subnets = subnets.filter(s => s.id !== id);
   hiddenSubnets.delete(id);
   renderSubnetList();
   if (!ips.length) return;
   try { await api("DELETE", "/api/hosts", { ips }); }
-  catch (e) { return alert("The subnet was deleted, but its devices couldn't be: " + e.message); }
+  catch (e) { return tell("The subnet was deleted, but its devices couldn't be", e.message); }
   await refreshAfterSave(async () => { await loadHosts(); renderHostsTable(); await loadGraph(); });
   showToast(`Deleted the subnet and ${ips.length} device${ips.length === 1 ? "" : "s"}`);
 }
@@ -356,9 +393,10 @@ async function saveSubnet() {
   const desc = document.getElementById("subnetDesc").value.trim();
   const dhcp_start = document.getElementById("subnetDhcpStart").value.trim();
   const dhcp_end   = document.getElementById("subnetDhcpEnd").value.trim();
-  if (!name || !cidr) return alert("Name and CIDR are required.");
+  if (!name) return formMsg("subnetName", "Enter a name for the subnet.");
+  if (!cidr) return formMsg("subnetCidr", "Enter the subnet's address range, e.g. 192.168.1.0/24.");
   if ((dhcp_start && !dhcp_end) || (!dhcp_start && dhcp_end))
-    return alert("Enter both ends of the DHCP range, or leave both empty.");
+    return formMsg(dhcp_start ? "subnetDhcpEnd" : "subnetDhcpStart", "Enter both ends of the DHCP range, or leave both empty.");
   try {
     if (id) {
       await api("PUT", `/api/subnets/${id}`, { name, cidr, description: desc, dhcp_start, dhcp_end });
@@ -370,7 +408,7 @@ async function saveSubnet() {
       await loadSubnets();
       await loadHosts(); renderHostsTable();   // classification may have changed
     });
-  } catch (e) { alert("Error: " + e.message); }
+  } catch (e) { tell("Couldn't save the subnet", e.message); }
 }
 
 // ── Scanning ──────────────────────────────────────────────────────────────────
@@ -383,7 +421,7 @@ async function triggerScan(subnetId) {
     renderSubnetList();           // the row's Scan turns into Stop
     startPolling(subnetId);
   } catch (e) {
-    alert("Scan error: " + e.message);
+    tell("Couldn't start the scan", e.message);
   }
 }
 
@@ -419,7 +457,7 @@ async function probeHost(ip) {
     startProbePolling(run_id, ip);
     refreshAfterSave(loadScans);   // show the probe in Scan Log live (like a scan), not only when done
   } catch (e) {
-    alert("Probe error: " + e.message);
+    tell("Couldn't check the device", e.message);
   }
 }
 

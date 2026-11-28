@@ -70,6 +70,7 @@ const rowOf = id => toggle(id)?.closest("tr");
 const click = el => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
 (async () => {
   await sleep(700);
+  require("./told")(w, errors);   // a failure in Boltarr's own window counts too (S-34)
   await w.loadServicesData(); w.renderServicesTable(); await sleep(30);
 
   // F-29: monitoring on, nothing to check
