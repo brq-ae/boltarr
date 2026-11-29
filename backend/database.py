@@ -443,6 +443,13 @@ def init_db(path=None):
                 last_seen      TEXT,
                 UNIQUE(host_id, username, fingerprint)
             )""",
+            # S-17: your table layout (column widths as a scale of the normal width, and the
+            # columns you hid, showed or pinned), one row per table, so it follows you to every device
+            """CREATE TABLE IF NOT EXISTS ui_layout (
+                tbl     TEXT PRIMARY KEY,
+                data    TEXT NOT NULL,
+                updated TEXT
+            )""",
             # your choice for a found key: 'known' (I know this one) or 'remove' (next run removes it)
             """CREATE TABLE IF NOT EXISTS ssh_key_marks (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,

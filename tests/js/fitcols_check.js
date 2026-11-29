@@ -34,10 +34,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   setW("hostsTable", 360);
   check(auto(H).join() === "os,vendor,notes,ports,seen,type" && !auto(H).includes("mac"), `phone: all but IP + Hostname (MAC already user-hidden) (${auto(H)})`);
   check(H.style.minWidth === "354px", `phone fits without scrolling (${H.style.minWidth})`);
-  check(H.querySelector("th.col-host").style.width === "" && H.querySelector("th.td-ip").style.width === "180px", "Hostname takes the leftover width, others fixed");
+  check(H.querySelector("th.col-host").style.width === "" && H.querySelector("th.td-ip").style.width === "180px", "the last column you can see (here Hostname) takes the leftover width, others fixed");
 
   // Menu: pins + dimmed rows
-  const label = k => d.querySelector(`#colMenu input[data-col="${k}"]`).closest("label");
+  const label = k => d.querySelector(`#colMenu input[data-col="${k}"]`).closest(".cm-row");   // S-17: one row per column
   check(!label("host").querySelector(".col-pin") && label("os").querySelector(".col-pin"), "📌 only on columns that can auto-hide");
   check(label("os").classList.contains("auto-hidden") && !label("mac").classList.contains("auto-hidden"), "auto-hidden rows dimmed; user-hidden MAC isn't");
   // Pin Notes on the vertical monitor

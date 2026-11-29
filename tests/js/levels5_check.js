@@ -30,7 +30,7 @@ async function boot(level, data = {}, store = {}) {
   await sleep(200);
   const ht = d.getElementById("hostsTable"), st = d.getElementById("servicesTable");
   const hid = (t, pre, ks) => ks.filter(k => t.classList.contains(pre + k));
-  const menuOrder = id => [...d.getElementById(id).children].map(n => n.matches(".col-menu-head") ? "|" : n.querySelector("input").dataset.col).join(",");
+  const menuOrder = id => [...d.getElementById(id).children].filter(n => n.querySelector && n.querySelector("input") || n.matches(".col-menu-head")).map(n => n.matches(".col-menu-head") ? "|" : n.querySelector("input").dataset.col).join(",");
   const ticked = (id, k) => d.querySelector(`#${id} input[data-col="${k}"]`).checked;
   const tick = (id, k, on) => { const cb = d.querySelector(`#${id} input[data-col="${k}"]`); cb.checked = on; cb.dispatchEvent(new w.Event("change", { bubbles: true })); };
   const H = ["host", "mac", "vendor", "type", "os", "ports", "seen", "notes"], S = ["icon", "desc", "host", "ps", "mon", "pub", "url"];

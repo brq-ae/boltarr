@@ -59,7 +59,7 @@ async function boot(level, data = {}, store = {}) {
   check(b.hid(b.$("#setCaDigestAi")) && b.hid(b.$("#setCaDigestAiModel")) && !b.hid(b.$('[data-click="previewDigest"]')), "…digest: AI summary line hidden, Preview digest stays");
   check(!b.hid(b.$("#setTabBtn-ai")) && !b.hid(b.$("#setTabBtn-statuspage")), "…Settings AI and Status page tabs still show (to set them up)");
   check(b.svcHidden(), "Basic, status page off: Services Public column hidden");
-  const order = [...b.d.getElementById("svcColMenu").children].map(n => n.matches(".col-menu-head") ? "|" : n.querySelector("input").dataset.col).join(",");
+  const order = [...b.d.getElementById("svcColMenu").children].filter(n => n.querySelector && n.querySelector("input") || n.matches(".col-menu-head")).map(n => n.matches(".col-menu-head") ? "|" : n.querySelector("input").dataset.col).join(",");
   check(order === "icon,host,ps,mon,url,|,desc,pub", `…listed under More at Intermediate in Columns ▾ (${order})`);
   await b.w.openAddService(); await sleep(20);
   check(b.hid(b.$("#svcModalPublic")), "…Service window: Show publicly hidden");

@@ -190,8 +190,66 @@ const _LEVEL_COLS = {
     ready: { pub: "sp" },   // shown as usual (no tag) once the status page is on
   },
 };
-const _colList = k => { try { return JSON.parse(localStorage.getItem(k) || "[]"); } catch (_) { return []; } };
-const _colSave = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
+// ── Table layout (S-17): your column choices live in Boltarr ──────────────────
+// Per table: widths (a scale of each column's normal width), and the columns you hid,
+// showed or pinned. Kept in Boltarr so every device gets them; this browser keeps a
+// copy (the old localStorage keys) only so tables draw before Boltarr answers. The
+// first browser to open this version copies its choices up once.
+const colStore = (() => {
+  const T = { hostsTable: "hosts", servicesTable: "services", subnetsTable: "subnets", iphTable: "iphistory" };
+  const KEYS = {        // the browser-copy key per table and part
+    hosts:    { hidden: "boltarr.hostsHiddenCols", shown: "boltarr.hostsShownCols", pinned: "boltarr.hostsPinnedCols", widths: "boltarr.hostsColWidths" },
+    services: { hidden: "boltarr.svcHiddenCols", shown: "boltarr.svcShownCols", pinned: "boltarr.svcPinnedCols", widths: "boltarr.svcColWidths" },
+    subnets:  { hidden: "boltarr.subnetsHiddenCols", shown: "boltarr.subnetsShownCols", pinned: "boltarr.subnetsPinnedCols", widths: "boltarr.subnetsColWidths" },
+    iphistory: { hidden: "boltarr.iphHiddenCols", shown: "boltarr.iphShownCols", pinned: "boltarr.iphPinnedCols", widths: "boltarr.iphColWidths" },
+  };
+  const BY_KEY = {};
+  for (const [t, parts] of Object.entries(KEYS)) for (const [f, k] of Object.entries(parts)) BY_KEY[k] = [t, f];
+  const read = (k, empty) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v ?? empty; } catch (_) { return empty; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
+  const mem = {};
+  for (const [t, parts] of Object.entries(KEYS))
+    mem[t] = { hidden: read(parts.hidden, []), shown: read(parts.shown, []), pinned: read(parts.pinned, []), widths: read(parts.widths, {}) };
+  const timers = {};
+  let failedOnce = false;
+  function push(t) {
+    clearTimeout(timers[t]);
+    timers[t] = setTimeout(async () => {      // one save when you've finished, not one per tap
+      try { await api("PUT", `/api/ui/layout/${t}`, mem[t]); }
+      catch (e) { if (!failedOnce) { failedOnce = true; showToast("Couldn't save your column choices in Boltarr; they're kept in this browser for now."); } }
+    }, 500);
+  }
+  function set(t, f, v) {
+    mem[t][f] = v; write(KEYS[t][f], v); push(t);
+  }
+  const empty = l => !l.hidden.length && !l.shown.length && !l.pinned.length && !Object.keys(l.widths).length;
+  async function load() {
+    let server;
+    try { server = await api("GET", "/api/ui/layout"); } catch (_) { return; }
+    let copied = false;
+    for (const t of Object.keys(KEYS)) {
+      let l = server[t];
+      if (!l && !empty(mem[t])) {               // first time on this version: copy this browser's choices up once
+        try { const r = await api("PUT", `/api/ui/layout/${t}?if_empty=true`, mem[t]); l = r.layout; copied = copied || r.saved; }
+        catch (_) { continue; }
+      }
+      if (!l) continue;
+      for (const f of ["hidden", "shown", "pinned"]) { mem[t][f] = Array.isArray(l[f]) ? l[f] : []; write(KEYS[t][f], mem[t][f]); }
+      mem[t].widths = l.widths && typeof l.widths === "object" ? l.widths : {}; write(KEYS[t].widths, mem[t].widths);
+    }
+    window.applyHiddenCols?.(); window.applySvcHiddenCols?.(); window.fitColumns?.();
+    if (copied) showToast("Your column choices now follow you on every device");
+  }
+  return {
+    load, table: id => T[id] || id,
+    list: k => { const [t, f] = BY_KEY[k] || []; return t ? [...mem[t][f]] : read(k, []); },
+    save: (k, v) => { const [t, f] = BY_KEY[k] || []; if (t) set(t, f, v); else write(k, v); },
+    widths: id => ({ ...mem[T[id] || id].widths }),
+    setWidths: (id, w) => set(T[id] || id, "widths", w),
+  };
+})();
+const _colList = k => colStore.list(k);
+const _colSave = (k, v) => colStore.save(k, v);
 
 const _colReady = (c, k) => !!(c.ready && c.ready[k] && featureReady(c.ready[k]));
 // Columns the level hides right now (before your own choices); ones holding data you set show
@@ -227,7 +285,8 @@ function syncLevelColMenu(table) {
   const c = _LEVEL_COLS[table], menu = document.getElementById(c.menu);
   if (!menu) return;
   const hidden = hiddenColsFor(table), byLevel = levelHiddenCols(table);
-  const labels = [...menu.querySelectorAll(":scope > label")];
+  // each column is a row (fitcols.js: checkbox, pin, width); only rows with a checkbox move
+  const labels = [...menu.querySelectorAll(":scope > .cm-row, :scope > label")].filter(r => r.querySelector("input"));
   labels.forEach((l, i) => { if (l.dataset.i === undefined) l.dataset.i = i; });
   labels.sort((a, b) => a.dataset.i - b.dataset.i);
   let head = menu.querySelector(":scope > .col-menu-head");
@@ -240,10 +299,12 @@ function syncLevelColMenu(table) {
   const more = labels.filter(l => byLevel.includes(l.querySelector("input").dataset.col));
   [...main, ...(more.length ? [head] : []), ...more].forEach(n => menu.appendChild(n));
   if (!more.length) head.remove();
+  const foot = menu.querySelector(":scope > .col-menu-foot");   // Column widths… + the note stay last (S-17)
+  if (foot) menu.appendChild(foot);
   labels.forEach(l => {
     const k = l.querySelector("input").dataset.col;
     l.querySelector("input").checked = !hidden.includes(k);
-    l.querySelector(":scope > .lvl-tag")?.remove();
+    l.querySelector(".lvl-tag")?.remove();
     const inUse = viewLevel() === "basic" && c.basic.includes(k) && !byLevel.includes(k) && !_colReady(c, k);
     if (inUse) {
       const tag = document.createElement("span");

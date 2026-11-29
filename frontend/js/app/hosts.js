@@ -387,6 +387,7 @@ function sortTable(col) {
   sortDir = sortCol === col ? -sortDir : 1;
   sortCol = col;
   document.querySelectorAll("thead th").forEach(th => th.classList.remove("sort-active"));
+  window.markSort?.("hostsTable", sortCol, sortDir);
   renderHostsTable();
 }
 
@@ -569,6 +570,7 @@ function setIpHistoryStatus(st) { _iphStatus = st; renderIpHistory(); }
 
 function sortIpHistory(key) {
   _iphSort = _iphSort.key === key ? { key, dir: -_iphSort.dir } : { key, dir: key === "days" ? -1 : 1 };
+  window.markSort?.("iphTable", key, _iphSort.dir);
   renderIpHistory();
 }
 
@@ -639,14 +641,14 @@ function renderIpHistory() {
       : r.status === "in_use" ? (r.online === 1 ? "online now" : "today")
       : `<span title="${escHtml(fmtLocal(r.last_seen))}">${_iphDaysText(r.days)}</span>`;
     return `<tr class="${r.host_ip ? "iph-row-link" : "iph-row-never"}" ${r.host_ip ? `data-host="${escHtml(r.host_ip)}"` : ""}>
-      <td><span class="iph-badge ${st.cls}">${st.label}</span></td>
-      <td class="td-ip">${escHtml(r.ip)}</td>
-      <td>${seen}</td>
-      <td>${escHtml(r.display_name ?? r.hostname ?? "")}</td>
-      <td class="td-mac">${escHtml(r.mac || "")}</td>
-      <td>${escHtml(r.vendor || "")}</td>
-      <td>${r.first_seen ? escHtml(fmtLocal(r.first_seen)) : ""}</td>
-      <td class="text-3">${note.join(" · ")}</td>
+      <td class="col-iph-status"><span class="iph-badge ${st.cls}">${st.label}</span></td>
+      <td class="td-ip col-iph-ip">${escHtml(r.ip)}</td>
+      <td class="col-iph-seen">${seen}</td>
+      <td class="col-iph-host">${escHtml(r.display_name ?? r.hostname ?? "")}</td>
+      <td class="td-mac col-iph-mac">${escHtml(r.mac || "")}</td>
+      <td class="col-iph-vendor">${escHtml(r.vendor || "")}</td>
+      <td class="col-iph-first">${r.first_seen ? escHtml(fmtLocal(r.first_seen)) : ""}</td>
+      <td class="text-3 col-iph-notes">${note.join(" · ")}</td>
     </tr>`;
   }).join("");
   tbody.querySelectorAll("tr[data-host]").forEach(tr =>

@@ -545,6 +545,9 @@ select:disabled { opacity: .5; cursor: not-allowed; }
   overflow: auto;
   padding: 10px 14px;
 }
+/* The header row sticks at the very top of the scrolling area, not below its 10px
+   padding, so no strip of the rows shows above it while you scroll */
+.table-wrap thead th { top: -10px; }
 
 table {
   width: 100%;
@@ -2046,10 +2049,9 @@ table.fit-cols .port-list, table.fit-cols .svc-port-status { flex-wrap: nowrap; 
 #servicesTable.auto-icon .col-svc-icon, #servicesTable.auto-ps .col-svc-ps, #servicesTable.auto-mon .col-svc-mon,
 #servicesTable.auto-pub .col-svc-pub, #servicesTable.auto-url .col-svc-url { display: none; }
 /* IP History has no Columns menu: fixed widths, scrolls sideways when narrow */
-#iphTable { min-width: 900px; }
-#iphTable th:nth-child(1) { width: 96px; }  #iphTable th:nth-child(2) { width: 130px; }
-#iphTable th:nth-child(3) { width: 110px; } #iphTable th:nth-child(5) { width: 150px; }
-#iphTable th:nth-child(6) { width: 150px; } #iphTable th:nth-child(7) { width: 130px; }
+/* IP History fits like the other tables (S-17): its columns hide by room, widths are yours */
+#iphTable.auto-notes .col-iph-notes, #iphTable.auto-first .col-iph-first, #iphTable.auto-vendor .col-iph-vendor,
+#iphTable.auto-mac .col-iph-mac, #iphTable.auto-seen .col-iph-seen { display: none; }
 /* Columns ▾: 📌 pin + "hidden for now" */
 .col-menu-wrap .col-menu { min-width: 210px; }
 .col-menu label .col-pin {
@@ -2059,8 +2061,6 @@ table.fit-cols .port-list, table.fit-cols .svc-port-status { flex-wrap: nowrap; 
 .col-menu label .col-pin:hover { opacity: .7; }
 .col-menu label .col-pin.on { filter: none; opacity: 1; }
 .col-menu label.auto-hidden { color: var(--text-3); }
-.col-menu label.auto-hidden::after { content: "hidden: no room"; font-size: 10px; color: var(--text-3); margin-left: 6px; order: 1; }
-.col-menu label.auto-hidden .col-pin { order: 2; }
 /* Columns ▾: the ones your view level hides, under their own heading (S-15) */
 .col-menu .col-menu-head {
   margin: 6px 2px 2px; padding: 7px 6px 3px; border-top: 1px solid var(--border2);
@@ -2241,9 +2241,10 @@ table.fit-cols .port-list, table.fit-cols .svc-port-status { flex-wrap: nowrap; 
   border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; white-space: nowrap; }
 .filter-chip .btn-icon { width: 18px; height: 18px; font-size: 13px; color: var(--accent); }
 .subnets-hint { font-size: 11px; }
-@media (max-width: 1100px) { #subnetsTable .col-sub-pool { display: none; } .subnets-hint { display: none; } }
-@media (max-width: 700px)  { #subnetsTable .col-sub-scan { display: none; } }
-@media (max-width: 480px)  { #subnetsTable .col-sub-cidr { display: none; } }
+@media (max-width: 1100px) { .subnets-hint { display: none; } }
+/* S-17: Subnets columns hide by room, like Hosts and Services (fitcols.js) */
+#subnetsTable.auto-pool .col-sub-pool, #subnetsTable.auto-scan .col-sub-scan, #subnetsTable.auto-cidr .col-sub-cidr { display: none; }
+#subnetsTable.fit-cols td.col-sub-act { overflow: visible; }   /* its ⋮ menu opens below the cell */
 /* AI history (AI Tier 3): "Earlier (N)" under AI results, and its settings */
 .ai-earlier { margin-top: 6px; font-size: 11.5px; }
 .ai-earlier > summary { cursor: pointer; color: var(--text-3); font-size: 11px; }
@@ -2539,3 +2540,71 @@ html[data-level="basic"] [data-more], html[data-level="intermediate"] [data-more
 .ssh-tag { display: inline-block; font-size: 10px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--border2); color: var(--text-2); margin-left: 4px; }
 .ssh-tag.warn { border-color: var(--yellow); color: var(--yellow); }
 .btn-link { background: none; border: none; padding: 0; color: var(--accent); font: inherit; font-size: 11px; cursor: pointer; text-decoration: underline; }
+
+/* S-17: column widths. A faint line on each column's right edge; a wider invisible grab
+   area (24px); the line shows clearly on hover, keyboard focus or while dragging.
+   Only with a mouse: on touch screens Columns ▾ → Column widths… does it. */
+/* (the th is already position: sticky, which anchors the handle; each sticky th is its own layer,
+   so the 24px grab area stays inside its own column, the line on the edge) */
+.col-resize { position: absolute; top: 0; bottom: 0; right: 0; width: 24px; z-index: 2; cursor: col-resize;
+  touch-action: none; display: flex; justify-content: flex-end; }
+.col-resize::before { content: ""; width: 1px; height: 100%; background: var(--border); transition: background .15s, width .15s; }
+thead th:hover > .col-resize::before, .col-resize:focus-visible::before, th.resizing > .col-resize::before { background: var(--accent); width: 3px; }
+.col-resize:focus-visible { outline: none; }
+.col-resize:focus-visible::before { box-shadow: 0 0 0 2px var(--accent); }
+@media not all and (hover: hover) and (pointer: fine) { .col-resize { display: none; } }
+@media (prefers-reduced-motion: reduce) { .col-resize::before { transition: none; } }
+/* sortable headers are buttons, so the keyboard can sort too */
+.th-sort { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-transform: inherit;
+  letter-spacing: inherit; cursor: pointer; text-align: inherit; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.th-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+
+/* Columns ▾ (S-17): one row per column (show · pin · width), scrolls inside, never past the
+   visible area; a sheet above the bottom bar on phones */
+.col-menu-wrap .col-menu { min-width: 350px; padding: 0 6px; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 34px; }
+.cm-head, .cm-row { display: grid; grid-template-columns: minmax(0, 1fr) 30px 108px; align-items: center; gap: 2px; }
+.cm-head { position: sticky; top: 0; z-index: 1; background: var(--surface2); padding: 8px 2px 5px; border-bottom: 1px solid var(--border);
+  font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); }
+.cm-head span:nth-child(2) { text-align: center; }
+.cm-head span:nth-child(3) { text-align: center; }
+.cm-close { display: none; }
+.cm-row { border-radius: 5px; padding: 1px 0; }
+.cm-row:hover { background: var(--surface3); }
+.col-menu .cm-row > label { padding: 4px 6px; min-width: 0; }
+.col-menu .cm-row > label:hover { background: none; }
+.cm-label-plain { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 27px; font-size: 12px; min-width: 0; }
+.cm-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cm-note { font-size: 10px; color: var(--text-3); white-space: nowrap; }
+.cm-note:empty { display: none; }
+.cm-row.auto-hidden .cm-name { color: var(--text-3); }
+.cm-row .col-pin { width: 28px; height: 28px; background: none; border: 0; border-radius: 5px; cursor: pointer; padding: 0;
+  font-size: 12px; filter: grayscale(1); opacity: .35; justify-self: center; }
+.cm-row .col-pin:hover { opacity: .75; background: var(--surface2); }
+.cm-row .col-pin.on { filter: none; opacity: 1; }
+.cm-row .col-pin:focus-visible, .cw-ctl button:focus-visible, .cw-reset:focus-visible, .cm-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cw-ctl { display: flex; align-items: center; justify-content: center; gap: 2px; }
+.cw-ctl button, .cw-reset, .cm-close { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: var(--radius-sm);
+  font: inherit; cursor: pointer; }
+.cw-ctl button { width: 26px; height: 26px; font-size: 14px; line-height: 1; padding: 0; }
+.cw-ctl button[aria-disabled="true"], .cw-reset[aria-disabled="true"] { opacity: .35; cursor: default; }
+.cw-val { width: 42px; text-align: center; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.cw-val.changed { color: var(--accent); }
+.cw-auto { text-align: center; font-size: 11px; color: var(--text-3); }
+.cw-cell .cw-auto { display: none; }
+.cm-row.is-filler .cw-ctl { display: none; }
+.cm-row.is-filler .cw-cell .cw-auto { display: block; }
+.col-menu-foot { position: sticky; bottom: 0; background: var(--surface2); border-top: 1px solid var(--border); padding: 6px 2px 8px; margin-top: 2px; }
+.cm-status { font-size: 11px; color: var(--text-2); padding: 0 4px 4px; }
+.cm-status:empty { display: none; }
+.cm-foot-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cw-reset { font-size: 11.5px; padding: 4px 10px; }
+.cw-note { font-size: 10.5px; color: var(--text-3); }
+@media (max-width: 799px) {
+  .col-menu-wrap .col-menu.open { position: fixed; left: 8px; right: 8px; top: auto; bottom: calc(64px + env(safe-area-inset-bottom));
+    max-height: 70vh; min-width: 0; z-index: 31; border-radius: 12px; }
+  .cm-head, .cm-row { grid-template-columns: minmax(0, 1fr) 40px 132px; }
+  .cm-close { display: block; position: absolute; right: 2px; top: 3px; width: 34px; height: 30px; font-size: 18px; padding: 0; }
+  .cm-head { padding-right: 40px; }
+  .cw-ctl button, .cm-row .col-pin { width: 36px; height: 36px; }
+  .cw-val { width: 48px; }
+}

@@ -828,6 +828,7 @@ function stopMonitorPolling() {
 function sortServices(col) {
   svcSortDir = svcSortCol === col ? -svcSortDir : 1;
   svcSortCol = col;
+  window.markSort?.("servicesTable", svcSortCol, svcSortDir);
   renderServicesTable();
 }
 

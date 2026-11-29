@@ -224,6 +224,10 @@
             <select id="iphSubnet" class="search-input" style="max-width:220px;flex-shrink:0" data-change="loadIpHistory"></select>
             <input type="text" class="search-input" id="iphFilter" placeholder="Filter by IP, hostname, MAC…" data-input="renderIpHistory">
             <span class="host-count" id="iphCount"></span>
+            <div class="col-menu-wrap">
+              <button class="btn" id="iphColMenuBtn" style="font-size:11px;padding:5px 11px">Columns ▾</button>
+              <div id="iphColMenu" class="col-menu"></div>
+            </div>
             <div class="export-wrap" data-more>
               <button class="btn" data-export-btn style="font-size:11px;padding:5px 11px" title="Download the rows shown, all columns">⤓ Export ▾</button>
               <div class="col-menu">
@@ -239,14 +243,14 @@
             <table id="iphTable">
               <thead>
                 <tr>
-                  <th>Status</th>
-                  <th class="td-ip" data-click="sortIpHistory" data-args='["ip"]'>IP</th>
-                  <th data-click="sortIpHistory" data-args='["days"]'>Last seen</th>
-                  <th>Hostname</th>
-                  <th class="td-mac">MAC</th>
-                  <th>Vendor</th>
-                  <th>First seen</th>
-                  <th>Notes</th>
+                  <th class="col-iph-status">Status</th>
+                  <th class="td-ip col-iph-ip" data-click="sortIpHistory" data-args='["ip"]'>IP</th>
+                  <th class="col-iph-seen" data-click="sortIpHistory" data-args='["days"]'>Last seen</th>
+                  <th class="col-iph-host">Hostname</th>
+                  <th class="td-mac col-iph-mac">MAC</th>
+                  <th class="col-iph-vendor">Vendor</th>
+                  <th class="col-iph-first">First seen</th>
+                  <th class="col-iph-notes">Notes</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -261,7 +265,11 @@
         <div class="table-toolbar">
           <span class="host-count" id="subnetCount"></span>
           <span class="text-3 subnets-hint">Click a row to edit it. Pool use counts addresses seen in the last 7 days.</span>
-          <button class="btn btn-primary" style="font-size:11px;padding:5px 11px;margin-left:auto" data-click="openAddSubnet">+ Add subnet</button>
+          <div class="col-menu-wrap" style="margin-left:auto">
+            <button class="btn" id="subColMenuBtn" style="font-size:11px;padding:5px 11px">Columns ▾</button>
+            <div id="subColMenu" class="col-menu"></div>
+          </div>
+          <button class="btn btn-primary" style="font-size:11px;padding:5px 11px" data-click="openAddSubnet">+ Add subnet</button>
         </div>
         <div class="table-wrap">
           <table id="subnetsTable">

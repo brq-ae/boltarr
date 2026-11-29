@@ -26,7 +26,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(200);
   d.getElementById("colMenuBtn").click(); await sleep(5);
   const m = d.getElementById("colMenu"), r = m.getBoundingClientRect();
-  check(m.classList.contains("open") && r.left >= 8 && r.right <= 382, `Columns menu inside the screen (left ${r.left}, right ${r.right})`);
+  // S-17: on a phone Columns ▾ is a sheet pinned to both screen edges by CSS (left/right 8px), so it isn't nudged
+  check(m.classList.contains("open") && !m.style.right && !m.style.maxWidth && !m.style.maxHeight
+    && /@media \(max-width: 799px\)[^]*\.col-menu-wrap \.col-menu\.open \{ position: fixed; left: 8px; right: 8px;/.test(fs.readFileSync(`${BOLTARR}/frontend/css/style.css`, "utf8")),
+    "Columns menu on a phone: a sheet from edge to edge (8px gaps), left to the CSS");
   d.querySelector('[data-export-btn]').click(); await sleep(5);
   const e = d.querySelector(".export-wrap .col-menu"), er = e.getBoundingClientRect();
   check(e.classList.contains("open") && er.left >= 8, `Export menu inside the screen (left ${er.left})`);

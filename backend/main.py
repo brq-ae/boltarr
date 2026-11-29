@@ -1287,6 +1287,64 @@ async def deploy_link_done(code: str, request: Request):
     return {"ok": True, **result}
 
 
+# ── Table layout (S-17) ───────────────────────────────────────────────────────
+# Column widths (a scale of each column's normal width, so every screen still fits)
+# and the columns you hid, showed or pinned, per table. Kept in Boltarr so they follow
+# you to every device; the page keeps a copy only to draw tables before this loads.
+_LAYOUT_TABLES = ("hosts", "services", "subnets", "iphistory")
+_COL_KEY = re.compile(r"[a-z_]{1,24}")
+
+
+class LayoutTableIn(BaseModel):
+    widths: dict[str, float] = Field(default_factory=dict, max_length=20)
+    hidden: list[str] = Field(default_factory=list, max_length=20)
+    shown: list[str] = Field(default_factory=list, max_length=20)
+    pinned: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("hidden", "shown", "pinned")
+    @classmethod
+    def _keys(cls, v):
+        if any(not _COL_KEY.fullmatch(k) for k in v):
+            raise ValueError("unknown column name")
+        return list(dict.fromkeys(v))
+
+    @field_validator("widths")
+    @classmethod
+    def _widths(cls, v):
+        out = {}
+        for k, x in v.items():
+            if not _COL_KEY.fullmatch(k) or x != x or x in (float("inf"), float("-inf")):
+                raise ValueError("unknown column name or width")
+            x = round(min(3.0, max(0.5, x)) * 100) / 100        # 0.5–3× the normal width, in steps of 1 %
+            if x != 1.0:
+                out[k] = x
+        return out
+
+
+@app.get("/api/ui/layout")
+def get_ui_layout():
+    with get_conn() as conn:
+        rows = conn.execute("SELECT tbl, data FROM ui_layout").fetchall()
+    return {r["tbl"]: json.loads(r["data"]) for r in rows if r["tbl"] in _LAYOUT_TABLES}
+
+
+@app.put("/api/ui/layout/{tbl}")
+def put_ui_layout(tbl: str, data: LayoutTableIn, if_empty: bool = False):
+    """Save one table's layout. if_empty=1: only when Boltarr has none yet (the first
+    browser's choices are copied up once; later browsers keep what Boltarr has)."""
+    if tbl not in _LAYOUT_TABLES:
+        raise HTTPException(404, "Unknown table")
+    with get_conn() as conn:
+        have = conn.execute("SELECT data FROM ui_layout WHERE tbl=?", (tbl,)).fetchone()
+        if if_empty and have:
+            return {"saved": False, "layout": json.loads(have["data"])}
+        conn.execute("""INSERT INTO ui_layout (tbl, data, updated) VALUES (?,?,datetime('now'))
+                        ON CONFLICT(tbl) DO UPDATE SET data=excluded.data, updated=excluded.updated""",
+                     (tbl, json.dumps(data.model_dump())))
+        conn.commit()
+    return {"saved": True, "layout": data.model_dump()}
+
+
 @app.get("/api/hosts/{ip}/ssh-status")
 def host_ssh_status(ip: str):
     """Per user on this device: installed / out of date / not recorded, and keys found there (S-35)."""
