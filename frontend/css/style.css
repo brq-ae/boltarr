@@ -2608,3 +2608,21 @@ thead th:hover > .col-resize::before, .col-resize:focus-visible::before, th.resi
   .cw-ctl button, .cm-row .col-pin { width: 36px; height: 36px; }
   .cw-val { width: 48px; }
 }
+
+/* Topology → Subnets ▾ (S-19) */
+.map-subnets-wrap { margin-left: 0; }
+#mapSubnetsBtn.has-hidden { border-color: var(--accent); color: var(--accent); }
+#mapSubnetsMenu { min-width: 360px; }
+.ms-head { grid-template-columns: minmax(0, 1fr) 60px; }
+.ms-head span:nth-child(2) { text-align: right; padding-right: 8px; }
+.ms-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 60px; align-items: center; width: 100%; gap: 4px;
+  background: none; border: 0; border-radius: 5px; color: var(--text); font: inherit; font-size: 12px; text-align: left;
+  padding: 6px 6px; cursor: pointer; min-height: 30px; }
+.ms-row:hover { background: var(--surface3); }
+.ms-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ms-row.off .ms-name { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--border2); }
+.ms-eye { text-align: center; }
+.ms-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-count { text-align: right; padding-right: 8px; font-variant-numeric: tabular-nums; }
+.ms-empty { padding: 12px 10px; font-size: 12px; }
+@media (max-width: 799px) { .ms-row { min-height: 44px; font-size: 13px; } }

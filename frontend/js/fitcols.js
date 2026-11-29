@@ -379,18 +379,22 @@
   // The drop-down itself: says when it's open, moves focus in, closes on Escape (focus back
   // to the button) or when focus leaves it, and never runs past the visible area: it
   // scrolls inside. On a phone it's a sheet above the bottom bar (CSS).
-  const BTN = { colMenu: "colMenuBtn", svcColMenu: "svcColMenuBtn", subColMenu: "subColMenuBtn", iphColMenu: "iphColMenuBtn" };
+  const BTN = { colMenu: "colMenuBtn", svcColMenu: "svcColMenuBtn", subColMenu: "subColMenuBtn", iphColMenu: "iphColMenuBtn",
+                mapSubnetsMenu: "mapSubnetsBtn" };
+  window.wireDropMenu = (menuId, label) => wireDrop(document.getElementById(menuId), label);
   const btnOf = menu => document.getElementById(BTN[menu.id]);
   function closeMenu(menu, focusBack = true) {
     menu.classList.remove("open");
     if (focusBack) btnOf(menu)?.focus();
   }
-  function wireMenu(id) {
-    const menu = document.getElementById(TABLES[id].menu), btn = menu && btnOf(menu);
+  function wireMenu(id) { wireDrop(document.getElementById(TABLES[id].menu), "Columns"); }
+  // Any Columns-style drop-down (also the map's Subnets ▾, S-19)
+  function wireDrop(menu, label) {
+    const btn = menu && btnOf(menu);
     if (!menu || !btn || menu.dataset.wired) return;
     menu.dataset.wired = "1";
     menu.setAttribute("role", "group");
-    menu.setAttribute("aria-label", "Columns");
+    menu.setAttribute("aria-label", label);
     btn.setAttribute("aria-controls", menu.id);
     btn.setAttribute("aria-expanded", "false");
     new MutationObserver(() => {
@@ -400,7 +404,7 @@
       if (open) {
         sizeMenu(menu);
         menu.scrollTop = 0;
-        setTimeout(() => menu.querySelector(".cm-row input, .cm-row button")?.focus({ preventScroll: true }), 0);
+        setTimeout(() => menu.querySelector(".cm-row input, .cm-row button, button")?.focus({ preventScroll: true }), 0);
       }
     }).observe(menu, { attributes: true, attributeFilter: ["class"] });
     menu.addEventListener("focusout", e => {

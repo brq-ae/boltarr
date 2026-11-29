@@ -36,6 +36,7 @@ function _lastScanCell(sum) {
 }
 
 function renderSubnetList() {
+  renderMapSubnets();                                     // the map's Subnets ▾ shows the same (S-19)
   const tbody = document.querySelector("#subnetsTable tbody");
   if (!tbody) return;
   const count = document.getElementById("subnetCount");
@@ -101,6 +102,53 @@ function subnetIpHistory(id) {
   setTab("hosts");
   setHostsTab("iphistory", id);
 }
+
+// ── Topology → Subnets ▾ (S-19) ──────────────────────────────────────────────
+// Show or hide a whole subnet without leaving the map: the same saved switch as the 👁
+// on the Subnets page (subnets.map_hidden), so both places always agree. The button
+// says how many are hidden, so you always know why devices are missing from the map.
+function renderMapSubnets() {
+  const btn = document.getElementById("mapSubnetsBtn"), menu = document.getElementById("mapSubnetsMenu");
+  if (!btn || !menu) return;
+  const hidden = subnets.filter(s => hiddenSubnets.has(s.id)).length;
+  btn.textContent = hidden ? `⊞ Subnets (${hidden} hidden) ▾` : "⊞ Subnets ▾";
+  btn.classList.toggle("has-hidden", hidden > 0);
+  const focused = menu.contains(document.activeElement) ? document.activeElement.dataset.id || document.activeElement.className : null;
+  if (!subnets.length) {
+    menu.innerHTML = `<div class="ms-empty text-3">No subnets yet. Add one on the Subnets page.</div>`;
+    return;
+  }
+  menu.innerHTML = `<div class="cm-head ms-head"><span>Subnet</span><span>Devices</span></div>` +
+    subnets.map(s => {
+      const off = hiddenSubnets.has(s.id), n = (subnetSummary[s.id] || {}).hosts;
+      return `<button type="button" class="ms-row${off ? " off" : ""}" data-id="${s.id}" aria-pressed="${off ? "false" : "true"}"
+          aria-label="${escHtml(s.name)} ${escHtml(s.cidr)}: ${off ? "hidden on the map" : "shown on the map"}">
+        <span class="ms-eye" aria-hidden="true">${off ? "⊘" : "👁"}</span>
+        <span class="ms-name">${escHtml(s.name)} <span class="mono text-3">${escHtml(s.cidr)}</span></span>
+        <span class="ms-count text-3">${n ?? ""}</span></button>`;
+    }).join("") +
+    `<div class="col-menu-foot"><div class="cm-foot-line">
+       <button type="button" class="cw-reset ms-all"${hidden ? "" : ' aria-disabled="true"'}>Show all</button>
+       <span class="cw-note">Hidden on the map on all your devices</span></div></div>`;
+  if (focused) (menu.querySelector(`[data-id="${CSS.escape(String(focused))}"]`) || menu.querySelector("." + String(focused).split(" ")[0]) || menu.querySelector("button"))?.focus();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const btn = document.getElementById("mapSubnetsBtn"), menu = document.getElementById("mapSubnetsMenu");
+  if (!btn || !menu) return;
+  btn.addEventListener("click", e => { e.stopPropagation(); menu.classList.toggle("open"); });
+  document.addEventListener("click", e => { if (!menu.contains(e.target) && e.target !== btn) menu.classList.remove("open"); });
+  menu.addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    e.stopPropagation();
+    if (b.getAttribute("aria-disabled") === "true") return;
+    if (b.classList.contains("ms-all")) { subnets.filter(s => hiddenSubnets.has(s.id)).forEach(s => toggleSubnetVisibility(s.id)); return; }
+    if (b.dataset.id) toggleSubnetVisibility(+b.dataset.id);
+  });
+  window.wireDropMenu?.("mapSubnetsMenu", "Subnets on the map");
+  renderMapSubnets();
+});
 
 registerActions({
   loadSubnetSummary, stopSubnetScan, showSubnetHosts,
