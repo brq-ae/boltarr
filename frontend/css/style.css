@@ -210,7 +210,7 @@ body {
   pointer-events: none; opacity: 0;
   transition: opacity 0.2s, transform 0.2s; z-index: 9999;
 }
-.toast-show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast-show { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; cursor: default; }   /* only while shown: the mouse over it keeps it */
 @media (prefers-reduced-motion: reduce) { .toast { transition: opacity 0.2s; } }
 
 /* ── Top bar ───────────────────────────────────────────────────────────────── */
@@ -2518,3 +2518,24 @@ html[data-level="basic"] [data-more], html[data-level="intermediate"] [data-more
 .welcome-help { font-size: 11.5px; line-height: 1.5; color: var(--text-2); margin: 2px 0 0; }
 .welcome-actions { align-items: center; flex-wrap: wrap; }
 .welcome-wiki { margin-right: auto; font-size: 12px; color: var(--accent); }
+
+/* S-35: SSH install state and keys found on a device */
+.ssh-state { font-size: 12px; margin: 2px 0 6px; color: var(--text-2); }
+.ssh-state.ok { color: var(--green); }
+.ssh-state.warn { color: var(--yellow); }
+.ssh-run-preview { font-size: 12px; color: var(--text-2); background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 6px 9px; margin: 4px 0 8px; }
+.ssh-found, .ssh-found-overview { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 8px; }
+.ssh-found-head, .ssh-found-overview-head { font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+.ssh-found-head .text-3, .ssh-found-overview-head .text-3 { font-weight: 400; }
+.ssh-found-row { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.ssh-found-name { flex: 1; min-width: 180px; font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+.ssh-found-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.ssh-found-actions .btn-ghost { font-size: 11px; padding: 2px 7px; }
+.ssh-found-note { font-size: 12px; padding: 4px 0; }
+.ssh-found-note .btn-ghost { font-size: 11px; padding: 2px 7px; }
+.ssh-also, .ssh-found-extra { font-size: 11px; margin-top: 2px; }
+.ssh-known summary { font-size: 11px; color: var(--text-3); cursor: pointer; padding: 4px 0; }
+.ssh-tag { display: inline-block; font-size: 10px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--border2); color: var(--text-2); margin-left: 4px; }
+.ssh-tag.warn { border-color: var(--yellow); color: var(--yellow); }
+.btn-link { background: none; border: none; padding: 0; color: var(--accent); font: inherit; font-size: 11px; cursor: pointer; text-decoration: underline; }

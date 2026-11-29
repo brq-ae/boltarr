@@ -113,7 +113,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   p = w.resetAllUptime(); await sleep(10);
   $("askOk").click(); await p; await sleep(10);
   const toast = $("_toast");
-  check(toast && /Uptime history reset/.test(toast.textContent) && !win.classList.contains("open"), "Reset all uptime: a note at the bottom, no window to close");
+  check(toast && /Uptime history reset/.test(toast.textContent) && !win.classList.contains("open"), "Reset all uptime: a short note, no window to close");
+
+  // the mouse over a note keeps it; it goes 2 s after the mouse leaves
+  w.showToast("Demo note", 150);
+  toast.dispatchEvent(new w.MouseEvent("mouseenter"));
+  await sleep(400);
+  check(toast.classList.contains("toast-show"), "a note stays while the mouse is over it");
+  w.showToast("Another note", 150); await sleep(400);
+  check(toast.classList.contains("toast-show") && toast.textContent === "Another note", "…a new note while the mouse is there stays too");
+  toast.dispatchEvent(new w.MouseEvent("mouseleave"));
+  await sleep(1500);
+  check(toast.classList.contains("toast-show"), "…and it doesn't vanish the moment the mouse leaves");
+  await sleep(800);
+  check(!toast.classList.contains("toast-show"), "…it goes about 2 seconds later");
+  const css = fs.readFileSync(`${BOLTARR}/frontend/css/style.css`, "utf8");
+  check(/\.toast \{[^}]*pointer-events: none/.test(css) && /\.toast-show \{[^}]*pointer-events: auto/.test(css),
+    "a hidden note never blocks clicks; only a showing one notices the mouse");
 
   check(popups === 0, `the browser's own pop-ups were never used (${popups})`);
   console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");

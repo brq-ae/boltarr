@@ -132,14 +132,16 @@ def test_test_notification_keeps_the_token_home(client, saved_secrets, monkeypat
 
 # ── F-25: SSH access ─────────────────────────────────────────────────────────
 
-_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDemoDemoDemoDemoDemoDemoDemoDemoDemo demo@pc"
+_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIERERERERERERERERERERERERERERERERERERERERERE demo@pc"   # well-formed sample key
 
 
 def test_ssh_keys_and_users_are_checked(client):
     assert client.post("/api/ssh-keys", json={"name": "x\nssh-rsa AAAA evil", "public_key": _KEY}).status_code == 422
     assert client.post("/api/ssh-keys", json={"name": "demo", "public_key": _KEY + "\nssh-rsa AAAA evil"}).status_code == 422
     assert client.post("/api/ssh-keys", json={"name": "demo", "public_key": "not a key"}).status_code == 422
-    r = client.post("/api/ssh-keys", json={"name": "demo-ecdsa", "public_key": "ecdsa-sha2-nistp256 AAAAE2Vj demo"})
+    assert client.post("/api/ssh-keys", json={"name": "demo", "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDemo demo"}).status_code == 422   # looks right, isn't a key
+    assert client.post("/api/ssh-keys", json={"name": "demo", "public_key": "ssh-rsa " + _KEY.split()[1]}).status_code == 422   # the code says ed25519
+    r = client.post("/api/ssh-keys", json={"name": "demo-ecdsa", "public_key": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAgRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUU= demo"})
     assert r.status_code == 201, r.text                                  # ecdsa keys now accepted
     client.delete(f"/api/ssh-keys/{r.json()['id']}")
 

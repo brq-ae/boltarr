@@ -51,7 +51,10 @@ const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true
       if (/\/api\/hosts\/10\.9\.1\.\d+\/analyze$/.test(u)) return j({ analysis: "Device type: camera\nA camera.", model: "demo", device_type: "camera", earlier: [] });
       if (u.includes("/api/ai/context")) return j(CTX);
       if (/\/api\/scan-schedules\/\d+\/run$/.test(u)) return j(RUN);
-      if (u.endsWith("/deploy-link")) return j({ path: "/api/deploy-keys/Demo_code-123", expires_in: 600 });
+      if (u.endsWith("/deploy-link")) return j({ path: "/api/deploy-keys/Demo_code-123", expires_in: 600,     // S-35: the server builds the command
+        command: `sudo sh -c 'URL="${body.origin}/api/deploy-keys/Demo_code-123"; curl -sfL -o x "$URL"'`,
+        preview: { install: ["demo-laptop"], remove_boltarr: ["old-key"], remove_found: [] } });
+      if (/\/ssh-status$/.test(u)) return j([]);
       if (/\/ssh-access$/.test(u)) return j([{ id: 1, username: "root", name: "demo-laptop", fingerprint: "SHA256:demo" }]);
       if (u.endsWith("/api/ssh-keys")) return j([{ id: 1, name: "demo-laptop" }]);
       if (u.endsWith("/api/subnets")) return j(SUBNETS);
@@ -104,17 +107,19 @@ const click = el => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }
   calls.length = 0;
   click(d.querySelector('[data-click="copySshCurl"]')); await sleep(40);
   const req = calls.find(c => c.u.endsWith("/api/hosts/10.9.1.10/deploy-link"));
-  check(req && req.m === "POST" && req.body.user === "root", "asks the server for a one-time link");
-  check(copied && copied.includes('curl -sfL "http://x.test/api/deploy-keys/Demo_code-123"') && !copied.includes("authorized-keys?user"),
-    "the copied command uses the one-time link");
+  check(req && req.m === "POST" && req.body.user === "root" && req.body.origin === "http://x.test", "asks the server for a one-time link (with the page's address)");
+  check(copied && copied.includes('URL="http://x.test/api/deploy-keys/Demo_code-123"') && !copied.includes("authorized-keys?user"),
+    "the copied command is the one the server made, with the one-time link");
   check(/within 10 minutes/.test(toasts.at(-1)) && /works once/.test(toasts.at(-1)), "toast says 10 minutes, works once");
+  const pv = d.querySelector(".ssh-run-preview");
+  check(pv && !pv.hidden && /removes old-key \(taken away in Boltarr\)/.test(pv.textContent) && /log in another way/.test(pv.textContent),
+    "before running it, the tab says what this run will remove");
   w.copyText = () => Promise.reject(new Error("no"));
   click(d.querySelector('[data-click="copySshCurl"]')); await sleep(40);
   const box = d.querySelector(".ssh-cmd-box");
   check(box && !box.hidden && box.value.includes("/api/deploy-keys/Demo_code-123"), "browser won't copy → the command is shown to select");
   check(/Couldn't copy/.test(toasts.at(-1)), "…with a message saying so");
-  check(/^https?:/.test("http://x") && (() => { try { w.sshDeployCmd("root", "http://evil.test/x; rm -rf /"); return false; } catch (e) { return true; } })(),
-    "an odd link from the server is refused, never put in a command");
+  // (an odd address or username is refused by the server before it builds the command: test_ssh_deploy.py)
 
   check(errors.length === 0, "no script errors" + (errors.length ? ": " + errors.join(" | ") : ""));
   console.log(fail ? `${fail} FAILED` : "all passed");

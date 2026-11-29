@@ -40,6 +40,7 @@ from . import security
 from . import dhcp_check
 from . import changes
 from . import planned
+from . import ssh_deploy
 from . import explain
 from . import ai_history
 from . import maintenance
@@ -1082,7 +1083,7 @@ class SshKeyIn(BaseModel):
     @classmethod
     def _key(cls, v):
         v = v.strip()
-        if len(v) > 16000 or not _SSH_KEY_RE.fullmatch(v):
+        if len(v) > 16000 or not _SSH_KEY_RE.fullmatch(v) or not ssh_deploy.parse_key(v):   # S-35: the code must really be that key type
             raise ValueError("Not a valid public key (one line: type, key, optional comment, e.g. 'ssh-ed25519 AAAA… me@pc')")
         return v
 
@@ -1219,42 +1220,147 @@ def get_authorized_keys(ip: str, user: str = "root"):
     return PlainTextResponse("\n".join(lines) + ("\n" if lines else ""))
 
 
-# One-time deploy links: the copied SSH deploy command runs on another machine,
-# which has no Boltarr login, so it fetches the keys with a code that works once,
-# for one host and user, for 10 minutes. The page asks for it (logged in, with
+# One-time deploy links (S-35, ssh_deploy.py): the copied command runs on the device,
+# which has no Boltarr login, so it uses a code that works for one download and then one
+# report, for one device and user, for 10 minutes. The page asks for it (logged in, with
 # Boltarr's own header), so another site can't get one.
-_DEPLOY_TTL = 600
-_deploy_links: dict[str, tuple] = {}       # code -> (ip, user, expires at)
-_deploy_lock = threading.Lock()
-
-
 class DeployLinkIn(BaseModel):
     user: str = "root"
+    origin: str = ""          # the address the page is opened on (right behind a proxy too)
+
+
+def _ssh_host(conn, ip: str):
+    host = _resolve_host(conn, ip)
+    if not host:
+        raise HTTPException(404, "Host not found")
+    return host
 
 
 @app.post("/api/hosts/{ip}/deploy-link")
-def make_deploy_link(ip: str, req: DeployLinkIn):
+def make_deploy_link(ip: str, req: DeployLinkIn, request: Request):
     if not _SSH_USER_RE.fullmatch(req.user or ""):
         raise HTTPException(400, "That username has characters that aren't safe in a command.")
-    code = secrets.token_urlsafe(24)
-    now = time.monotonic()
-    with _deploy_lock:
-        for k in [k for k, v in _deploy_links.items() if v[2] < now]:
-            del _deploy_links[k]
-        _deploy_links[code] = (ip, req.user, now + _DEPLOY_TTL)
-    # Only the path: the page adds the address it is opened on (right behind a proxy too)
-    return {"path": f"/api/deploy-keys/{code}", "expires_in": _DEPLOY_TTL}
+    origin = req.origin or f"{request.url.scheme}://{request.url.netloc}"
+    with get_conn() as conn:
+        host = _ssh_host(conn, ip)
+        try:
+            link = ssh_deploy.new_link(conn, host["id"], ip, req.user, origin)
+        except ValueError:
+            raise HTTPException(400, "That address can't go into a command.")
+    return {"command": link["command"], "preview": link["preview"], "expires_in": link["expires_in"],
+            "path": f"/api/deploy-keys/{link['code']}"}
+
+
+def _deploy_gone():
+    from fastapi.responses import PlainTextResponse
+    return PlainTextResponse("This deploy link has expired or was already used. Copy the command again.\n", status_code=404)
 
 
 @app.get("/api/deploy-keys/{code}")
-def use_deploy_link(code: str):
-    with _deploy_lock:
-        link = _deploy_links.pop(code, None)
-    if not link or link[2] < time.monotonic():
-        from fastapi.responses import PlainTextResponse
-        return PlainTextResponse("This deploy link has expired or was already used. Copy the command again.\n",
-                                 status_code=404)
-    return get_authorized_keys(link[0], link[1])
+def use_deploy_link(code: str, request: Request):
+    link = ssh_deploy.take_download(code)
+    if not link:
+        return _deploy_gone()
+    from fastapi.responses import PlainTextResponse
+    with get_conn() as conn:
+        text = ssh_deploy.payload(conn, link)
+        ssh_deploy.mark_sent(conn, link, request.client.host if request.client else "")
+    return PlainTextResponse(text)
+
+
+@app.post("/api/deploy-keys/{code}/done")
+async def deploy_link_done(code: str, request: Request):
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > ssh_deploy.REPORT_MAX_BYTES:
+            raise HTTPException(413, "Report too large")
+    link = ssh_deploy.take_report(code)
+    if not link:
+        return _deploy_gone()
+    try:
+        rep = ssh_deploy.parse_report(body.decode("utf-8", "replace"))
+    except ValueError:
+        raise HTTPException(400, "Not a Boltarr report")
+    with get_conn() as conn:
+        result = ssh_deploy.record_report(conn, link, rep, request.client.host if request.client else "")
+    return {"ok": True, **result}
+
+
+@app.get("/api/hosts/{ip}/ssh-status")
+def host_ssh_status(ip: str):
+    """Per user on this device: installed / out of date / not recorded, and keys found there (S-35)."""
+    with get_conn() as conn:
+        host = _ssh_host(conn, ip)
+        ips = {host["ip"], *_get_aliases(conn, host["id"])}
+        return ssh_deploy.host_status(conn, host["id"], host["ip"], ips)
+
+
+class FoundMarkIn(BaseModel):
+    fingerprint: str
+    mark: Optional[str] = None      # 'known' | 'remove' | None (clear)
+
+
+@app.put("/api/hosts/{ip}/ssh-found/{user}")
+def mark_found_key(ip: str, user: str, data: FoundMarkIn):
+    """I know this one / Remove from device (the next run removes it) / undo."""
+    if data.mark not in (None, "known", "remove"):
+        raise HTTPException(400, "Unknown choice")
+    with get_conn() as conn:
+        host = _ssh_host(conn, ip)
+        found = conn.execute("SELECT * FROM ssh_found_keys WHERE host_id=? AND username=? AND fingerprint=?",
+                             (host["id"], user, data.fingerprint)).fetchone()
+        if not found:
+            raise HTTPException(404, "That key isn't in this device's last report")
+        conn.execute("DELETE FROM ssh_key_marks WHERE host_id=? AND username=? AND fingerprint=?",
+                     (host["id"], user, data.fingerprint))
+        if data.mark:
+            conn.execute("INSERT INTO ssh_key_marks (host_id, username, fingerprint, mark, blob, name) VALUES (?,?,?,?,?,?)",
+                         (host["id"], user, data.fingerprint, data.mark, found["blob"], found["comment"]))
+        conn.commit()
+    return {"ok": True}
+
+
+class AdoptKeyIn(BaseModel):
+    ip: str
+    user: str
+    fingerprint: str
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v):
+        v = v.strip()
+        if not v or len(v) > 100 or _CTRL_RE.search(v):
+            raise ValueError("Key name must be 1-100 characters on one line")
+        return v
+
+
+@app.post("/api/ssh-keys/from-found", status_code=201)
+def adopt_found_key(data: AdoptKeyIn):
+    """Add a key a device reported to Boltarr's list (behind a confirm in the page). It is
+    not assigned to any device; keys with extra settings or a certificate authority can't be added."""
+    with get_conn() as conn:
+        host = _ssh_host(conn, data.ip)
+        f = conn.execute("SELECT * FROM ssh_found_keys WHERE host_id=? AND username=? AND fingerprint=?",
+                         (host["id"], data.user, data.fingerprint)).fetchone()
+        if not f:
+            raise HTTPException(404, "That key isn't in this device's last report")
+        if f["has_options"] or f["cert_authority"]:
+            raise HTTPException(400, "Keys with extra settings or a certificate authority can't be added from here.")
+        if any(ssh_deploy.blob_fingerprint(r[0]) == f["fingerprint"] for r in conn.execute("SELECT public_key FROM ssh_keys")):
+            raise HTTPException(409, "This key is already in Boltarr")
+        cur = conn.execute("INSERT INTO ssh_keys (name, public_key, fingerprint) VALUES (?,?,?)",
+                           (data.name, f"{f['key_type']} {f['blob']}", f["fingerprint"]))
+        conn.commit()
+        return dict(conn.execute("SELECT * FROM ssh_keys WHERE id=?", (cur.lastrowid,)).fetchone())
+
+
+@app.get("/api/ssh-found")
+def ssh_found_overview():
+    """Keys found on devices that aren't in Boltarr, grouped by key (SSH Keys page)."""
+    with get_conn() as conn:
+        return ssh_deploy.found_overview(conn)
 
 
 @app.post("/api/hosts/{ip:path}/uptime/reset")

@@ -813,12 +813,19 @@ function showToast(msg, ms = 4000) {   // at the top middle (S-34)
     t.id = "_toast";
     t.className = "toast";
     t.setAttribute("role", "status");   // screen readers announce each message
+    // The mouse over it keeps it on screen; it goes 2 s after the mouse leaves (S-34)
+    t.addEventListener("mouseenter", () => { t._hover = true; clearTimeout(t._hide); });
+    t.addEventListener("mouseleave", () => {
+      t._hover = false;
+      clearTimeout(t._hide);
+      t._hide = setTimeout(() => t.classList.remove("toast-show"), 2000);
+    });
     document.body.appendChild(t);
   }
   t.textContent = msg;
   t.classList.add("toast-show");
   clearTimeout(t._hide);
-  t._hide = setTimeout(() => t.classList.remove("toast-show"), ms);
+  if (!t._hover) t._hide = setTimeout(() => t.classList.remove("toast-show"), ms);
 }
 
 

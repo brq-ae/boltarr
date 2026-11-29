@@ -404,6 +404,57 @@ def init_db(path=None):
             )""",
             # the window that paused this service (cleared when you change it by hand)
             "ALTER TABLE services ADD COLUMN maint_window_id INTEGER",
+            # S-35: SSH key installs that report back (ssh_deploy.py). Small settings of the
+            # install itself (ssh_tag = the random mark on lines Boltarr writes).
+            "CREATE TABLE IF NOT EXISTS app_meta (k TEXT PRIMARY KEY, v TEXT)",
+            # the latest run of the deploy command per device + user (sent = downloaded, done = reported back)
+            """CREATE TABLE IF NOT EXISTS ssh_installs (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                host_id     INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+                username    TEXT NOT NULL,
+                sent_at     TEXT,
+                done_at     TEXT,
+                sender      TEXT,
+                add_only    INTEGER NOT NULL DEFAULT 0,
+                removed     TEXT,
+                not_removed TEXT,
+                unreadable  INTEGER NOT NULL DEFAULT 0,
+                more_found  INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(host_id, username)
+            )""",
+            # which of Boltarr's keys that run put on the device
+            """CREATE TABLE IF NOT EXISTS ssh_install_keys (
+                install_id  INTEGER NOT NULL REFERENCES ssh_installs(id) ON DELETE CASCADE,
+                fingerprint TEXT NOT NULL,
+                name        TEXT
+            )""",
+            # other keys the device reported (type + key code + name + flags; never option text)
+            """CREATE TABLE IF NOT EXISTS ssh_found_keys (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                host_id        INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+                username       TEXT NOT NULL,
+                fingerprint    TEXT NOT NULL,
+                key_type       TEXT NOT NULL,
+                blob           TEXT NOT NULL,
+                comment        TEXT NOT NULL DEFAULT '',
+                has_options    INTEGER NOT NULL DEFAULT 0,
+                cert_authority INTEGER NOT NULL DEFAULT 0,
+                first_seen     TEXT,
+                last_seen      TEXT,
+                UNIQUE(host_id, username, fingerprint)
+            )""",
+            # your choice for a found key: 'known' (I know this one) or 'remove' (next run removes it)
+            """CREATE TABLE IF NOT EXISTS ssh_key_marks (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                host_id     INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+                username    TEXT NOT NULL,
+                fingerprint TEXT NOT NULL,
+                mark        TEXT NOT NULL,
+                blob        TEXT,
+                name        TEXT,
+                created_at  TEXT DEFAULT (datetime('now')),
+                UNIQUE(host_id, username, fingerprint)
+            )""",
         ]:
             if isinstance(sql, tuple):            # (step, one-time follow-up when the step ran now)
                 if _migrate(conn, sql[0]):

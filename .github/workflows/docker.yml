@@ -16,8 +16,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install nmap (as in the image; some tests need its port lists)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq nmap
+      - name: Install nmap (as in the image; some tests need its port lists) and busybox (the SSH deploy command is also tested with its small tools)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nmap busybox
 
       - name: Run tests
         run: |
