@@ -237,6 +237,8 @@ function hostsVisibleRows() {
       ? visible.filter(h => (h.classification || "unknown") === "unknown")
       : classFilterVal === "dhcpwarn"
       ? visible.filter(h => (h.dhcp_warnings || []).length)
+      : classFilterVal === "alertsoff"
+      ? visible.filter(h => alertsOff(h).length)
       : visible.filter(h => h.classification === classFilterVal);
   }
   return [...visible].sort((a, b) => {
@@ -298,7 +300,7 @@ function renderHostsTable() {
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td class="td-check"><input type="checkbox" class="host-checkbox" data-ip="${escHtml(h.ip)}" style="accent-color:var(--accent)" data-stop data-change="hostsUpdateBulkBtn"></td>
-      <td class="td-ip mono" style="color:var(--accent)">${dot}${displayIp}${aliasToggle}</td>
+      <td class="td-ip mono" style="color:var(--accent)">${dot}${isSynthetic ? "" : alertsOffMark(h)}${displayIp}${aliasToggle}</td>
       <td class="td-host col-host"><span${netNameAttr(h)}>${textCell(h, 'hostname', hostName(h))}</span></td>
       <td class="col-mac mono" style="color:var(--text-3)">${h.mac ? escHtml(h.mac) : '<span style="color:var(--text-3)">—</span>'}${macPencil(h.ip)}</td>
       <td class="col-vendor" style="color:var(--text-2);font-size:11px">${textCell(h, 'vendor', h.vendor)}</td>
@@ -352,11 +354,29 @@ async function hostsDeleteSelected() {
   showToast(`Deleted ${ips.length} host${ips.length > 1 ? "s" : ""}`);
 }
 
-function livenessDot(online) {
+// The coloured dot is for the eye; screen readers hear the word (spoken = false where the
+// word is already written next to it, as in the device panel)
+function livenessDot(online, spoken = true) {
   const s = online === 1 ? ["online",  "var(--ok, #3fb950)",  "Online"]
           : online === 0 ? ["offline", "var(--bad, #f85149)", "Offline"]
           :                ["unknown", "var(--text-3)",       "Liveness unknown"];
-  return `<span class="live-dot live-${s[0]}" title="${s[2]}" style="background:${s[1]}"></span>`;
+  return `<span class="live-dot live-${s[0]}" title="${s[2]}" aria-hidden="true" style="background:${s[1]}"></span>`
+    + (spoken ? `<span class="sr-only">${s[2] === "Liveness unknown" ? "Status unknown" : s[2]}, </span>` : "");
+}
+
+// S-36: alerts you turned off for a device. DHCP warnings don't count: when they're off,
+// the ⚠ simply isn't there.
+function alertsOff(h) {
+  const l = [];
+  if (h && h.no_offline_alert) l.push("offline/online");
+  if (h && h.no_mac_alert) l.push("MAC change");
+  return l;
+}
+function alertsOffMark(h) {
+  const l = alertsOff(h);
+  if (!l.length) return "";
+  const t = `Alerts off: ${l.join(", ")}`;
+  return `<span class="alert-off" aria-hidden="true" title="${t}. Open the device to turn them back on.">🔕</span><span class="sr-only">${t}. </span>`;
 }
 
 // Alias IPs are pinged on their own; alias_info carries each one's status.

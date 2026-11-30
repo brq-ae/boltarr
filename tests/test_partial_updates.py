@@ -80,3 +80,16 @@ def test_service_move_host(client):
     s = _svc(client, "10.1.0.13", name="DB", description="pg")
     out = client.put(f"/api/services/{s['id']}", json={"host_ip": "10.1.0.14"}).json()
     assert out["ip"] == "10.1.0.14" and out["description"] == "pg"
+
+
+def test_turning_one_alert_back_on_changes_only_that_switch(client):
+    """S-36: the device panel's 'Turn … alerts back on' saves just that one switch."""
+    client.post("/api/hosts", json={"ip": "10.36.9.1", "hostname": "demo-quiet"})
+    try:
+        client.put("/api/hosts/10.36.9.1", json={"no_offline_alert": True, "no_mac_alert": True, "no_dhcp_warn": True, "notes": "keep me"})
+        assert client.put("/api/hosts/10.36.9.1", json={"no_offline_alert": False}).status_code == 200
+        h = client.get("/api/hosts/10.36.9.1").json()
+        assert (h["no_offline_alert"], h["no_mac_alert"], h["no_dhcp_warn"], h["notes"]) == (0, 1, 1, "keep me")
+        assert any(x["ip"] == "10.36.9.1" and x["no_mac_alert"] == 1 for x in client.get("/api/hosts").json())   # the list carries the flags
+    finally:
+        client.delete("/api/hosts/10.36.9.1")

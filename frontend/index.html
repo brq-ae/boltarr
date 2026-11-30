@@ -173,6 +173,7 @@
             <option value="dynamic">Dynamic only</option>
             <option value="unknown">Unclassified</option>
             <option value="dhcpwarn">⚠ DHCP warnings</option>
+            <option value="alertsoff">🔕 Alerts off</option>
           </select>
           <span class="host-count" id="hostCount"></span>
           <span class="filter-chip" id="hostsSubnetChip" hidden><span></span><button class="btn-icon" data-click="clearHostsSubnetFilter" title="Show all hosts">×</button></span>
@@ -559,6 +560,7 @@
 
         <!-- ── Alerts ── -->
         <div class="set-pane" id="set-pane-alerts" hidden>
+          <div class="alerts-off-summary" id="alertsOffSummary" data-lvl="i" hidden></div>
           <section class="set-card">
             <h3 class="set-card-title">📱 Where alerts go (ntfy)</h3>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
@@ -1508,19 +1510,19 @@
     <div class="form-row" data-fold="i">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400">
         <input type="checkbox" id="editNoMacAlert" style="accent-color:var(--accent);width:14px;height:14px">
-        <span style="color:var(--text-2)">Don't alert on MAC change for this host</span>
+        <span style="color:var(--text-2)">Don't alert on MAC change for this device</span>
       </label>
     </div>
     <div class="form-row" data-fold="i">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400">
         <input type="checkbox" id="editNoOfflineAlert" style="accent-color:var(--accent);width:14px;height:14px">
-        <span style="color:var(--text-2)">Don't alert when this host goes offline/online <span style="color:var(--text-3)">(still monitored)</span></span>
+        <span style="color:var(--text-2)">Don't alert when this device goes offline/online <span style="color:var(--text-3)">(still monitored)</span></span>
       </label>
     </div>
     <div class="form-row" data-fold="a">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400">
         <input type="checkbox" id="editNoDhcpWarn" style="accent-color:var(--accent);width:14px;height:14px">
-        <span style="color:var(--text-2)">Don't show DHCP warnings for this host <span style="color:var(--text-3)">(e.g. it has a DHCP reservation)</span></span>
+        <span style="color:var(--text-2)">Don't show DHCP warnings for this device <span style="color:var(--text-3)">(e.g. it has a DHCP reservation)</span></span>
       </label>
     </div>
     <div class="form-row" data-fold="i" data-needs="sp">

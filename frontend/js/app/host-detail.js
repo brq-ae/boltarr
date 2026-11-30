@@ -34,7 +34,7 @@ async function showHostDetail(ip) {
     <div class="sheet-handle" id="sheetHandle">
       <div class="sheet-pill"></div>
       <div class="sheet-handle-row">
-        <span class="sheet-handle-label mono">${escHtml(sheetLabel)}</span>
+        <span class="sheet-handle-label mono">${escHtml(sheetLabel)}${alertsOff(host).length ? `<span class="alert-off sheet-alert-off" id="sheetAlertsOff" aria-hidden="true" title="Alerts off: ${alertsOff(host).join(", ")}"> 🔕</span>` : ""}</span>
         <span class="sheet-handle-hint" id="sheetHint">tap to expand</span>
         <button class="btn-ghost sheet-close" data-click="hideHostDetail" aria-label="Close" style="font-size:17px;padding:1px 6px;line-height:1;flex-shrink:0">×</button>
       </div>
@@ -86,8 +86,9 @@ async function showHostDetail(ip) {
         <div class="host-uptime-section">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
             <span style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3)">Liveness</span>
-            <span style="font-size:11px">${livenessDot(host.online)}${host.online===1?"online":host.online===0?"offline":"unknown"}</span>
+            <span style="font-size:11px">${livenessDot(host.online, false)}${host.online===1?"online":host.online===0?"offline":"unknown"}</span>
           </div>
+          <div class="alerts-off-line" id="alertsOffLine" ${alertsOff(host).length ? "" : "hidden"}>${alertsOffLineHtml(host)}</div>
           <div id="hostUptime-${ip.replace(/\./g,'_')}"><span style="font-size:11px;color:var(--text-3)">Loading…</span></div>
         </div>`}
         ${(host.aliases||[]).length ? `
@@ -234,6 +235,33 @@ function switchDetailTab(name) {
 }
 
 // The SSH tab is Advanced, but shows (tagged) on a device with SSH access set up
+// S-36: which alerts are off for this device, with one named button per switch to turn
+// it back on (one click: turning alerts on only lowers risk)
+const _ALERT_SWITCHES = [["no_offline_alert", "offline/online"], ["no_mac_alert", "MAC-change"]];
+function alertsOffLineHtml(h) {
+  const l = alertsOff(h);
+  if (!l.length) return "";
+  return `<span aria-hidden="true">🔕</span> Alerts off: ${l.join(", ")}.${h.no_offline_alert ? ` <span class="alerts-off-warn">A real outage won't notify you.</span>` : ""}
+    <span class="alerts-off-btns">${_ALERT_SWITCHES.filter(([k]) => h[k]).map(([k, label]) =>
+      `<button type="button" class="btn" data-click="turnAlertBackOn" data-args="${dargs(h.ip, k)}">Turn ${label} alerts back on</button>`).join("")}</span>`;
+}
+async function turnAlertBackOn(ip, field) {
+  try { await api("PUT", `/api/hosts/${encodeURIComponent(ip)}`, { [field]: false }); }
+  catch (e) { return tell("Couldn't turn the alerts back on", e.message); }
+  const h = allHosts.find(x => x.ip === ip);
+  if (h) h[field] = 0;
+  const line = document.getElementById("alertsOffLine");
+  if (line && h) {
+    line.innerHTML = alertsOffLineHtml(h);
+    line.hidden = !alertsOff(h).length;
+    if (!alertsOff(h).length) document.getElementById("sheetAlertsOff")?.remove();   // the phone bar's 🔕 too
+    (line.querySelector("button") || document.querySelector("#hostDetail .detail-tab.active") || document.getElementById("hostDetail"))?.focus?.();
+  }
+  const label = (_ALERT_SWITCHES.find(([k]) => k === field) || [])[1] || "";
+  showToast(`${label.charAt(0).toUpperCase() + label.slice(1)} alerts are on again for ${(h && hostName(h)) || ip}`);
+  renderHostsTable();
+}
+
 function markSshTabInUse(ip, on) {
   const t = document.querySelector('.detail-tab[data-tab="ssh"]');
   if (!t || document.getElementById("hostDetail")?.dataset.ip !== ip) return;
@@ -692,6 +720,7 @@ function editDhcpToggled() {
 }
 
 registerActions({
+  turnAlertBackOn,
   toggleNetNameWhy: function () { const w = this.nextElementSibling; if (w) w.hidden = !w.hidden; },   // phones: tap for the explainer
   openNetworkAnalysis, runNetworkAnalysis, closeNetworkAnalysis,
   showHostDetail, hideHostDetail, analyzeHost, openEditHost, openMergeHost, probeHost, deleteHost,

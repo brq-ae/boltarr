@@ -60,6 +60,23 @@ function setSettingsTab(tab) {
   document.querySelectorAll("#panel-settings .svc-subtab").forEach(b => b.classList.remove("active"));
   document.getElementById("setTabBtn-" + tab)?.classList.add("active");
   document.getElementById("settingsPage").scrollTop = 0;
+  if (tab === "alerts") renderAlertsOffSummary();
+}
+
+// S-36: devices you turned some alerts off for, one line at the top of Alerts (only when any)
+function renderAlertsOffSummary() {
+  const el = document.getElementById("alertsOffSummary");
+  if (!el) return;
+  const n = (typeof allHosts !== "undefined" ? allHosts : []).filter(h => alertsOff(h).length).length;
+  el.hidden = !n;
+  el.innerHTML = n ? `<span aria-hidden="true">🔕</span> ${n} device${n === 1 ? " has" : "s have"} some alerts turned off.
+    <button type="button" class="btn" data-click="showAlertsOffHosts">Show ${n === 1 ? "it" : "them"}</button>` : "";
+}
+function showAlertsOffHosts() {
+  setTab("hosts");
+  if (typeof setHostsTab === "function") setHostsTab("list");
+  const sel = document.getElementById("classFilter");
+  if (sel) { sel.value = "alertsoff"; sel.dispatchEvent(new Event("change", { bubbles: true })); }
 }
 
 function _setDirty(on) {
@@ -1068,6 +1085,7 @@ async function doFactoryReset() {
 }
 
 registerActions({
+  showAlertsOffHosts,
   openSettings, setSettingsTab, undoSettings, previewDigest,
   saveSettings: () => saveSettings(), updateTzPreview, toggleCspList, clearCspReports,
   aiHistoryChanged, askCleanAiHistory, cancelCleanAiHistory, cleanAiHistory,

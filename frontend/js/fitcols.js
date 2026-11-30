@@ -466,7 +466,11 @@
     const td = e.target.closest && e.target.closest("table.fit-cols td, #iphTable td");
     if (!td || td.querySelector("input, select, textarea")) return;
     if (td.scrollWidth > td.clientWidth + 1 || [...td.querySelectorAll("*")].some(x => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflow === "hidden")) {
-      if (!td.title) td.title = td.innerText.replace(/[✎＋]/g, "").replace(/\s+/g, " ").trim();
+      if (!td.title) {                                    // what you see (not the words only screen readers hear)
+        let text = td.innerText;
+        td.querySelectorAll(".sr-only, [aria-hidden='true']").forEach(x => { const t = x.innerText; if (t) text = text.replace(t, ""); });
+        td.title = text.replace(/[✎＋]/g, "").replace(/\s+/g, " ").trim();
+      }
     }
   });
 
