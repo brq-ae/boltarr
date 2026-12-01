@@ -41,6 +41,7 @@ from . import dhcp_check
 from . import changes
 from . import planned
 from . import ssh_deploy
+from . import api_keys
 from . import explain
 from . import ai_history
 from . import maintenance
@@ -186,9 +187,28 @@ def get_version():
 
 # ── Login gate ────────────────────────────────────────────────────────────────
 
+async def _key_request(request: Request, call_next, key: str):
+    """S-26: a request carrying a Boltarr API key goes this way ONLY: read-only
+    calls to the exact /api/v1 paths, with a valid key from its own address.
+    The cookie and a login service's header are ignored here."""
+    if request.method not in ("GET", "HEAD"):
+        return JSONResponse({"detail": "API keys can only read"}, status_code=403)
+    if not api_keys.is_v1(request.url.path):
+        return JSONResponse({"detail": "API keys can only use /api/v1"}, status_code=403)
+    if not api_keys.check(key, request.client.host if request.client else None):
+        return JSONResponse({"detail": "Invalid API key"}, status_code=401)
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def login_gate(request: Request, call_next):
     path = request.url.path
+    authz = request.headers.get("authorization", "")
+    if authz[:7].lower() == "bearer " and authz[7:].strip().startswith(api_keys.PREFIX):
+        return await _key_request(request, call_next, authz[7:].strip())
+    if path.startswith("/api/v1/") and api_keys.PREFIX in request.url.query:
+        return JSONResponse({"detail": "Send the API key in the Authorization header, never in the address"},
+                            status_code=400)
     a = auth.auth_config()
     gated = auth.login_required(a)
     if gated and path not in auth.OPEN_PATHS and not path.startswith(auth.OPEN_PREFIXES):
@@ -423,6 +443,86 @@ def auth_disable(data: DisableLoginIn):
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(auth.COOKIE, path="/")
     return resp
+
+
+# ── API keys for other apps (S-26) ────────────────────────────────────────────
+# Managed only by the signed-in admin (these paths are never on the key path).
+
+def _login_on() -> bool:
+    a = auth.auth_config()
+    return bool(a.get("enabled") and a.get("password_hash"))
+
+
+class ApiKeyIn(BaseModel):
+    name: str = ""
+    ip: str
+    expires_days: Optional[int] = None    # None/0 = never
+
+
+@app.get("/api/api-keys")
+def api_keys_list(request: Request):
+    return {"login_on": _login_on(), "keys": api_keys.list_keys(), "your_ip": _client_ip(request)}
+
+
+@app.post("/api/api-keys", status_code=201)
+def api_keys_create(data: ApiKeyIn):
+    if not _login_on():   # with login off anyone on the network could plant a key (debate D1)
+        raise HTTPException(409, "Turn on login first: keys only protect Boltarr while login is on")
+    try:
+        ip = api_keys.check_ip(data.ip)
+    except ValueError:
+        raise HTTPException(422, "Enter the one IP address the other app connects from, e.g. 192.168.1.20")
+    if data.expires_days is not None and not 0 <= data.expires_days <= 3650:
+        raise HTTPException(422, "Expiry must be between 1 and 3650 days, or never")
+    if len(data.name) > 60:
+        raise HTTPException(422, "Keep the name under 60 characters")
+    key, row = api_keys.create(data.name, ip, data.expires_days or None)
+    return {"key": key, "item": row}
+
+
+@app.post("/api/api-keys/{key_id}/on")
+def api_keys_turn_on(key_id: int):
+    if not _login_on():
+        raise HTTPException(409, "Turn on login first: keys only protect Boltarr while login is on")
+    if not api_keys.set_enabled(key_id, True):
+        raise HTTPException(404, "No such key")
+    return {"ok": True}
+
+
+@app.delete("/api/api-keys/{key_id}")
+def api_keys_revoke(key_id: int):
+    if not api_keys.revoke(key_id):
+        raise HTTPException(404, "No such key")
+    return {"ok": True}
+
+
+# The read-only API itself. Fixed field lists (api_keys.py), never the app's own rows.
+@app.get("/api/v1/hosts")
+def v1_hosts():
+    return JSONResponse(api_keys.hosts())
+
+
+@app.get("/api/v1/hosts/{ip}")
+def v1_host(ip: str):
+    h = api_keys.host(ip)
+    if not h:
+        raise HTTPException(404, "Host not found")
+    return h
+
+
+@app.get("/api/v1/services")
+def v1_services():
+    return api_keys.services()
+
+
+@app.get("/api/v1/subnets")
+def v1_subnets():
+    return api_keys.subnets()
+
+
+@app.get("/api/v1/change-events")
+def v1_change_events(since_id: int = 0, limit: int = 100):
+    return api_keys.change_events(since_id, limit)
 
 
 @app.get("/api/auth/settings")
@@ -3814,6 +3914,7 @@ def _db_counts(conn) -> dict:
             out[key] = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
         except Exception:
             out[key] = None
+    out["api_keys"] = api_keys.count_in(conn)
     return out
 
 
@@ -3925,6 +4026,8 @@ def _apply_restore(db_bytes: bytes, cfg_bytes: Optional[bytes]) -> None:
     open connections see the restored data at once — no restart needed."""
     from . import maintenance
     with maintenance.exclusive():
+        with get_conn() as conn:
+            kept_keys = api_keys.snapshot(conn)     # S-26: today's API keys win over the backup's
         with tempfile.NamedTemporaryFile(suffix=".db", delete=False, dir=str(_DATA_DIR)) as tmp:
             tmp.write(db_bytes)
             tmp_path = tmp.name
@@ -3944,6 +4047,8 @@ def _apply_restore(db_bytes: bytes, cfg_bytes: Optional[bytes]) -> None:
             invalidate_config_cache()
         # Bring an older backup up to the current schema (idempotent, additive)
         init_db()
+        with get_conn() as conn:
+            api_keys.put_back(conn, kept_keys)
 
 
 def _announce_restore(summary: dict) -> None:
@@ -3969,7 +4074,31 @@ async def restore_check(file: UploadFile = File(...), password: Optional[str] = 
     _staged[token] = {"summary": summary, "db": db_bytes, "cfg": cfg_bytes,
                       "expires": datetime.now(timezone.utc) + timedelta(seconds=_STAGE_TTL)}
     return {"token": token, "backup": summary, "current": current,
-            "current_version": APP_VERSION, "scan_running": _scan_running()}
+            "current_version": APP_VERSION, "scan_running": _scan_running(),
+            "brings_back": _settings_brought_back(cfg_bytes)}
+
+
+# What a restore's config.yaml would put back that differs from today (shown as a
+# warning on the restore check; the restore itself still swaps the whole file).
+_RESTORED_SECRETS = (("login", "auth", ("enabled", "username", "password_hash")),
+                     ("tokens", "llm", ("api_key",)), ("tokens", "notifications", ("token",)),
+                     ("tokens", "telegram", ("token",)), ("tokens", "statuspage", ("token",)))
+
+
+def _settings_brought_back(cfg_bytes: Optional[bytes]) -> list:
+    if cfg_bytes is None:
+        return []
+    try:
+        import yaml
+        old = yaml.safe_load(cfg_bytes) or {}
+    except Exception:
+        return []
+    now, out = get_config(), []
+    for what, section, keys in _RESTORED_SECRETS:
+        o, n = old.get(section) or {}, now.get(section) or {}
+        if any((o.get(k) or "") != (n.get(k) or "") for k in keys) and what not in out:
+            out.append(what)
+    return out
 
 
 @app.delete("/api/restore/{token}")

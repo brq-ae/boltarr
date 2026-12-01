@@ -23,6 +23,8 @@ async function loadLoginState() {
   // Log out makes no sense when an outside login service signed you in
   document.getElementById("logoutBtn").hidden = !(loginState.enabled && !loginState.via_proxy);
   if (!loginState.enabled) showNoPasswordBanner();
+  const bk = document.getElementById("backupLoginOff");
+  if (bk) bk.hidden = !!loginState.enabled;
 }
 
 // Reminder while login is off; "Not now" hides it for 30 days on this browser
@@ -35,7 +37,7 @@ function showNoPasswordBanner() {
   const bar = document.createElement("div");
   bar.className = "restored-banner nopw-banner";
   bar.setAttribute("role", "status");
-  bar.innerHTML = `<span>🔓 Boltarr has no password — anyone on your network can change it.</span>
+  bar.innerHTML = `<span>🔓 Login is off — anyone on your network can see and change everything in Boltarr, including your saved tokens.</span>
     <button class="btn" style="font-size:12px" data-click="openLoginSettings">Set a password</button>
     <button class="btn-ghost" style="font-size:12px" data-click="snoozeNoPwBanner">Not now</button>`;
   document.body.prepend(bar);
@@ -83,7 +85,78 @@ async function renderLoginSettings(keepEdits = false) {
     $("loginProxyHeader").value = _loginProxySaved.proxy_header;
   }
   loginProxyCheck();
+  renderApiKeys();
   ["loginNewPw", "loginNewPw2", "loginCurPw", "loginChgPw", "loginChgPw2", "loginOffPw"].forEach(id => { $(id).value = ""; });
+}
+
+// ── API keys (S-26) ── made only while login is on; the key is shown once
+async function renderApiKeys() {
+  let r;
+  try { r = await api("GET", "/api/api-keys"); } catch (_) { return; }
+  const $ = id => document.getElementById(id);
+  if (!$("apiKeysList")) return;
+  const keys = Array.isArray(r && r.keys) ? r.keys : [], loginOn = !!(r && r.login_on);
+  $("apiKeysLoginOff").hidden = loginOn;
+  $("apiKeysStillWork").hidden = loginOn || !keys.length;
+  $("apiKeyNew").hidden = !loginOn;
+  levelInUse("apikeys", keys.length > 0);
+  const when = ts => ts ? (fmtLocal(ts) || ts) : "";
+  $("apiKeysList").innerHTML = keys.map(k => {
+    const tags = (!k.enabled ? `<span class="api-key-tag warn">Switched off</span>` : "")
+               + (k.expired ? `<span class="api-key-tag warn">Expired</span>` : "");
+    const meta = [`From <span class="mono">${escHtml(k.allowed_ip)}</span>`, `made ${escHtml(when(k.created_at))}`,
+                  k.last_used ? `last used ${escHtml(when(k.last_used))}` : "never used yet",
+                  k.expires_at ? `${k.expired ? "expired" : "expires"} ${escHtml(when(k.expires_at))}` : "never expires"];
+    const on = !k.enabled && loginOn
+      ? `<button class="btn" style="font-size:11px" data-click="turnOnApiKey" data-args='[${k.id}]'>Turn on</button>` : "";
+    return `<div class="api-key-row${k.enabled ? "" : " off"}">
+      <span class="api-key-name">${escHtml(k.name)}</span><span class="mono text-3">${escHtml(k.hint || "")}</span>${tags}
+      <span class="api-key-btns">${on}<button class="btn-ghost" style="font-size:11px" data-click="revokeApiKey"
+        data-args='[${k.id}]' aria-label="Revoke ${escHtml(k.name)}">Revoke</button></span>
+      <span class="api-key-meta">${meta.join(" · ")}</span></div>`;
+  }).join("");
+}
+
+async function createApiKey() {
+  const $ = id => document.getElementById(id);
+  const ip = $("apiKeyIp").value.trim();
+  if (!ip) return formMsg("apiKeyIp", "Enter the IP address of the app that will use this key.");
+  let res;
+  try {
+    res = await api("POST", "/api/api-keys", { name: $("apiKeyName").value.trim(), ip,
+                                               expires_days: +$("apiKeyExpires").value || null });
+  } catch (e) { return formMsg("apiKeyIp", e.message); }
+  $("apiKeyName").value = ""; $("apiKeyIp").value = ""; $("apiKeyExpires").value = "";
+  $("apiKeyValue").value = res.key;
+  $("apiKeyShown").hidden = false;
+  $("apiKeyValue").focus(); $("apiKeyValue").select();
+  renderApiKeys();
+}
+
+async function copyApiKey() {
+  try { await copyText(document.getElementById("apiKeyValue").value); showToast("Key copied"); }
+  catch (_) { document.getElementById("apiKeyValue").select(); showToast("Copy failed — select the key and copy it by hand"); }
+}
+
+function doneApiKey() {
+  document.getElementById("apiKeyValue").value = "";
+  document.getElementById("apiKeyShown").hidden = true;
+}
+
+async function revokeApiKey(id) {
+  const row = document.querySelector(`#apiKeysList [data-args='[${id}]']`)?.closest(".api-key-row");
+  const name = row?.querySelector(".api-key-name")?.textContent || "This key";
+  if (!await askConfirm(`Revoke "${name}"?`, { text: "It stops working at once, and can't be turned back on. The app will need a new key.",
+                                               button: "Revoke", danger: true })) return;
+  try { await api("DELETE", `/api/api-keys/${id}`); showToast("Key revoked"); }
+  catch (e) { return tell("Key not revoked", e.message); }
+  renderApiKeys();
+}
+
+async function turnOnApiKey(id) {
+  try { await api("POST", `/api/api-keys/${id}/on`); showToast("Key turned on"); }
+  catch (e) { return tell("Key not turned on", e.message); }
+  renderApiKeys();
 }
 
 async function enableLogin() {
@@ -142,4 +215,5 @@ async function logout() {
   location.href = "/login.html";
 }
 
-registerActions({ enableLogin, changeLoginPassword, loginProxyCheck, disableLogin, logout, openLoginSettings, snoozeNoPwBanner });
+registerActions({ enableLogin, changeLoginPassword, loginProxyCheck, disableLogin, logout, openLoginSettings, snoozeNoPwBanner,
+                  createApiKey, copyApiKey, doneApiKey, revokeApiKey, turnOnApiKey });

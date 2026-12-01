@@ -251,6 +251,18 @@ requests from other websites. The Boltarr page always sends it.
 curl -X POST -H "X-Boltarr: 1" http://<host-ip>:12100/api/…
 ```
 
+### Read-only API for other apps
+
+Dashboards, Home Assistant or your own scripts can **read** Boltarr's devices, services, subnets and changes
+with an API key (**Settings → Login & Security → 🔑 API keys**, login on). A key can only read `/api/v1/…`,
+works from one address, and can be revoked at any time:
+
+```bash
+curl -H "Authorization: Bearer blt_..." http://<host-ip>:12100/api/v1/hosts
+```
+
+More: [API Keys](https://github.com/brq-ae/boltarr/wiki/API-Keys).
+
 ## Browser security
 
 Boltarr tells your browser to refuse any code written into its pages (strict mode), so code slipped into a hostname or note can't run. **Settings → Login & Security → Strict mode** lists anything the browser blocked. If a button stops working after an update, set `BOLTARR_ALLOW_INLINE_SCRIPTS=1` in the container's environment to switch strict mode off, restart, and please open an issue.

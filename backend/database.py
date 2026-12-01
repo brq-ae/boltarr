@@ -462,6 +462,19 @@ def init_db(path=None):
                 created_at  TEXT DEFAULT (datetime('now')),
                 UNIQUE(host_id, username, fingerprint)
             )""",
+            # S-26: read-only API keys for other apps. Only the key's SHA-256 is kept;
+            # revoking deletes the row (see api_keys.py)
+            """CREATE TABLE IF NOT EXISTS api_keys (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                name        TEXT NOT NULL,
+                key_hash    TEXT NOT NULL UNIQUE,
+                hint        TEXT,
+                allowed_ip  TEXT NOT NULL,
+                enabled     INTEGER NOT NULL DEFAULT 1,
+                expires_at  TEXT,
+                created_at  TEXT,
+                last_used   TEXT
+            )""",
         ]:
             if isinstance(sql, tuple):            # (step, one-time follow-up when the step ran now)
                 if _migrate(conn, sql[0]):

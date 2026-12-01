@@ -136,6 +136,7 @@ const _IN_USE = {
   maint:     { sel: "#svcMaintBtn",                          from: "basic" },        // a maintenance window is planned or running
   proxy:     { sel: "#loginProxyPart",                       from: "basic" },        // a login service in front is trusted
   frames:    { sel: "#setSecuritySection",                   from: "basic" },        // a dashboard is allowed to frame Boltarr
+  apikeys:   { sel: "#setApiKeysSection",                    from: "basic" },        // an API key exists (S-26)
 };
 
 function levelInUse(key, on) {
@@ -471,6 +472,7 @@ const LEVEL_FEATURES = [
   { name: "IP History settings", words: "dhcp leases keep days", at: "#setIphCard", go: () => _goSetting("#setIphCard") },
   { name: "Login service in front", words: "proxy authelia authentik sso trusted", at: "#loginProxyPart", go: () => _goSetting("#loginProxyPart") },
   { name: "Allowed dashboards", words: "frame embed iframe homepage dashboard", at: "#setSecuritySection", go: () => _goSetting("#setSecuritySection") },
+  { name: "API keys", words: "api key token bearer integration homepage homarr home assistant script read", at: "#setApiKeysSection", go: () => _goSetting("#setApiKeysSection") },
   { name: "Strict mode", words: "csp security blocked reports", at: "#cspListBtn", go: () => _goSetting("#cspListBtn") },
   { name: "Danger zone", words: "delete everything reset wipe", at: ".set-danger", go: () => _goSetting(".set-danger") },
   { name: "Telegram alerts", words: "telegram bot chat notifications alerts phone", at: "#setTgCard", go: () => _goSetting("#setTgCard") },

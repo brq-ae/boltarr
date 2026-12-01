@@ -2638,3 +2638,19 @@ thead th:hover > .col-resize::before, .col-resize:focus-visible::before, th.resi
 .alerts-off-summary { font-size: 12px; color: var(--text-2); background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius);
   padding: 8px 12px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .alerts-off-summary[hidden] { display: none; }
+
+/* S-26: API keys card */
+.api-keys-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.api-keys-list:empty { display: none; }
+.api-key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 12px; }
+.api-key-row .api-key-name { font-weight: 600; color: var(--text); }
+.api-key-row .api-key-meta { flex-basis: 100%; color: var(--text-3); font-size: 11px; line-height: 1.5; }
+.api-key-row .api-key-btns { margin-left: auto; display: flex; gap: 6px; }
+.api-key-row.off { opacity: .75; }
+.api-key-tag { font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-3); }
+.api-key-tag.warn { color: var(--yellow); border-color: var(--yellow); }
+.api-key-shown { display: flex; flex-direction: column; gap: 8px; padding: 10px; margin-bottom: 10px;
+  border: 1px solid var(--green); border-radius: var(--radius-sm); font-size: 12px; }
+.api-key-value { display: flex; gap: 6px; }
+.api-key-value input { flex: 1; min-width: 0; }

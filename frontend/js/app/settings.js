@@ -990,6 +990,17 @@ function showRestoreSummary(chk) {
     const diff = typeof now === "number" && typeof after === "number" && now !== after ? " restore-diff" : "";
     return `<tr><td>${label}</td><td class="mono">${now}</td><td class="mono${diff}">${after}</td></tr>`;
   }).join("");
+  // S-26: keys are never taken from a backup; say what happens to them
+  const kNow = cur.api_keys || 0, kOld = b.counts.api_keys || 0;
+  const keysLine = kNow ? `API keys: your ${kNow} current key${kNow === 1 ? " is" : "s are"} kept as ${kNow === 1 ? "it is" : "they are"} (keys are never taken from a backup).`
+                 : kOld ? `API keys: ${kOld} key${kOld === 1 ? "" : "s"} from the backup come${kOld === 1 ? "s" : ""} back switched off. Turn on the ones you still use in Settings → Login & Security.`
+                 : "";
+  $("restoreKeys").textContent = keysLine; $("restoreKeys").hidden = !keysLine;
+  const back = chk.brings_back || [];
+  const what = back.includes("login") && back.includes("tokens") ? "login settings, password and tokens"
+             : back.includes("login") ? "login settings and password" : "tokens (ntfy, Telegram, status page, AI key)";
+  const backLine = back.length ? `⚠ This backup also brings back its own ${what}. If you changed any since ${fmtLocal(b.created_at) || b.created_at}, change them again after restoring.` : "";
+  $("restoreBringsBack").textContent = backLine; $("restoreBringsBack").hidden = !backLine;
   let note = "";
   if (chk.scan_running) note = "⏳ A scan is running. Wait for it to finish (or cancel it) before restoring.";
   else if (b.version && _cmpVersion(b.version, chk.current_version) > 0)

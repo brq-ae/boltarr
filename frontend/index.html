@@ -908,7 +908,7 @@
             <!-- login off (an action: Turn on login) -->
             <div id="loginOff" data-nosave>
               <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 10px">
-                Login is <strong style="color:var(--text-2)">off</strong> — anyone who can reach Boltarr on your network can see and change everything. Set a password to require a login.
+                Login is <strong style="color:var(--text-2)">off</strong> — anyone who can reach Boltarr on your network can see and change everything, including your saved tokens. Set a password to require a login.
               </p>
               <div class="form-row"><label>Username</label><input id="loginNewUser" type="text" value="admin" autocomplete="username"></div>
               <div class="form-row"><label>Password (8+ characters)</label><input id="loginNewPw" type="password" data-peek autocomplete="new-password"></div>
@@ -956,6 +956,34 @@
             </div>
           </section>
 
+          <section class="set-card" id="setApiKeysSection" data-nosave data-lvl="a">
+            <h3 class="set-card-title">🔑 API keys</h3>
+            <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">
+              Let another app (a dashboard widget, Home Assistant, a script) read your hosts, services, subnets and changes.
+              A key can only read, and only works from the one address you give it. Send it as
+              <span class="mono">Authorization: Bearer &lt;key&gt;</span> to <span class="mono">/api/v1/…</span>.
+            </p>
+            <p id="apiKeysLoginOff" class="secret-move" role="status" hidden>
+              <span>Login is off, so other apps can already read Boltarr without a key — and so can anything else on your network.
+              Keys only protect Boltarr once login is on. <a href="#" data-click="openLoginSettings">Turn on login</a>
+              <span id="apiKeysStillWork" hidden><br>Your keys still work, but while login is off they don't keep anyone out.</span></span>
+            </p>
+            <div id="apiKeysList" class="api-keys-list"></div>
+            <div id="apiKeyShown" class="api-key-shown" hidden>
+              <strong>Copy this key now — Boltarr won't show it again.</strong>
+              <div class="api-key-value"><input id="apiKeyValue" type="text" class="mono" readonly aria-label="Your new API key">
+                <button class="btn" style="font-size:12px" data-click="copyApiKey">Copy</button></div>
+              <button class="btn-ghost" style="font-size:12px" data-click="doneApiKey">Done</button>
+            </div>
+            <div id="apiKeyNew">
+              <div class="form-row"><label for="apiKeyName">Name</label><input id="apiKeyName" type="text" maxlength="60" placeholder="Homepage widget"></div>
+              <div class="form-row"><label for="apiKeyIp">The app's IP address</label><input id="apiKeyIp" type="text" class="mono" placeholder="192.168.1.20"></div>
+              <div class="form-row"><label for="apiKeyExpires">Expires</label>
+                <select id="apiKeyExpires"><option value="">Never</option><option value="30">In 30 days</option>
+                  <option value="90">In 90 days</option><option value="365">In a year</option></select></div>
+              <button class="btn btn-primary" style="font-size:12px" data-click="createApiKey">Create key</button>
+            </div>
+          </section>
           <section class="set-card" id="setSecuritySection" data-lvl="a">
             <h3 class="set-card-title">🛡 Allowed dashboards</h3>
             <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">
@@ -989,6 +1017,10 @@
             <h3 class="set-card-title">⬇ Backup</h3>
             <p class="text-3" style="font-size:12px;line-height:1.55;margin:0">
               A backup holds your whole Boltarr: hosts, services, history and settings — including your ntfy, Telegram and status-page tokens, AI key and login.
+            </p>
+            <p id="backupLoginOff" class="secret-move" role="status" hidden>
+              <span>Login is off, so anyone on your network can download a backup like this one, tokens included.
+              <a href="#" data-click="openLoginSettings">Turn on login</a> to keep it private.</span>
             </p>
             <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer">
               <input type="checkbox" id="backupProtect" checked style="accent-color:var(--accent);width:14px;height:14px" data-change="onBackupProtectChange">
@@ -1037,6 +1069,8 @@
                   <thead><tr><th></th><th>Now</th><th>After restore</th></tr></thead>
                   <tbody id="restoreCompare"></tbody>
                 </table>
+                <div id="restoreKeys" class="restore-note" hidden></div>
+                <div id="restoreBringsBack" class="restore-note" hidden></div>
                 <div id="restoreNote" class="restore-note" hidden></div>
                 <div class="restore-warn">
                   <strong>Everything currently in Boltarr will be replaced</strong> by this backup. Background checks
