@@ -12,4 +12,4 @@ fi
 
 PORT=${PORT:-12100}
 echo "Starting Boltarr on http://0.0.0.0:${PORT}"
-./venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port "${PORT}" --reload
+./venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port "${PORT}" --reload --no-proxy-headers

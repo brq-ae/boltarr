@@ -2654,3 +2654,5 @@ thead th:hover > .col-resize::before, .col-resize:focus-visible::before, th.resi
   border: 1px solid var(--green); border-radius: var(--radius-sm); font-size: 12px; }
 .api-key-value { display: flex; gap: 6px; }
 .api-key-value input { flex: 1; min-width: 0; }
+.api-key-row .api-key-refused { flex-basis: 100%; color: var(--yellow); font-size: 11px; line-height: 1.5; }
+.api-key-row .api-key-refused .btn { margin-left: 4px; }

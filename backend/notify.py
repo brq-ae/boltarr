@@ -32,7 +32,7 @@ _TG_MAX = 4096         # Telegram's limit for one message
 _TAG_EMOJI = {
     "satellite_antenna": "📡", "red_circle": "🔴", "green_circle": "🟢",
     "rotating_light": "🚨", "white_check_mark": "✅", "bell": "🔔",
-    "sunrise": "🌅", "recycle": "♻️",
+    "sunrise": "🌅", "recycle": "♻️", "key": "🔑",
 }
 
 

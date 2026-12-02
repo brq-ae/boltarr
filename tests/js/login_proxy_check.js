@@ -63,11 +63,13 @@ const w = dom.window;
   w.openSettings(); await sleep(400);
   await w.saveSettings(); await sleep(200);
   check(authPuts.length === 0, "login service not sent when unchanged");
-  $("loginProxies").value = "172.18.0.5";
-  $("loginProxies").dispatchEvent(new w.Event("input", { bubbles: true }));
-  check(!$("settingsSaveBar").hidden, "changing the login service IP shows the save bar");
+  // v0.33.0: the login service's address lives under Reverse proxies; the card keeps the switch + header
+  check(!$("loginProxies") && /Reverse proxies/.test($("loginProxyWho").textContent), "login service points to Reverse proxies");
+  $("loginProxyHeader").value = "X-Demo-User";
+  $("loginProxyHeader").dispatchEvent(new w.Event("input", { bubbles: true }));
+  check(!$("settingsSaveBar").hidden, "changing the login service header shows the save bar");
   await w.saveSettings(); await sleep(300);
-  check(authPuts.length === 1 && authPuts[0].trusted_proxies === "172.18.0.5" && authPuts[0].proxy_header === "Remote-User",
+  check(authPuts.length === 1 && authPuts[0].proxy_header === "X-Demo-User" && !("trusted_proxies" in authPuts[0]),
         `Save sends it: ${JSON.stringify(authPuts[0])}`);
   check($("settingsSaveBar").hidden, "bar gone after Save");
   $("loginCurPw").value = "x"; $("loginCurPw").dispatchEvent(new w.Event("input", { bubbles: true }));

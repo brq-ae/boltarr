@@ -255,7 +255,7 @@ curl -X POST -H "X-Boltarr: 1" http://<host-ip>:12100/api/…
 
 Dashboards, Home Assistant or your own scripts can **read** Boltarr's devices, services, subnets and changes
 with an API key (**Settings → Login & Security → 🔑 API keys**, login on). A key can only read `/api/v1/…`,
-works from one address, and can be revoked at any time:
+can be limited to the addresses you choose (it works behind a reverse proxy too), and can be revoked at any time:
 
 ```bash
 curl -H "Authorization: Bearer blt_..." http://<host-ip>:12100/api/v1/hosts

@@ -118,14 +118,12 @@ def parse_proxies(text: str) -> list:
     return nets
 
 
-def proxy_user(a: dict, client_ip: Optional[str], headers) -> Optional[str]:
-    if not a.get("trust_proxy") or not client_ip:
-        return None
-    try:
-        ip = ipaddress.ip_address(client_ip)
-        if not any(ip in n for n in parse_proxies(a.get("trusted_proxies", ""))):
-            return None
-    except ValueError:
+def proxy_user(a: dict, peer: Optional[str], headers) -> Optional[str]:
+    """The login service's user, if it is trusted to say so. `peer` = the CONNECTION
+    address (never a forwarded one); it must be a reverse proxy ticked "may also say
+    who is logged in" (proxies.py, v0.33.0)."""
+    from . import proxies
+    if not a.get("trust_proxy") or not peer or not proxies.may_set_user(peer):
         return None
     user = headers.get(a.get("proxy_header") or "Remote-User")
     return user.strip() if user and user.strip() else None
@@ -145,8 +143,8 @@ def login_required(a: dict) -> bool:
 def current_user(a: dict, request) -> Optional[str]:
     if not (a.get("enabled") and a.get("password_hash")):
         return None
-    client = request.client.host if request.client else None
-    return proxy_user(a, client, request.headers) or read_session(a, request.cookies.get(COOKIE))
+    peer = request.client.host if request.client else None
+    return proxy_user(a, peer, request.headers) or read_session(a, request.cookies.get(COOKIE))
 
 
 def set_password(username: str, password: str) -> dict:

@@ -106,20 +106,36 @@ def test_tampered_or_expired_cookie_rejected(login_on):
 
 
 def test_trusted_proxy_only_from_listed_ips():
-    a = {"trust_proxy": True, "trusted_proxies": "10.0.0.5, 172.18.0.0/16", "proxy_header": "Remote-User"}
-    assert auth.proxy_user(a, "10.0.0.5", {"Remote-User": "alice"}) == "alice"
-    assert auth.proxy_user(a, "172.18.3.4", {"Remote-User": "alice"}) == "alice"
-    assert auth.proxy_user(a, "10.0.0.6", {"Remote-User": "alice"}) is None      # not the proxy
-    assert auth.proxy_user(a, "10.0.0.5", {}) is None                           # no header
-    assert auth.proxy_user(dict(a, trust_proxy=False), "10.0.0.5", {"Remote-User": "x"}) is None
+    """v0.33.0: the login service's addresses are reverse proxies ticked "may also say who is logged in"."""
+    from backend import proxies
+    a = {"trust_proxy": True, "proxy_header": "Remote-User"}
+    proxies.set_user_networks("10.0.0.5, 172.18.0.0/16")
+    proxies.add("10.0.0.7")                                        # a proxy NOT trusted to say who's logged in
+    try:
+        assert auth.proxy_user(a, "10.0.0.5", {"Remote-User": "alice"}) == "alice"
+        assert auth.proxy_user(a, "172.18.3.4", {"Remote-User": "alice"}) == "alice"
+        assert auth.proxy_user(a, "10.0.0.6", {"Remote-User": "alice"}) is None      # not the proxy
+        assert auth.proxy_user(a, "10.0.0.7", {"Remote-User": "alice"}) is None      # a proxy, but not for logins
+        assert auth.proxy_user(a, "10.0.0.5", {}) is None                           # no header
+        assert auth.proxy_user(dict(a, trust_proxy=False), "10.0.0.5", {"Remote-User": "x"}) is None
+    finally:
+        for p in proxies.list_all():
+            proxies.remove(p["id"])
 
 
 def test_proxy_settings_validation(login_on):
-    r = login_on.put("/api/auth/settings", json={"trust_proxy": True}, headers=H)
-    assert r.status_code == 422                                     # needs an IP first
-    assert login_on.put("/api/auth/settings", json={"trusted_proxies": "not-an-ip"}, headers=H).status_code == 422
-    r = login_on.put("/api/auth/settings", json={"trusted_proxies": "10.0.0.5", "trust_proxy": True}, headers=H)
-    assert r.status_code == 200 and r.json()["trust_proxy"] is True
+    from backend import proxies
+    try:
+        r = login_on.put("/api/auth/settings", json={"trust_proxy": True}, headers=H)
+        assert r.status_code == 422                                     # needs an IP first
+        assert login_on.put("/api/auth/settings", json={"trusted_proxies": "not-an-ip"}, headers=H).status_code == 422
+        r = login_on.put("/api/auth/settings", json={"trusted_proxies": "10.0.0.5", "trust_proxy": True}, headers=H)
+        assert r.status_code == 200 and r.json()["trust_proxy"] is True
+        assert r.json()["trusted_proxies"] == "10.0.0.5"
+        assert [p["may_set_user"] for p in proxies.list_all()] == [True]       # it lives in the proxies list now
+    finally:
+        for p in proxies.list_all():
+            proxies.remove(p["id"])
 
 
 def test_disable_needs_password_and_reopens(login_on):

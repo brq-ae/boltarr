@@ -80,14 +80,6 @@ const type = (id, v) => { $(id).value = v; $(id).dispatchEvent(new w.Event("inpu
   check(!$("setKeyMoveRow").hidden, "changing it back to the old address → warning again (as the server expects)");
   // 204 answers (deletes) no longer break the caller
   check((await w.api("DELETE", "/api/ssh-access/1")) === null, "api() returns null for an empty 204 answer");
-  // Trusted proxy range: yellow warning under the box while typing
-  type("loginProxies", "172.18.0.5");
-  check($("loginProxiesWarn").hidden, "single proxy IP → no warning");
-  type("loginProxies", "172.18.0.5, 172.18.0.0/16");
-  check(!$("loginProxiesWarn").hidden && /172\.18\.0\.0\/16 is a whole range/.test($("loginProxiesWarn").textContent),
-        "a range → yellow warning under the box");
-  type("loginProxies", "10.0.0.5/32");
-  check($("loginProxiesWarn").hidden, "a /32 is one address → no warning");
   check(errors.length === 0, `no script errors${errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""}`);
   console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
   process.exit(fail ? 1 : 0);

@@ -42,6 +42,7 @@ from . import changes
 from . import planned
 from . import ssh_deploy
 from . import api_keys
+from . import proxies
 from . import explain
 from . import ai_history
 from . import maintenance
@@ -80,6 +81,7 @@ def startup():
     from .config import CONFIG_PATH
     fresh = not CONFIG_PATH.exists()
     init_db()
+    proxies.migrate_from_config()     # v0.33.0: the login-service list moves into the DB once
     security.drop_stale_reports()
     if fresh:
         with get_conn() as conn:
@@ -195,8 +197,14 @@ async def _key_request(request: Request, call_next, key: str):
         return JSONResponse({"detail": "API keys can only read"}, status_code=403)
     if not api_keys.is_v1(request.url.path):
         return JSONResponse({"detail": "API keys can only use /api/v1"}, status_code=403)
-    if not api_keys.check(key, request.client.host if request.client else None):
-        return JSONResponse({"detail": "Invalid API key"}, status_code=401)
+    peer, client = proxies.client_ip(request)
+    unlisted_proxy = client == peer and not proxies.is_listed(peer) and proxies.forwarded_signal(request)
+    row, why = api_keys.check(key, client, unlisted_proxy)
+    if why == "place":     # a valid key, used from somewhere its "Only from" doesn't allow
+        return JSONResponse({"detail": "This API key isn't allowed from this address"}, status_code=403)
+    if not row:
+        return JSONResponse({"detail": "Invalid API key"}, status_code=401,
+                            headers={"WWW-Authenticate": 'Bearer error="invalid_token"'})
     return await call_next(request)
 
 
@@ -324,7 +332,13 @@ def clear_security_reports():
 
 
 def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "?"
+    """The real caller: X-Forwarded-For is read only through a listed reverse proxy (proxies.py)."""
+    return proxies.client_ip(request)[1] or "?"
+
+
+def _peer(request: Request) -> str:
+    """The connection address itself (for the login-service header check)."""
+    return request.client.host if request.client else ""
 
 
 def _set_session_cookie(resp, request: Request, a: dict):
@@ -367,8 +381,7 @@ def _check_new_password(pw: str):
 def auth_status(request: Request):
     a = auth.auth_config()
     on = bool(a.get("enabled") and a.get("password_hash"))
-    client = _client_ip(request)
-    via_proxy = bool(on and auth.proxy_user(a, client, request.headers))
+    via_proxy = bool(on and auth.proxy_user(a, _peer(request), request.headers))
     user = auth.current_user(a, request) if on else None
     return {"enabled": on, "setup_pending": bool(a.get("setup_pending") and not a.get("password_hash")),
             "logged_in": bool(user), "username": user, "via_proxy": via_proxy}
@@ -455,29 +468,104 @@ def _login_on() -> bool:
 
 class ApiKeyIn(BaseModel):
     name: str = ""
-    ip: str
+    allowed: Optional[str] = None         # "Only from": "" any, "home", or IPs/CIDR; None = the default
+    ip: Optional[str] = None              # v0.32.0 name for the same field
     expires_days: Optional[int] = None    # None/0 = never
+
+
+class ApiKeyAllowedIn(BaseModel):
+    allowed: str = ""
+
+
+_ALLOWED_HELP = ("\"Only from\" takes IP addresses or ranges separated by commas (e.g. 192.168.1.20, 10.0.10.0/24), "
+                 "\"home\" for your home network, or nothing for any address")
+
+
+def _allowed_or_422(text: Optional[str]) -> str:
+    try:
+        return api_keys.check_allowed(text)
+    except ValueError:
+        raise HTTPException(422, _ALLOWED_HELP)
 
 
 @app.get("/api/api-keys")
 def api_keys_list(request: Request):
-    return {"login_on": _login_on(), "keys": api_keys.list_keys(), "your_ip": _client_ip(request)}
+    return {"login_on": _login_on(), "keys": api_keys.list_keys(), "your_ip": _client_ip(request),
+            "default_allowed": api_keys.default_allowed(), "proxies_listed": proxies.any_listed()}
 
 
 @app.post("/api/api-keys", status_code=201)
 def api_keys_create(data: ApiKeyIn):
     if not _login_on():   # with login off anyone on the network could plant a key (debate D1)
         raise HTTPException(409, "Turn on login first: keys only protect Boltarr while login is on")
-    try:
-        ip = api_keys.check_ip(data.ip)
-    except ValueError:
-        raise HTTPException(422, "Enter the one IP address the other app connects from, e.g. 192.168.1.20")
+    given = data.allowed if data.allowed is not None else data.ip
+    allowed = api_keys.default_allowed() if given is None else _allowed_or_422(given)
     if data.expires_days is not None and not 0 <= data.expires_days <= 3650:
         raise HTTPException(422, "Expiry must be between 1 and 3650 days, or never")
     if len(data.name) > 60:
         raise HTTPException(422, "Keep the name under 60 characters")
-    key, row = api_keys.create(data.name, ip, data.expires_days or None)
+    key, row = api_keys.create(data.name, allowed, data.expires_days or None)
     return {"key": key, "item": row}
+
+
+@app.patch("/api/api-keys/{key_id}")
+def api_keys_edit(key_id: int, data: ApiKeyAllowedIn):
+    if not _login_on():
+        raise HTTPException(409, "Turn on login first: keys only protect Boltarr while login is on")
+    if not api_keys.set_allowed(key_id, _allowed_or_422(data.allowed)):
+        raise HTTPException(404, "No such key")
+    return {"ok": True}
+
+
+# ── Reverse proxies (v0.33.0) ─────────────────────────────────────────────────
+# Changing who may report addresses (or who is logged in) needs login on, like keys.
+
+class ProxyIn(BaseModel):
+    network: str
+    may_set_user: bool = False
+
+
+class ProxyFlagIn(BaseModel):
+    may_set_user: bool
+
+
+@app.get("/api/proxies")
+def proxies_list(request: Request):
+    peer, client = proxies.client_ip(request)
+    return {"login_on": _login_on(), "items": proxies.list_all(), "you": {"peer": peer, "client": client}}
+
+
+@app.post("/api/proxies", status_code=201)
+def proxies_add(data: ProxyIn):
+    if not _login_on():
+        raise HTTPException(409, "Turn on login first")
+    try:
+        item = proxies.add(data.network, data.may_set_user)
+    except ValueError:
+        raise HTTPException(422, "Enter the reverse proxy's IP address (or a range, e.g. 172.18.0.0/16)")
+    return item
+
+
+@app.patch("/api/proxies/{pid}")
+def proxies_flag(pid: int, data: ProxyFlagIn):
+    if not _login_on():
+        raise HTTPException(409, "Turn on login first")
+    if not proxies.set_may_user(pid, data.may_set_user):
+        raise HTTPException(404, "No such proxy")
+    a = auth.auth_config()
+    if a.get("trust_proxy") and not proxies.user_networks():
+        cfg = get_config(); cfg["auth"]["trust_proxy"] = False; save_config(cfg)   # nothing left to trust
+    return {"ok": True}
+
+
+@app.delete("/api/proxies/{pid}")
+def proxies_remove(pid: int):
+    if not proxies.remove(pid):
+        raise HTTPException(404, "No such proxy")
+    a = auth.auth_config()
+    if a.get("trust_proxy") and not proxies.user_networks():
+        cfg = get_config(); cfg["auth"]["trust_proxy"] = False; save_config(cfg)
+    return {"ok": True}
 
 
 @app.post("/api/api-keys/{key_id}/on")
@@ -528,8 +616,9 @@ def v1_change_events(since_id: int = 0, limit: int = 100):
 @app.get("/api/auth/settings")
 def auth_settings_get():
     a = auth.auth_config()
-    return {k: a.get(k) for k in ("enabled", "username", "trust_proxy", "proxy_header",
-                                   "trusted_proxies", "session_days")}
+    out = {k: a.get(k) for k in ("enabled", "username", "trust_proxy", "proxy_header", "session_days")}
+    out["trusted_proxies"] = ", ".join(proxies.user_networks())    # reverse proxies ticked "may say who is logged in"
+    return out
 
 
 @app.put("/api/auth/settings")
@@ -538,22 +627,23 @@ def auth_settings_put(data: AuthSettingsIn):
     a = cfg["auth"]
     if data.proxy_header is not None:
         a["proxy_header"] = data.proxy_header.strip() or "Remote-User"
-    if data.trusted_proxies is not None:
+    if data.trusted_proxies is not None:          # older clients/scripts: the same list as before
+        if not _login_on():                       # like /api/proxies: no trust planted while login is off
+            raise HTTPException(409, "Turn on login first")
         try:
             auth.parse_proxies(data.trusted_proxies)
+            proxies.set_user_networks(data.trusted_proxies)
         except ValueError as e:
             raise HTTPException(422, f"Not an IP address or range: {e}")
-        a["trusted_proxies"] = data.trusted_proxies.strip()
     if data.trust_proxy is not None:
         if data.trust_proxy and not a.get("password_hash"):
             raise HTTPException(422, "Turn login on first")
-        if data.trust_proxy and not auth.parse_proxies(a.get("trusted_proxies", "")):
-            raise HTTPException(422, "Add the proxy's IP address first")
+        if data.trust_proxy and not proxies.user_networks():
+            raise HTTPException(422, "Under Reverse proxies, tick \"may also say who is logged in\" for your login service first")
         a["trust_proxy"] = data.trust_proxy
     save_config(cfg)
     out = auth_settings_get()
-    wide = [str(n) for n in auth.parse_proxies(a.get("trusted_proxies", ""))
-            if n.num_addresses > 1]
+    wide = [n for n in proxies.user_networks() if proxies.is_wide(n)]
     if wide:                         # F-35: every address in a range is trusted
         out["warning"] = ("These are whole ranges: " + ", ".join(wide) + ". Every device in them is trusted "
                           "to say who is logged in — use the login service's own IP if you can.")
@@ -1364,7 +1454,7 @@ def use_deploy_link(code: str, request: Request):
     from fastapi.responses import PlainTextResponse
     with get_conn() as conn:
         text = ssh_deploy.payload(conn, link)
-        ssh_deploy.mark_sent(conn, link, request.client.host if request.client else "")
+        ssh_deploy.mark_sent(conn, link, _client_ip(request))
     return PlainTextResponse(text)
 
 
@@ -1383,7 +1473,7 @@ async def deploy_link_done(code: str, request: Request):
     except ValueError:
         raise HTTPException(400, "Not a Boltarr report")
     with get_conn() as conn:
-        result = ssh_deploy.record_report(conn, link, rep, request.client.host if request.client else "")
+        result = ssh_deploy.record_report(conn, link, rep, _client_ip(request))
     return {"ok": True, **result}
 
 
@@ -4049,6 +4139,7 @@ def _apply_restore(db_bytes: bytes, cfg_bytes: Optional[bytes]) -> None:
         init_db()
         with get_conn() as conn:
             api_keys.put_back(conn, kept_keys)
+        proxies.migrate_from_config()       # an older backup still has the login-service list in config.yaml
 
 
 def _announce_restore(summary: dict) -> None:

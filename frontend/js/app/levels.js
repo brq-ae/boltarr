@@ -137,6 +137,7 @@ const _IN_USE = {
   proxy:     { sel: "#loginProxyPart",                       from: "basic" },        // a login service in front is trusted
   frames:    { sel: "#setSecuritySection",                   from: "basic" },        // a dashboard is allowed to frame Boltarr
   apikeys:   { sel: "#setApiKeysSection",                    from: "basic" },        // an API key exists (S-26)
+  proxies:   { sel: "#setProxiesSection",                    from: "basic" },        // a reverse proxy is listed (v0.33.0)
 };
 
 function levelInUse(key, on) {
@@ -473,6 +474,7 @@ const LEVEL_FEATURES = [
   { name: "Login service in front", words: "proxy authelia authentik sso trusted", at: "#loginProxyPart", go: () => _goSetting("#loginProxyPart") },
   { name: "Allowed dashboards", words: "frame embed iframe homepage dashboard", at: "#setSecuritySection", go: () => _goSetting("#setSecuritySection") },
   { name: "API keys", words: "api key token bearer integration homepage homarr home assistant script read", at: "#setApiKeysSection", go: () => _goSetting("#setApiKeysSection") },
+  { name: "Reverse proxies", words: "reverse proxy nginx npm traefik caddy cloudflare tunnel x-forwarded-for real ip", at: "#setProxiesSection", go: () => _goSetting("#setProxiesSection") },
   { name: "Strict mode", words: "csp security blocked reports", at: "#cspListBtn", go: () => _goSetting("#cspListBtn") },
   { name: "Danger zone", words: "delete everything reset wipe", at: ".set-danger", go: () => _goSetting(".set-danger") },
   { name: "Telegram alerts", words: "telegram bot chat notifications alerts phone", at: "#setTgCard", go: () => _goSetting("#setTgCard") },

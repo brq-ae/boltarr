@@ -939,11 +939,9 @@
               <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;margin-bottom:8px">
                 <input type="checkbox" id="loginTrustProxy" style="accent-color:var(--accent)"> Trust the login service
               </label>
-              <div class="form-row"><label>Its IP address(es)</label><input id="loginProxies" type="text" class="mono" placeholder="172.18.0.5" data-input="loginProxyCheck"></div>
-              <p id="loginProxiesWarn" class="secret-move" hidden></p>
-              <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">
-                Use the login service's <b>own</b> address. A whole range (like <code>172.18.0.0/16</code>) trusts every device
-                or container in it to say who is logged in.
+              <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px" id="loginProxyWho">
+                Which address may say who is logged in: add your login service under
+                <a href="#" data-click="goReverseProxies">Reverse proxies</a> below and tick <b>may also say who is logged in</b>.
               </p>
               <div class="form-row"><label>User header</label><input id="loginProxyHeader" type="text" class="mono" placeholder="Remote-User"></div>
               </div>
@@ -960,7 +958,7 @@
             <h3 class="set-card-title">🔑 API keys</h3>
             <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">
               Let another app (a dashboard widget, Home Assistant, a script) read your hosts, services, subnets and changes.
-              A key can only read, and only works from the one address you give it. Send it as
+              A key can only read, and "Only from" can limit where it may be used. Send it as
               <span class="mono">Authorization: Bearer &lt;key&gt;</span> to <span class="mono">/api/v1/…</span>.
             </p>
             <p id="apiKeysLoginOff" class="secret-move" role="status" hidden>
@@ -977,11 +975,32 @@
             </div>
             <div id="apiKeyNew">
               <div class="form-row"><label for="apiKeyName">Name</label><input id="apiKeyName" type="text" maxlength="60" placeholder="Homepage widget"></div>
-              <div class="form-row"><label for="apiKeyIp">The app's IP address</label><input id="apiKeyIp" type="text" class="mono" placeholder="192.168.1.20"></div>
+              <div class="form-row"><label for="apiKeyFrom">Only from</label>
+                <select id="apiKeyFrom" data-change="apiKeyFromChange">
+                  <option value="any">Any address</option>
+                  <option value="home">Home network</option>
+                  <option value="some">Only these addresses…</option></select></div>
+              <div class="form-row" id="apiKeyIpRow" hidden><label for="apiKeyIp">Addresses</label><input id="apiKeyIp" type="text" class="mono" placeholder="192.168.1.20, 10.0.10.0/24"></div>
+              <p class="text-3" id="apiKeyFromHint" style="font-size:11px;line-height:1.5;margin:0 0 8px"></p>
               <div class="form-row"><label for="apiKeyExpires">Expires</label>
                 <select id="apiKeyExpires"><option value="">Never</option><option value="30">In 30 days</option>
                   <option value="90">In 90 days</option><option value="365">In a year</option></select></div>
               <button class="btn btn-primary" style="font-size:12px" data-click="createApiKey">Create key</button>
+            </div>
+          </section>
+          <section class="set-card" id="setProxiesSection" data-nosave data-lvl="a">
+            <h3 class="set-card-title">🔀 Reverse proxies</h3>
+            <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">
+              If you reach Boltarr through Nginx Proxy Manager, Traefik, Caddy, Cloudflare Tunnel or similar, Boltarr sees
+              the proxy's address instead of the real device. List the proxy here and Boltarr believes the address it passes on
+              (<span class="mono">X-Forwarded-For</span>) — only from these addresses, never from anything else.
+              That's what makes "Only from" on an API key work through a proxy.
+            </p>
+            <p id="proxiesLoginOff" class="secret-move" role="status" hidden><span>Turn on login to add reverse proxies.</span></p>
+            <div id="proxiesList" class="api-keys-list"></div>
+            <div id="proxyNew">
+              <div class="form-row"><label for="proxyAddr">Proxy's IP address</label><input id="proxyAddr" type="text" class="mono" placeholder="192.168.1.30"></div>
+              <button class="btn btn-primary" style="font-size:12px" data-click="addProxy">Add proxy</button>
             </div>
           </section>
           <section class="set-card" id="setSecuritySection" data-lvl="a">

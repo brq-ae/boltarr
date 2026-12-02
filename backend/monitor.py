@@ -1079,6 +1079,12 @@ def _loop() -> None:
                 if now_ts - last_sweep >= check - 1:     # 1 s slack: the wait below can end a hair early
                     _sweep()
                     last_sweep = now_ts
+                # API keys about to expire: one warning each, a week ahead (v0.33.0)
+                try:
+                    from . import api_keys
+                    api_keys.warn_expiring(lambda t, m: notify.send(title=t, message=m, tags=["key"])[0])
+                except Exception as e:
+                    print(f"[monitor] API key expiry check: {e}")
                 # Held-back alerts (quiet hours, failed sends) go out as one summary.
                 try:
                     flush_queue()

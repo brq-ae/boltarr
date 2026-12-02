@@ -61,8 +61,7 @@ async function openLoginSettings() {
 let _loginProxySaved = null;
 function loginProxyValues() {
   const $ = id => document.getElementById(id);
-  return { trust_proxy: $("loginTrustProxy").checked, trusted_proxies: $("loginProxies").value,
-           proxy_header: $("loginProxyHeader").value };
+  return { trust_proxy: $("loginTrustProxy").checked, proxy_header: $("loginProxyHeader").value };
 }
 function loginProxyChanged() {
   return !!_loginProxySaved && JSON.stringify(loginProxyValues()) !== JSON.stringify(_loginProxySaved);
@@ -76,56 +75,95 @@ async function renderLoginSettings(keepEdits = false) {
   $("loginOn").hidden = !s.enabled;
   $("loginUserName").textContent = s.username || "admin";
   const edited = keepEdits && loginProxyChanged();
-  _loginProxySaved = { trust_proxy: !!s.trust_proxy, trusted_proxies: s.trusted_proxies || "",
-                       proxy_header: s.proxy_header || "Remote-User" };
+  _loginProxySaved = { trust_proxy: !!s.trust_proxy, proxy_header: s.proxy_header || "Remote-User" };
   levelInUse("proxy", _loginProxySaved.trust_proxy);
   if (!edited) {
     $("loginTrustProxy").checked = _loginProxySaved.trust_proxy;
-    $("loginProxies").value = _loginProxySaved.trusted_proxies;
     $("loginProxyHeader").value = _loginProxySaved.proxy_header;
   }
-  loginProxyCheck();
+  const who = s.trusted_proxies ? s.trusted_proxies.split(",").map(x => x.trim()).filter(Boolean) : [];
+  $("loginProxyWho").innerHTML = who.length
+    ? `May say who is logged in: <span class="mono">${who.map(escHtml).join(", ")}</span> — change it under <a href="#" data-click="goReverseProxies">Reverse proxies</a>.`
+    : `Which address may say who is logged in: add your login service under <a href="#" data-click="goReverseProxies">Reverse proxies</a> below and tick <b>may also say who is logged in</b>.`;
   renderApiKeys();
+  renderProxies();
   ["loginNewPw", "loginNewPw2", "loginCurPw", "loginChgPw", "loginChgPw2", "loginOffPw"].forEach(id => { $(id).value = ""; });
 }
 
-// ── API keys (S-26) ── made only while login is on; the key is shown once
+// ── API keys (S-26, v0.33.0) ── made only while login is on; the key is shown once.
+// "Only from" is optional: any address, the home network, or listed addresses/ranges.
+let _apiKeysState = { proxies: false, def: "" };
+
+function _onlyFromText(a) {
+  return !a ? "From any address" : a === "home" ? "Only from the home network" : `Only from <span class="mono">${escHtml(a)}</span>`;
+}
+
 async function renderApiKeys() {
   let r;
   try { r = await api("GET", "/api/api-keys"); } catch (_) { return; }
   const $ = id => document.getElementById(id);
   if (!$("apiKeysList")) return;
   const keys = Array.isArray(r && r.keys) ? r.keys : [], loginOn = !!(r && r.login_on);
+  _apiKeysState = { proxies: !!(r && r.proxies_listed), def: (r && r.default_allowed) || "" };
   $("apiKeysLoginOff").hidden = loginOn;
   $("apiKeysStillWork").hidden = loginOn || !keys.length;
   $("apiKeyNew").hidden = !loginOn;
+  if ($("apiKeyIp") && !$("apiKeyIp").value) { $("apiKeyFrom").value = _apiKeysState.def === "home" ? "home" : "any"; apiKeyFromChange(); }
   levelInUse("apikeys", keys.length > 0);
   const when = ts => ts ? (fmtLocal(ts) || ts) : "";
   $("apiKeysList").innerHTML = keys.map(k => {
     const tags = (!k.enabled ? `<span class="api-key-tag warn">Switched off</span>` : "")
-               + (k.expired ? `<span class="api-key-tag warn">Expired</span>` : "");
-    const meta = [`From <span class="mono">${escHtml(k.allowed_ip)}</span>`, `made ${escHtml(when(k.created_at))}`,
-                  k.last_used ? `last used ${escHtml(when(k.last_used))}` : "never used yet",
+               + (k.expired ? `<span class="api-key-tag warn">Expired</span>` : "")
+               + (k.stale && !k.expired ? `<span class="api-key-tag">Not used for 90 days</span>` : "");
+    const meta = [_onlyFromText(k.allowed_ip), `made ${escHtml(when(k.created_at))}`,
+                  k.last_used ? `last used ${escHtml(when(k.last_used))}${k.last_used_from ? ` from <span class="mono">${escHtml(k.last_used_from)}</span>` : ""}` : "never used yet",
                   k.expires_at ? `${k.expired ? "expired" : "expires"} ${escHtml(when(k.expires_at))}` : "never expires"];
-    const on = !k.enabled && loginOn
-      ? `<button class="btn" style="font-size:11px" data-click="turnOnApiKey" data-args='[${k.id}]'>Turn on</button>` : "";
-    return `<div class="api-key-row${k.enabled ? "" : " off"}">
+    let refused = "";
+    if (k.last_refused_from) {
+      const n = k.refused_count || 1;
+      refused = `<span class="api-key-refused">Refused from <span class="mono">${escHtml(k.last_refused_from)}</span> — ${n} time${n === 1 ? "" : "s"}, last ${escHtml(when(k.last_refused_at))}. Not in "Only from".`;
+      if (k.refused_via_proxy && loginOn)
+        refused += ` This looks like a reverse proxy passing requests on. <button class="btn" style="font-size:11px" data-click="addRefusedProxy"
+          data-args='${JSON.stringify([k.last_refused_from]).replace(/'/g, "&#39;")}'>Add ${escHtml(k.last_refused_from)} as a reverse proxy…</button>`;
+      refused += `</span>`;
+    }
+    const btns = (!k.enabled && loginOn ? `<button class="btn" style="font-size:11px" data-click="turnOnApiKey" data-args='[${k.id}]'>Turn on</button>` : "")
+      + (loginOn ? `<button class="btn-ghost" style="font-size:11px" data-click="editApiKey" data-args='[${k.id}]' aria-label="Change Only from for ${escHtml(k.name)}">Edit</button>` : "")
+      + `<button class="btn-ghost" style="font-size:11px" data-click="revokeApiKey" data-args='[${k.id}]' aria-label="Revoke ${escHtml(k.name)}">Revoke</button>`;
+    return `<div class="api-key-row${k.enabled ? "" : " off"}" data-key="${k.id}" data-allowed="${escHtml(k.allowed_ip || "")}">
       <span class="api-key-name">${escHtml(k.name)}</span><span class="mono text-3">${escHtml(k.hint || "")}</span>${tags}
-      <span class="api-key-btns">${on}<button class="btn-ghost" style="font-size:11px" data-click="revokeApiKey"
-        data-args='[${k.id}]' aria-label="Revoke ${escHtml(k.name)}">Revoke</button></span>
-      <span class="api-key-meta">${meta.join(" · ")}</span></div>`;
+      <span class="api-key-btns">${btns}</span>
+      <span class="api-key-meta">${meta.join(" · ")}</span>${refused}</div>`;
   }).join("");
+}
+
+function apiKeyFromChange() {
+  const $ = id => document.getElementById(id);
+  const v = $("apiKeyFrom").value;
+  $("apiKeyIpRow").hidden = v !== "some";
+  $("apiKeyFromHint").textContent =
+      v === "any" ? (_apiKeysState.proxies ? "Any address — even through your reverse proxy from outside your home."
+                                           : "The key works from anywhere that can reach Boltarr. It can only read, and you can revoke it any time.")
+    : v === "home" ? (_apiKeysState.proxies ? "Home network (private addresses and your own IPv6 network) — the default, because a reverse proxy is listed, so Boltarr sees the real caller."
+                                            : "Home network (private addresses and your own IPv6 network). Note: through a reverse proxy every caller looks like the proxy until you list it under Reverse proxies.")
+    : "One or more addresses or ranges, separated by commas.";
+}
+
+function _apiKeyAllowedValue() {
+  const $ = id => document.getElementById(id);
+  const v = $("apiKeyFrom").value;
+  return v === "any" ? "" : v === "home" ? "home" : $("apiKeyIp").value.trim();
 }
 
 async function createApiKey() {
   const $ = id => document.getElementById(id);
-  const ip = $("apiKeyIp").value.trim();
-  if (!ip) return formMsg("apiKeyIp", "Enter the IP address of the app that will use this key.");
+  const allowed = _apiKeyAllowedValue();
+  if ($("apiKeyFrom").value === "some" && !allowed) return formMsg("apiKeyIp", "Enter the address (or range) the app connects from.");
   let res;
   try {
-    res = await api("POST", "/api/api-keys", { name: $("apiKeyName").value.trim(), ip,
+    res = await api("POST", "/api/api-keys", { name: $("apiKeyName").value.trim(), allowed,
                                                expires_days: +$("apiKeyExpires").value || null });
-  } catch (e) { return formMsg("apiKeyIp", e.message); }
+  } catch (e) { return formMsg($("apiKeyFrom").value === "some" ? "apiKeyIp" : "apiKeyName", e.message); }
   $("apiKeyName").value = ""; $("apiKeyIp").value = ""; $("apiKeyExpires").value = "";
   $("apiKeyValue").value = res.key;
   $("apiKeyShown").hidden = false;
@@ -151,6 +189,83 @@ async function revokeApiKey(id) {
   try { await api("DELETE", `/api/api-keys/${id}`); showToast("Key revoked"); }
   catch (e) { return tell("Key not revoked", e.message); }
   renderApiKeys();
+}
+
+async function editApiKey(id) {
+  const row = document.querySelector(`#apiKeysList .api-key-row[data-key="${id}"]`);
+  const name = row?.querySelector(".api-key-name")?.textContent || "this key";
+  const now = row?.dataset.allowed || "";
+  const v = await askText(`"Only from" for ${name}`, {
+    text: "Leave empty for any address, type home for the home network, or list addresses/ranges separated by commas (e.g. 192.168.1.20, 10.0.10.0/24).",
+    button: "Save", input: { value: now, placeholder: "empty = any address" } });
+  if (v === null) return;
+  try { await api("PATCH", `/api/api-keys/${id}`, { allowed: v.trim() }); showToast("Saved"); }
+  catch (e) { return tell("Not saved", e.message); }
+  renderApiKeys();
+}
+
+async function addRefusedProxy(addr) {
+  if (!await askConfirm(`Add ${addr} as a reverse proxy?`, {
+      text: `Only do this if ${addr} is your reverse proxy (Nginx Proxy Manager, Traefik, Caddy…). Boltarr will then believe the `
+          + `address it passes on for every request — so anything at ${addr} could claim to be any device. `
+          + `Someone holding a leaked key can cause this same message, so check the address first.`,
+      button: "Add as reverse proxy" })) return;
+  try { await api("POST", "/api/proxies", { network: addr }); showToast(`${addr} added as a reverse proxy`); }
+  catch (e) { return tell("Not added", e.message); }
+  renderProxies(); renderApiKeys();
+}
+
+// ── Reverse proxies (v0.33.0) ── one list; each entry may also say who is logged in
+async function renderProxies() {
+  let r;
+  try { r = await api("GET", "/api/proxies"); } catch (_) { return; }
+  const $ = id => document.getElementById(id);
+  if (!$("proxiesList")) return;
+  const items = Array.isArray(r && r.items) ? r.items : [], loginOn = !!(r && r.login_on);
+  $("proxiesLoginOff").hidden = loginOn;
+  $("proxyNew").hidden = !loginOn;
+  levelInUse("proxies", items.length > 0);
+  $("proxiesList").innerHTML = items.map(p => `<div class="api-key-row">
+      <span class="api-key-name mono">${escHtml(p.network)}</span>${p.wide ? `<span class="api-key-tag warn">Whole range</span>` : ""}
+      <span class="api-key-btns"><button class="btn-ghost" style="font-size:11px" data-click="removeProxy" data-args='[${p.id}]'
+        aria-label="Remove ${escHtml(p.network)}">Remove</button></span>
+      <label class="api-key-meta" style="display:flex;gap:6px;align-items:center;cursor:pointer">
+        <input type="checkbox" ${p.may_set_user ? "checked" : ""} ${loginOn ? "" : "disabled"} data-change="proxyMayUser" data-args='[${p.id}]'
+          style="accent-color:var(--accent)"> may also say who is logged in (a login service like Authelia)</label>
+      ${p.wide ? `<span class="api-key-refused">Every device in this range can claim any address${p.may_set_user ? " and say who is logged in" : ""}. Use the proxy's own address if you can.</span>` : ""}
+    </div>`).join("");
+}
+
+async function addProxy() {
+  const $ = id => document.getElementById(id);
+  const v = $("proxyAddr").value.trim();
+  if (!v) return formMsg("proxyAddr", "Enter the reverse proxy's IP address.");
+  if (v.includes("/") && !/\/(32|128)$/.test(v) && !await askConfirm(`${v} is a whole range`, {
+      text: "Every device in it will be able to claim any address. Use the proxy's own address if you can.", button: "Add the range" })) return;
+  try { await api("POST", "/api/proxies", { network: v }); }
+  catch (e) { return formMsg("proxyAddr", e.message); }
+  $("proxyAddr").value = "";
+  renderProxies(); renderApiKeys(); renderLoginSettings(true);
+}
+
+async function proxyMayUser(id) {
+  const el = this;                                   // the tick box (actions run with this = the element)
+  try { await api("PATCH", `/api/proxies/${id}`, { may_set_user: el.checked }); }
+  catch (e) { el.checked = !el.checked; return tell("Not changed", e.message); }
+  renderLoginSettings(true);
+}
+
+async function removeProxy(id) {
+  if (!await askConfirm("Remove this reverse proxy?", {
+      text: "Requests through it will show the proxy's address again, so API keys limited to other addresses stop working through it.",
+      button: "Remove", danger: true })) return;
+  try { await api("DELETE", `/api/proxies/${id}`); } catch (e) { return tell("Not removed", e.message); }
+  renderProxies(); renderApiKeys(); renderLoginSettings(true);
+}
+
+function goReverseProxies() {
+  document.getElementById("setProxiesSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  document.getElementById("proxyAddr")?.focus({ preventScroll: true });
 }
 
 async function turnOnApiKey(id) {
@@ -181,18 +296,7 @@ async function changeLoginPassword() {
   await renderLoginSettings(true);
 }
 
-// F-35: a whole range (e.g. 172.18.0.0/16) trusts every device in it — say so under the box.
-function loginProxyCheck() {
-  const box = document.getElementById("loginProxies"), warn = document.getElementById("loginProxiesWarn");
-  if (!box || !warn) return;
-  const wide = box.value.split(/[,\n]/).map(x => x.trim()).filter(x => {
-    const m = x.match(/\/(\d+)$/);
-    return m && +m[1] < (x.includes(":") ? 128 : 32);
-  });
-  warn.textContent = wide.length ? `${wide.join(", ")} ${wide.length > 1 ? "are whole ranges" : "is a whole range"}: every device ` +
-    `or container in it is trusted to say who is logged in. Use the login service's own IP (e.g. 172.18.0.5) if you can.` : "";
-  warn.hidden = !wide.length;
-}
+function loginProxyCheck() {}   // v0.33.0: the address field moved to Reverse proxies (kept for old callers)
 
 // Saved by the Settings save bar (saveSettings), only when changed
 async function saveLoginProxy() {
@@ -216,4 +320,5 @@ async function logout() {
 }
 
 registerActions({ enableLogin, changeLoginPassword, loginProxyCheck, disableLogin, logout, openLoginSettings, snoozeNoPwBanner,
-                  createApiKey, copyApiKey, doneApiKey, revokeApiKey, turnOnApiKey });
+                  createApiKey, copyApiKey, doneApiKey, revokeApiKey, turnOnApiKey, editApiKey, addRefusedProxy,
+                  apiKeyFromChange, addProxy, proxyMayUser, removeProxy, goReverseProxies });

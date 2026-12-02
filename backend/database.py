@@ -475,6 +475,21 @@ def init_db(path=None):
                 created_at  TEXT,
                 last_used   TEXT
             )""",
+            # v0.33.0: where a key was last used / refused from, and the expiry warning
+            "ALTER TABLE api_keys ADD COLUMN last_used_from TEXT",
+            "ALTER TABLE api_keys ADD COLUMN last_refused_from TEXT",
+            "ALTER TABLE api_keys ADD COLUMN last_refused_at TEXT",
+            "ALTER TABLE api_keys ADD COLUMN refused_count INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE api_keys ADD COLUMN refused_via_proxy INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE api_keys ADD COLUMN expiry_warned INTEGER NOT NULL DEFAULT 0",
+            # v0.33.0: reverse proxies (see proxies.py). may_set_user = also trusted to
+            # say who is logged in (the login-service header)
+            """CREATE TABLE IF NOT EXISTS trusted_proxies (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                network      TEXT NOT NULL UNIQUE,
+                may_set_user INTEGER NOT NULL DEFAULT 0,
+                created_at   TEXT
+            )""",
         ]:
             if isinstance(sql, tuple):            # (step, one-time follow-up when the step ran now)
                 if _migrate(conn, sql[0]):

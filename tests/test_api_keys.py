@@ -7,7 +7,7 @@ import zipfile
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import api_keys, auth
+from backend import api_keys, auth, proxies
 from backend.database import get_conn
 from backend.main import app
 
@@ -47,8 +47,10 @@ def admin(client):
         auth._fails.clear()
         with get_conn() as conn:
             conn.execute("DELETE FROM api_keys")
+            conn.execute("DELETE FROM trusted_proxies")
             conn.execute("DELETE FROM hosts WHERE ip LIKE '10.26.%'")
             conn.commit()
+        proxies.invalidate()
 
 
 def _make(admin, ip="127.0.0.1", **kw):
@@ -99,12 +101,15 @@ def test_key_with_a_valid_login_is_still_limited(admin):
 def test_wrong_ip_forwarded_for_and_url_keys_refused(admin):
     key, _ = _make(admin, ip="10.26.0.9")
     c = _key_client()
-    assert c.get("/api/v1/hosts", headers=_bearer(key)).status_code == 401
-    # a spoofed X-Forwarded-For doesn't help: only the real connection address counts
-    assert c.get("/api/v1/hosts", headers=_bearer(key, **{"X-Forwarded-For": "10.26.0.9"})).status_code == 401
+    r = c.get("/api/v1/hosts", headers=_bearer(key))
+    # a VALID key from the wrong place: 403, and the address isn't echoed to the caller
+    assert r.status_code == 403 and r.json() == {"detail": "This API key isn't allowed from this address"}
+    # a spoofed X-Forwarded-For doesn't help: no reverse proxy is listed, so the header is ignored
+    assert c.get("/api/v1/hosts", headers=_bearer(key, **{"X-Forwarded-For": "10.26.0.9"})).status_code == 403
     assert c.get(f"/api/v1/hosts?api_key={key}").status_code == 400
-    assert c.get("/api/v1/hosts", headers=_bearer("blt_made-up")).status_code == 401
-    assert c.get("/api/v1/hosts", headers=_bearer("blt_made-up")).json() == {"detail": "Invalid API key"}
+    r = c.get("/api/v1/hosts", headers=_bearer("blt_made-up"))
+    assert r.status_code == 401 and r.json() == {"detail": "Invalid API key"}
+    assert r.headers["www-authenticate"] == 'Bearer error="invalid_token"'
 
 
 def test_revoke_and_expiry_work_at_once(admin):
@@ -122,9 +127,145 @@ def test_revoke_and_expiry_work_at_once(admin):
 
 
 def test_bad_input_refused(admin):
-    assert admin.post("/api/api-keys", json={"ip": "10.26.0.0/24"}, headers=H).status_code == 422
     assert admin.post("/api/api-keys", json={"ip": "nas"}, headers=H).status_code == 422
+    assert admin.post("/api/api-keys", json={"allowed": "10.26.0.0/33"}, headers=H).status_code == 422
     assert admin.post("/api/api-keys", json={"ip": "10.26.0.1", "expires_days": 99999}, headers=H).status_code == 422
+
+
+# ── "Only from" is optional (v0.33.0) ─────────────────────────────────────────
+
+def test_only_from_any_ranges_and_lists(admin):
+    c = _key_client()
+    r = admin.post("/api/api-keys", json={"name": "any"}, headers=H)       # nothing given: the default
+    assert r.status_code == 201 and r.json()["item"]["allowed_ip"] == ""  # no proxy listed → any address
+    assert c.get("/api/v1/hosts", headers=_bearer(r.json()["key"])).status_code == 200
+    k2, i2 = _make(admin, ip="10.26.0.0/24, 127.0.0.0/8")
+    assert i2["allowed_ip"] == "10.26.0.0/24, 127.0.0.0/8"
+    assert c.get("/api/v1/hosts", headers=_bearer(k2)).status_code == 200
+    k3, _ = _make(admin, ip="home")
+    assert c.get("/api/v1/hosts", headers=_bearer(k3)).status_code == 200  # 127.0.0.1 is home
+    assert api_keys.allowed_from("home", "192.168.1.30") and not api_keys.allowed_from("home", "8.8.8.8")
+
+
+def test_edit_only_from_and_refusals_are_recorded(admin):
+    key, item = _make(admin, ip="10.26.0.9")
+    c = _key_client()
+    api_keys._last_write.clear()
+    for _ in range(3):
+        assert c.get("/api/v1/hosts", headers=_bearer(key)).status_code == 403
+    row = [k for k in admin.get("/api/api-keys").json()["keys"] if k["id"] == item["id"]][0]
+    assert row["last_refused_from"] == ME and row["last_refused_at"] and row["refused_count"] >= 1
+    assert row["refused_via_proxy"] is False
+    # fix it from Settings: the refusal record is cleared, the key works, "used from" is recorded
+    assert admin.patch(f"/api/api-keys/{item['id']}", json={"allowed": ME}, headers=H).status_code == 200
+    assert admin.patch(f"/api/api-keys/{item['id']}", json={"allowed": "nope"}, headers=H).status_code == 422
+    assert c.get("/api/v1/hosts", headers=_bearer(key)).status_code == 200
+    row = [k for k in admin.get("/api/api-keys").json()["keys"] if k["id"] == item["id"]][0]
+    assert row["last_used_from"] == ME and row["last_refused_from"] is None and row["refused_count"] == 0
+
+
+def test_refused_through_an_unlisted_proxy_is_flagged(admin):
+    key, item = _make(admin, ip="10.26.0.9")
+    api_keys._last_write.clear()
+    r = _key_client().get("/api/v1/hosts", headers=_bearer(key, **{"X-Forwarded-For": "10.26.0.50"}))
+    assert r.status_code == 403
+    row = [k for k in admin.get("/api/api-keys").json()["keys"] if k["id"] == item["id"]][0]
+    assert row["refused_via_proxy"] is True and row["last_refused_from"] == ME   # the proxy, not the header
+
+
+def test_editing_needs_login(admin):
+    _, item = _make(admin)
+    auth.clear_password()
+    assert _anon().patch(f"/api/api-keys/{item['id']}", json={"allowed": ""}, headers=H).status_code == 409
+
+
+def test_stale_tag_after_90_days(admin):
+    _, item = _make(admin)
+    with get_conn() as conn:
+        conn.execute("UPDATE api_keys SET created_at='2020-01-01T00:00:00+00:00', last_used=NULL WHERE id=?", (item["id"],))
+        conn.commit()
+    assert [k["stale"] for k in admin.get("/api/api-keys").json()["keys"]] == [True]
+    with get_conn() as conn:
+        conn.execute("UPDATE api_keys SET last_used=? WHERE id=?", (api_keys._now(), item["id"]))
+        conn.commit()
+    assert [k["stale"] for k in admin.get("/api/api-keys").json()["keys"]] == [False]
+
+
+def test_expiry_warning_once_a_week_ahead(admin):
+    _, soon = _make(admin, expires_days=5)
+    _make(admin, expires_days=30)                     # not yet
+    _make(admin)                                      # never expires
+    sent = []
+    assert api_keys.warn_expiring(lambda t, m: sent.append(t) or True) == 1
+    assert sent == [f'API key "demo app" expires on {soon["expires_at"][:10]}']
+    assert api_keys.warn_expiring(lambda t, m: sent.append(t) or True) == 0     # only once
+    with get_conn() as conn:                          # a failed send is tried again later
+        conn.execute("UPDATE api_keys SET expiry_warned=0")
+        conn.commit()
+    assert api_keys.warn_expiring(lambda t, m: False) == 0
+    assert api_keys.warn_expiring(lambda t, m: True) == 1
+
+
+# ── Reverse proxies (v0.33.0) ─────────────────────────────────────────────────
+
+def test_reverse_proxy_shows_the_real_caller(admin):
+    key, _ = _make(admin, ip="10.26.0.145")           # the app's own address
+    npm = TestClient(_from("10.26.0.30"))             # requests arrive from the proxy
+    fwd = {"X-Forwarded-For": "10.26.0.145"}
+    assert npm.get("/api/v1/hosts", headers=_bearer(key, **fwd)).status_code == 403    # proxy not listed yet
+    r = admin.post("/api/proxies", json={"network": "10.26.0.30"}, headers=H)
+    assert r.status_code == 201 and r.json()["may_set_user"] is False and r.json()["wide"] is False
+    assert npm.get("/api/v1/hosts", headers=_bearer(key, **fwd)).status_code == 200
+    # right to left: a caller can't fake its address by sending its own header through the proxy
+    spoof = {"X-Forwarded-For": "10.26.0.145, 10.26.0.66"}      # the proxy appended the real caller (.66)
+    assert npm.get("/api/v1/hosts", headers=_bearer(key, **spoof)).status_code == 403
+    # from anywhere else the header is still ignored
+    other = TestClient(_from("10.26.0.66"))
+    assert other.get("/api/v1/hosts", headers=_bearer(key, **fwd)).status_code == 403
+    # new keys now default to the home network, and the list says why
+    lst = admin.get("/api/api-keys").json()
+    assert lst["default_allowed"] == "home" and lst["proxies_listed"] is True
+    assert admin.post("/api/api-keys", json={"name": "x"}, headers=H).json()["item"]["allowed_ip"] == "home"
+
+
+def test_a_listed_proxy_doesnt_log_anyone_in_without_its_tick(admin):
+    npm = TestClient(_from("10.26.0.30"), headers=H)
+    pid = admin.post("/api/proxies", json={"network": "10.26.0.30"}, headers=H).json()["id"]
+    cfg = auth.get_config(); cfg["auth"].update(trust_proxy=True, proxy_header="Remote-User"); auth.save_config(cfg)
+    try:
+        assert npm.get("/api/hosts", headers={"Remote-User": "mallory"}).status_code == 401
+        assert admin.patch(f"/api/proxies/{pid}", json={"may_set_user": True}, headers=H).status_code == 200
+        assert npm.get("/api/hosts", headers={"Remote-User": "alice"}).status_code == 200
+        # the login check uses the CONNECTION address: forwarding through another listed proxy doesn't count
+        other = TestClient(_from("10.26.0.31"), headers=H)
+        admin.post("/api/proxies", json={"network": "10.26.0.31"}, headers=H)
+        assert other.get("/api/hosts", headers={"Remote-User": "alice", "X-Forwarded-For": "10.26.0.30"}).status_code == 401
+    finally:
+        cfg = auth.get_config(); cfg["auth"]["trust_proxy"] = False; auth.save_config(cfg)
+
+
+def test_proxies_need_login_and_warn_about_ranges(admin):
+    r = admin.post("/api/proxies", json={"network": "10.26.0.0/24"}, headers=H)
+    assert r.status_code == 201 and r.json()["wide"] is True
+    assert admin.post("/api/proxies", json={"network": "proxy-box"}, headers=H).status_code == 422
+    pid = r.json()["id"]
+    auth.clear_password()
+    assert _anon().post("/api/proxies", json={"network": "10.26.0.40"}, headers=H).status_code == 409
+    assert _anon().patch(f"/api/proxies/{pid}", json={"may_set_user": True}, headers=H).status_code == 409
+    assert _anon().delete(f"/api/proxies/{pid}", headers=H).status_code == 200      # removing is always allowed
+
+
+def test_old_login_service_list_moves_into_the_db(admin):
+    from backend import config
+    with get_conn() as conn:
+        conn.execute("DELETE FROM app_meta WHERE k='proxies_from_config'")
+        conn.commit()
+    cfg = config.get_config(); cfg["auth"]["trusted_proxies"] = "10.26.0.5, 172.18.0.0/16"; config.save_config(cfg)
+    proxies.migrate_from_config()
+    assert [(p["network"], p["may_set_user"]) for p in proxies.list_all()] == [("10.26.0.5", True), ("172.18.0.0/16", True)]
+    assert config.get_config()["auth"]["trusted_proxies"] == ""
+    proxies.migrate_from_config()                     # only once
+    assert len(proxies.list_all()) == 2
 
 
 def test_login_off_v1_open_but_a_sent_key_is_still_checked(admin):

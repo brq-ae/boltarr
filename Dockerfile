@@ -24,4 +24,4 @@ RUN mkdir -p /app/data
 ENV PORT=12100
 EXPOSE 12100
 
-CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port ${PORT}"]
+CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port ${PORT} --no-proxy-headers"]

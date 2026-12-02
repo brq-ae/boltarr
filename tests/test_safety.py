@@ -212,16 +212,20 @@ def test_login_failure_memory_is_bounded(monkeypatch):
 
 
 def test_trusted_proxy_range_warns(client, monkeypatch):
-    cfg = config.get_config()
-    keep = dict(cfg["auth"])
+    from fastapi.testclient import TestClient
+    from backend import proxies
+    from backend.main import app
+    me = TestClient(app, headers={"X-Boltarr": "1"})
+    assert me.post("/api/auth/setup", json={"username": "admin", "password": "demo-pass-79"}).status_code == 200
     try:
-        r = client.put("/api/auth/settings", json={"trusted_proxies": "172.18.0.0/16"})
+        r = me.put("/api/auth/settings", json={"trusted_proxies": "172.18.0.0/16"})
         assert r.status_code == 200 and "whole ranges" in r.json()["warning"]
-        assert "warning" not in client.put("/api/auth/settings", json={"trusted_proxies": "172.18.0.5"}).json()
+        assert "warning" not in me.put("/api/auth/settings", json={"trusted_proxies": "172.18.0.5"}).json()
     finally:
-        cfg = config.get_config()
-        cfg["auth"] = keep
-        config.save_config(cfg)
+        auth.clear_password()
+        auth._fails.clear()
+        for p in proxies.list_all():
+            proxies.remove(p["id"])
 
 
 # ── F-36 ─────────────────────────────────────────────────────────────────────
