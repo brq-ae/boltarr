@@ -293,7 +293,7 @@ def test_fixed_fields_never_leak_notes_or_urls(admin):
         c = _key_client()
         h = c.get("/api/v1/hosts/10.26.0.5", headers=_bearer(key)).json()
         assert sorted(h) == ["device_type", "first_seen", "ip", "last_seen", "mac", "name", "online",
-                             "os", "other_ips", "ports", "vendor"]
+                             "os", "other_ips", "other_macs", "ports", "vendor"]
         s = [x for x in c.get("/api/v1/services", headers=_bearer(key)).json() if x["name"] == "Demo web"][0]
         assert sorted(s) == ["host_ip", "id", "last_change", "last_check", "monitored", "name", "paused",
                              "port", "protocol", "status"]

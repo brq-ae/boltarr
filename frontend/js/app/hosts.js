@@ -293,8 +293,10 @@ function renderHostsTable() {
       : h.classification === "dynamic"
       ? `<span class="cls-badge cls-dynamic" title="Dynamic — in DHCP range${ov}">dynamic</span>`
       : "";
-    const dhcpWarn = (h.dhcp_warnings || []).length
-      ? `<span class="dhcp-warn" title="${escHtml(h.dhcp_warnings.map(w => w.text).join("\n"))}">⚠</span>` : "";
+    const dhcpWarn = ((h.dhcp_warnings || []).length
+      ? `<span class="dhcp-warn" title="${escHtml(h.dhcp_warnings.map(w => w.text).join("\n"))}">⚠</span>` : "")
+      + (h.ip_conflict && !h.ip_conflict.acked     // S-38: two real network cards answer at once
+      ? `<span class="dhcp-warn" title="Possible IP conflict: two network cards answer at once">⚠<span class="sr-only"> Possible IP conflict</span></span>` : "");
     const displayIp   = isSynthetic ? `<span style="color:var(--text-3)">—</span>` : escHtml(h.ip);
     const dot = isSynthetic ? "" : livenessDot(h.online);
     const tr = document.createElement("tr");

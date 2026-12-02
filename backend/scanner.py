@@ -7,6 +7,7 @@ import subprocess
 import nmap
 from .database import get_conn
 from . import changes
+from . import macs
 from .host_fields import scan_update_sql
 
 # Keyed by run_id: {"kind", "status", "progress", "total", "error", "cancelled", "_proc", "problems"}
@@ -385,22 +386,24 @@ def _save_detail(conn, ip: str, nm, o: dict, run_id: int, new_ips: set, *,
     if probe and not existing:
         return False
     if probe:   # a rename is what the network reports changing, not a name you typed (F-20)
-        changes.record_meta(conn, ip, True, existing["mac"], mac, existing["net_hostname"], hostname, run_id=run_id)
+        changes.record_meta(conn, ip, True, None, None, existing["net_hostname"], hostname, run_id=run_id)
     elif not existing:              # -Pn found a device that discovery didn't list
-        changes.record_meta(conn, ip, False, None, mac, None, hostname, run_id=run_id)
+        changes.record_meta(conn, ip, False, None, None, None, hostname, run_id=run_id)
         new_ips.add(ip)
+    # S-38: the vendor belongs to the MAC that answered; only the primary MAC's vendor is shown
+    vendor_now = vendor if (not existing or not mac or macs.norm(mac) == macs.norm(existing["mac"])) else None
     conn.execute(f"""
         INSERT INTO hosts (ip, mac, hostname, net_hostname, os_guess, net_os, vendor, net_vendor, last_seen)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
         ON CONFLICT(ip) DO UPDATE SET
-            mac       = COALESCE(excluded.mac, mac),
             {scan_update_sql("hostname")},
             {scan_update_sql("os_guess")},
             {scan_update_sql("vendor")},
             last_seen = excluded.last_seen,
             source    = CASE WHEN excluded.mac IS NOT NULL THEN 'scanned' ELSE source END
-    """, (ip, mac, hostname, hostname, os_guess, os_guess, vendor, vendor))
+    """, (ip, macs.norm(mac), hostname, hostname, os_guess, os_guess, vendor_now, vendor_now))
     host_id = conn.execute("SELECT id FROM hosts WHERE ip=?", (ip,)).fetchone()["id"]
+    macs.note_mac(conn, host_id, ip, mac, vendor, run_id=run_id)     # the one place a MAC is written (S-38)
     if ip in new_ips:
         changes.note_new_host_ports(conn, ip, new_open, run_id)
     else:
@@ -422,7 +425,7 @@ def _record_discovered(conn, ip: str, nm, run_id: int, new_ips: set) -> None:
     if existing is None and arow is None:
         new_ips.add(ip)
     changes.record_meta(conn, ip, existed=(existing is not None or arow is not None),
-                        old_mac=(existing["mac"] if existing else None), new_mac=d_mac,
+                        old_mac=None, new_mac=None,
                         old_host=(existing["net_hostname"] if existing else None), new_host=d_host,
                         run_id=run_id)
     if arow:
@@ -430,16 +433,18 @@ def _record_discovered(conn, ip: str, nm, run_id: int, new_ips: set) -> None:
         conn.execute("UPDATE host_aliases SET online=1, miss_count=0, last_seen=datetime('now') "
                      "WHERE ip=?", (ip,))
     else:
+        d_vend_now = d_vend if (not existing or not d_mac or macs.norm(d_mac) == macs.norm(existing["mac"])) else None
         conn.execute(f"""
             INSERT INTO hosts (ip, mac, hostname, net_hostname, vendor, net_vendor, last_seen)
             VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
             ON CONFLICT(ip) DO UPDATE SET
-                mac       = COALESCE(excluded.mac, mac),
                 {scan_update_sql("hostname")},
                 {scan_update_sql("vendor")},
                 last_seen = excluded.last_seen,
                 source    = CASE WHEN excluded.mac IS NOT NULL THEN 'scanned' ELSE source END
-        """, (ip, d_mac, d_host, d_host, d_vend, d_vend))
+        """, (ip, macs.norm(d_mac), d_host, d_host, d_vend_now, d_vend_now))
+        hid = conn.execute("SELECT id FROM hosts WHERE ip=?", (ip,)).fetchone()["id"]
+        macs.note_mac(conn, hid, ip, d_mac, d_vend, run_id=run_id)
 
 
 PN_MAX_ADDRESSES = 4096

@@ -102,6 +102,7 @@ _DEFAULTS: dict = {
         "port_opened": True,
         "port_closed": False,
         "mac_changed": False,
+        "mac_shared": True,        # S-38: your router answered by another device's card (any scope)
         "hostname_changed": False,
         "host_offline": True,      # immediate, static-scoped
         "host_online": True,

@@ -207,6 +207,7 @@ async function loadSettings() {
     document.getElementById("setCaPortOpened").checked       = ca.port_opened      !== false;
     document.getElementById("setCaPortClosed").checked       = !!ca.port_closed;
     document.getElementById("setCaMacChanged").checked       = !!ca.mac_changed;
+    document.getElementById("setCaMacShared").checked        = ca.mac_shared !== false;
     document.getElementById("setCaHostnameChanged").checked  = !!ca.hostname_changed;
     document.getElementById("setCaOffline").checked          = ca.host_offline     !== false;
     document.getElementById("setCaOnline").checked           = ca.host_online      !== false;
@@ -520,6 +521,7 @@ async function saveSettings() {
     port_opened:      document.getElementById("setCaPortOpened").checked,
     port_closed:      document.getElementById("setCaPortClosed").checked,
     mac_changed:      document.getElementById("setCaMacChanged").checked,
+    mac_shared:       document.getElementById("setCaMacShared").checked,
     hostname_changed: document.getElementById("setCaHostnameChanged").checked,
     host_offline:     document.getElementById("setCaOffline").checked,
     host_online:      document.getElementById("setCaOnline").checked,

@@ -2656,3 +2656,7 @@ thead th:hover > .col-resize::before, .col-resize:focus-visible::before, th.resi
 .api-key-value input { flex: 1; min-width: 0; }
 .api-key-row .api-key-refused { flex-basis: 100%; color: var(--yellow); font-size: 11px; line-height: 1.5; }
 .api-key-row .api-key-refused .btn { margin-left: 4px; }
+/* S-38: other MACs a device answers with */
+.mac-also { font-size: 11px; line-height: 1.5; color: var(--text-3); margin-top: 3px; }
+.mac-also a { color: var(--accent); }
+.mac-also a:hover { text-decoration: underline; }

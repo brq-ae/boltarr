@@ -290,11 +290,14 @@ def _hosts(conn, ip: Optional[str] = None) -> list:
                  "service": p["service"], "version": p["version"]})
         for a in conn.execute(f"SELECT host_id, ip FROM host_aliases WHERE host_id IN ({q}) ORDER BY ip", ids):
             aliases.setdefault(a["host_id"], []).append(a["ip"])
+    from . import macs
+    extra = macs.other_macs(conn, ids)          # S-38: every other MAC the device answers with
     return [{"ip": r["ip"], "name": r["name"], "mac": r["mac"], "vendor": r["vendor"],
              "os": r["os_guess"], "device_type": r["device_type"],
              "online": None if r["online"] is None else bool(r["online"]),
              "first_seen": r["first_seen"], "last_seen": r["last_seen"],
-             "other_ips": aliases.get(r["id"], []), "ports": ports.get(r["id"], [])} for r in rows]
+             "other_ips": aliases.get(r["id"], []), "other_macs": [m["mac"] for m in extra.get(r["id"], [])],
+             "ports": ports.get(r["id"], [])} for r in rows]
 
 
 def hosts() -> list:

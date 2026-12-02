@@ -4,6 +4,53 @@
 // ── Host detail ───────────────────────────────────────────────────────────────
 
 // DHCP warnings for one host, at the top of its Info tab.
+// S-38: the "made-up" (locally administered) bit of a MAC — VMs, containers, Unraid's vhost0, private Wi-Fi addresses
+function _macIsMadeUp(mac) { const b = parseInt(String(mac || "").slice(0, 2), 16); return !isNaN(b) && !!(b & 2); }
+
+let _conflictCheckOn = null;            // is arp-scan there? (asked once)
+api("GET", "/api/conflict-check").then(r => { _conflictCheckOn = !!(r && r.available); }).catch(() => {});
+
+// Every other MAC the device answers with, under its MAC
+function otherMacsHtml(host) {
+  const o = Array.isArray(host.other_macs) ? host.other_macs : [];
+  if (!o.length) return "";
+  return o.map(m => {
+    const why = m.local
+      ? "A made-up MAC (its second character is 2, 6, A or E). Usually a virtual network interface on the same machine — "
+        + "for example Unraid's vhost0, a VM or a container. That's normal, not an IP conflict."
+      : `Another real network card${m.vendor ? ` (${m.vendor})` : ""} answered for this address. If it's a second machine `
+        + "on the same address, Boltarr warns about a possible IP conflict.";
+    return `<div class="mac-also">Also answers as <span class="mono">${escHtml(m.mac)}</span>
+      <button type="button" class="hint-q" title="${escHtml(why)}" aria-label="${escHtml(why)}" data-click="toggleNetNameWhy">?</button><span
+        class="net-name-why" hidden>${escHtml(why)}</span></div>`;
+  }).join("")
+    + (_conflictCheckOn === false ? `<div class="mac-also">Conflict check off: arp-scan isn't installed.</div>` : "");
+}
+
+// "Possible IP conflict": two or more real network cards answered together, twice in a row
+function conflictBox(host) {
+  const c = host.ip_conflict;
+  if (!c) return "";
+  if (c.acked) return `<div class="mac-also">You marked ${c.macs.map(escHtml).join(" and ")} as one machine${
+    c.ack_at ? ` on ${escHtml(fmtLocalStamp(c.ack_at))}` : ""} · <a href="#" data-click="conflictUnack" data-args="${dargs(host.ip)}">Undo</a></div>`;
+  return `<div class="dhcp-warn-box" role="status"><div><strong>⚠ Possible IP conflict.</strong> Two network cards answer for
+    ${escHtml(host.ip)} at the same time: ${c.macs.map(m => `<span class="mono">${escHtml(m)}</span>`).join(" and ")}.
+    If these are two machines (for example a cloned VM), give one of them a different address. If it's one machine with
+    two network cards, you can mark it as fine.</div>
+    <button class="btn" style="font-size:11px;padding:4px 9px" data-click="conflictAck" data-args="${dargs(host.ip)}">It's one machine — stop warning</button></div>`;
+}
+
+async function conflictAck(ip) {
+  try { await api("POST", `/api/hosts/${ip}/conflict-ack`); } catch (e) { return tell("Not saved", e.message); }
+  showToast("Marked as one machine — it warns again if another network card joins");
+  await loadHosts(); renderHostsTable(); showHostDetail(ip);
+}
+
+async function conflictUnack(ip) {
+  try { await api("DELETE", `/api/hosts/${ip}/conflict-ack`); } catch (e) { return tell("Not saved", e.message); }
+  await loadHosts(); renderHostsTable(); showHostDetail(ip);
+}
+
 function dhcpWarnBox(ip) {
   const w = (allHosts.find(h => h.ip === ip) || {}).dhcp_warnings || [];
   if (!w.length) return "";
@@ -72,9 +119,10 @@ async function showHostDetail(ip) {
       <!-- Info tab -->
       <div class="detail-tab-panel active" id="dtab-info">
         ${dhcpWarnBox(ip)}
+        ${conflictBox(host)}
         <div class="info-grid">
           <div class="info-field"><label>IP Address</label><span class="mono">${escHtml(host.ip)}</span></div>
-          <div class="info-field"><label>MAC Address</label><span class="mono">${escHtml(host.mac||"—")}</span></div>
+          <div class="info-field"><label>MAC Address</label><span class="mono">${escHtml(host.mac||"—")}</span>${otherMacsHtml(host)}</div>
           <div class="info-field"><label>Vendor</label><span>${escHtml(host.vendor||"—")}</span></div>
           <div class="info-field"><label>Hostname</label><span id="detailNameField"${netNameAttr(host, host.hostname)}>${escHtml(host.hostname||"—")}</span></div>
           <div class="info-field"><label>OS / Firmware</label><span>${escHtml(host.os_guess||"—")}</span></div>
@@ -720,6 +768,7 @@ function editDhcpToggled() {
 }
 
 registerActions({
+  conflictAck, conflictUnack,
   turnAlertBackOn,
   toggleNetNameWhy: function () { const w = this.nextElementSibling; if (w) w.hidden = !w.hidden; },   // phones: tap for the explainer
   openNetworkAnalysis, runNetworkAnalysis, closeNetworkAnalysis,

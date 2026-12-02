@@ -1,8 +1,8 @@
 FROM python:3.12-slim
 
-# nmap is required for network scanning
+# nmap is required for network scanning; arp-scan sees every answer to one question (S-38: IP-conflict check)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends nmap \
+    && apt-get install -y --no-install-recommends nmap arp-scan \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

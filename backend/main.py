@@ -43,6 +43,7 @@ from . import planned
 from . import ssh_deploy
 from . import api_keys
 from . import proxies
+from . import macs
 from . import explain
 from . import ai_history
 from . import maintenance
@@ -82,6 +83,8 @@ def startup():
     fresh = not CONFIG_PATH.exists()
     init_db()
     proxies.migrate_from_config()     # v0.33.0: the login-service list moves into the DB once
+    with get_conn() as conn:
+        macs.seed_from_history(conn)  # v0.34.0: devices whose MAC flipped (Unraid vhost0) go quiet at once
     security.drop_stale_reports()
     if fresh:
         with get_conn() as conn:
@@ -1309,6 +1312,39 @@ def _alias_ports_by_host(conn, open_only: bool = False, host_id: Optional[int] =
     return _rows_by_host(conn, sql, (host_id,) if host_id else ())
 
 
+@app.post("/api/hosts/{ip}/conflict-ack")
+def conflict_ack(ip: str, request: Request):
+    """"It's one machine — stop warning": for exactly these MACs; a new MAC brings the warning back."""
+    with get_conn() as conn:
+        h = conn.execute("SELECT id, conflict_macs FROM hosts WHERE ip=?", (ip,)).fetchone()
+        if not h:
+            raise HTTPException(404, "Host not found")
+        if not h["conflict_macs"]:
+            raise HTTPException(409, "There's no possible conflict to mark for this device")
+        who = auth.current_user(auth.auth_config(), request) or "login off"
+        conn.execute("UPDATE hosts SET conflict_ack=conflict_macs, conflict_ack_at=?, conflict_ack_by=? WHERE id=?",
+                     (datetime.now(timezone.utc).isoformat(timespec="seconds"), who, h["id"]))
+        conn.commit()
+    return {"ok": True}
+
+
+@app.delete("/api/hosts/{ip}/conflict-ack")
+def conflict_unack(ip: str):
+    with get_conn() as conn:
+        n = conn.execute("UPDATE hosts SET conflict_ack=NULL, conflict_ack_at=NULL, conflict_ack_by=NULL "
+                         "WHERE ip=?", (ip,)).rowcount
+        conn.commit()
+    if not n:
+        raise HTTPException(404, "Host not found")
+    return {"ok": True}
+
+
+@app.get("/api/conflict-check")
+def conflict_check_status():
+    """Is the "two network cards answer at once" check running (needs arp-scan)?"""
+    return {"available": macs.available()}
+
+
 @app.get("/api/hosts")
 def list_hosts():
     with get_conn() as conn:
@@ -1325,6 +1361,10 @@ def list_hosts():
             h["aliases"]    = [a["ip"] for a in h["alias_info"]]
             h["classification"] = classify_host(h["ip"], subnets, h.get("static_override"))
             h["dhcp_warnings"]  = dhcp.get(h["ip"], [])
+        others = macs.other_macs(conn)
+        for h in hosts:                     # S-38: every other MAC it answers with, and a possible IP conflict
+            h["other_macs"] = others.get(h["id"], [])
+            h["ip_conflict"] = macs.conflict_of(h)
         host_fields.add_display_names(hosts, out="display_name")   # the name to show (S-27)
     return JSONResponse(hosts)      # plain rows: skip FastAPI's slower generic encoder
 
@@ -1663,6 +1703,8 @@ def get_host(ip: str):
         host["aliases"] = _get_aliases(conn, host["id"])
         host["alias_info"] = _get_alias_info(conn, host["id"])
         host["display_name"] = host_fields.display_name(host["hostname"], host["hostname_set"])
+        host["other_macs"] = macs.other_macs(conn, [host["id"]]).get(host["id"], [])     # S-38
+        host["ip_conflict"] = macs.conflict_of(host)
         return host
 
 
@@ -1690,6 +1732,8 @@ def create_host(data: HostCreate):
         existing = conn.execute("SELECT id FROM hosts WHERE ip=?", (ip,)).fetchone()
         if existing:
             raise HTTPException(400, f"Host {ip} already exists")
+        if data.mac and not macs.norm(data.mac):
+            raise HTTPException(422, "That isn't a MAC address (like 00:11:22:33:44:55)")
         conn.execute(
             "INSERT INTO hosts (ip, hostname, mac, vendor, os_guess, device_type, notes, source, "
             "hostname_set, vendor_set, os_set) VALUES (?,?,?,?,?,?,?,'manual',?,?,?)",
@@ -1697,6 +1741,8 @@ def create_host(data: HostCreate):
              data.os_guess or None, data.device_type or "unknown", data.notes or None,
              1 if data.hostname else 0, 1 if data.vendor else 0, 1 if data.os_guess else 0),
         )
+        if data.mac:                  # a MAC you type is the one shown, until you empty it (S-38)
+            macs.set_typed(conn, conn.execute("SELECT id FROM hosts WHERE ip=?", (ip,)).fetchone()["id"], data.mac)
         conn.commit()
         row = conn.execute("SELECT * FROM hosts WHERE ip=?", (ip,)).fetchone()
         return dict(row)
@@ -1753,8 +1799,10 @@ def update_host(ip: str, data: HostUpdate):
                 host_fields.set_by_user(conn, host["id"], f, getattr(data, f))
         if "notes" in sent:                                          # clearable text
             fields["notes"] = data.notes
-        if "mac" in sent:
-            fields["mac"] = data.mac or None
+        if "mac" in sent:                                            # yours from now on; empty = the scanned one (S-38)
+            if data.mac and not macs.norm(data.mac):
+                raise HTTPException(422, "That isn't a MAC address (like 00:11:22:33:44:55)")
+            macs.set_typed(conn, host["id"], data.mac)
         for f in ("device_type", "port_count"):                     # never set to NULL
             if f in sent and getattr(data, f) is not None:
                 fields[f] = getattr(data, f)
@@ -3406,6 +3454,7 @@ class ChangeAlertsIn(BaseModel):
     port_opened:      Optional[bool] = None
     port_closed:      Optional[bool] = None
     mac_changed:      Optional[bool] = None
+    mac_shared:       Optional[bool] = None   # S-38: router answered by another device's card
     hostname_changed: Optional[bool] = None
     host_offline:     Optional[bool] = None
     host_online:      Optional[bool] = None
@@ -3529,7 +3578,7 @@ def _apply_ai_history(cfg: dict, data: AiHistoryIn):
 
 def _apply_change_alerts(cfg: dict, data: ChangeAlertsIn):
     ca = cfg.setdefault("change_alerts", {})
-    for f in ("enabled", "host_new", "port_opened", "port_closed", "mac_changed",
+    for f in ("enabled", "host_new", "port_opened", "port_closed", "mac_changed", "mac_shared",
               "hostname_changed", "host_offline", "host_online", "include_mac", "include_aliases",
               "on_scan", "digest_enabled", "digest_services", "digest_ai"):
         v = getattr(data, f)
@@ -4140,6 +4189,8 @@ def _apply_restore(db_bytes: bytes, cfg_bytes: Optional[bytes]) -> None:
         with get_conn() as conn:
             api_keys.put_back(conn, kept_keys)
         proxies.migrate_from_config()       # an older backup still has the login-service list in config.yaml
+        with get_conn() as conn:
+            macs.seed_from_history(conn)    # an older backup: learn its flipping MACs too
 
 
 def _announce_restore(summary: dict) -> None:

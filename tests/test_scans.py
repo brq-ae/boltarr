@@ -566,10 +566,12 @@ def test_a_name_you_set_survives_scans(client, nmap, subnet):
     run = _wait(_scan(client, subnet))
     h = _host(a)
     assert h["hostname"] == "Living room TV" and h["vendor"] == "My vendor"         # yours stay
-    assert h["net_hostname"] == "dns-box.lan" and h["net_vendor"] == "OtherVendor"  # the network's, beside them
+    assert h["net_hostname"] == "dns-box.lan"                                      # the network's, beside them
     assert h["os_guess"] == "Demo Linux 6"                                         # not set by you: follows the scan
-    assert h["mac"] == "02:00:00:00:00:02"                                         # the MAC always comes from the scan
-    assert "hostname_changed" not in [e["type"] for e in _events(run["id"])]       # your rename isn't a "change"
+    # S-38: a second MAC is recorded beside the first (a tie keeps the shown one, and its vendor)
+    assert h["mac"] == "02:00:00:00:00:01" and h["net_vendor"] == "DemoVendor"
+    types = [e["type"] for e in _events(run["id"])]
+    assert "mac_added" in types and "hostname_changed" not in types                # your rename isn't a "change"
 
 
 def test_clearing_a_name_hands_it_back_to_the_network(client, nmap, subnet):

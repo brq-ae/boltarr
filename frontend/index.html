@@ -658,7 +658,8 @@
               <label><input type="checkbox" id="setCaHostNew"> New host</label>
               <label><input type="checkbox" id="setCaPortOpened"> Port opened</label>
               <label><input type="checkbox" id="setCaPortClosed"> Port closed</label>
-              <label><input type="checkbox" id="setCaMacChanged"> MAC changed</label>
+              <label><input type="checkbox" id="setCaMacChanged"> MAC changed (also: another MAC, possible IP conflict)</label>
+              <label><input type="checkbox" id="setCaMacShared"> Router answered by another device's network card</label>
               <label><input type="checkbox" id="setCaHostnameChanged"> Hostname changed</label>
               <label><input type="checkbox" id="setCaOffline"> Host offline</label>
               <label><input type="checkbox" id="setCaOnline"> Host online</label>
@@ -1505,7 +1506,7 @@
     <div class="form-2col">
       <div class="form-row">
         <label>MAC Address</label>
-        <input type="text" id="editMac" placeholder="aa:bb:cc:dd:ee:ff" class="mono" maxlength="17">
+        <input type="text" id="editMac" placeholder="empty = the one the scan finds" class="mono" maxlength="17">
       </div>
       <div class="form-row">
         <label>Vendor</label>

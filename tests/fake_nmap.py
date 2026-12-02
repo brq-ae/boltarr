@@ -4,7 +4,8 @@ from JSON files in $FAKE_NMAP_DIR and logs every call to calls.log there.
 
   up.json        ["10.1.0.5", ...]       addresses a ping sweep (-sn) finds
   discovery.json {"fail": "message"}     make the ping sweep fail
-  <ip>.json      {"ports": [22, 80], "fail": "msg", "timeout": true, "sleep": 2}
+  <ip>.json      {"ports": [22, 80], "fail": "msg", "timeout": true, "sleep": 2,
+                  "mac": "…", "discovery_mac": "…" (the ping sweep hears this one)}
 """
 import ipaddress
 import json
@@ -52,7 +53,10 @@ elif "-sn" in args:
     if d.get("fail"):
         sys.stderr.write(d["fail"] + "\n")
         sys.exit(1)
-    print(HEAD + "".join(host(ip, info=load(f"{ip}.json", {})) for ip in load("up.json", [])) + TAIL)
+    def _disc(ip):                        # "discovery_mac": the sweep hears another MAC than the detail pass (S-38)
+        i = load(f"{ip}.json", {})
+        return dict(i, mac=i["discovery_mac"]) if i.get("discovery_mac") else i
+    print(HEAD + "".join(host(ip, info=_disc(ip)) for ip in load("up.json", [])) + TAIL)
 elif "-sL" in args:
     ips = [str(a) for t in targets for a in ipaddress.ip_network(t, strict=False)]
     print(HEAD + "".join(f'<host><status state="unknown" reason="user-set"/><address addr="{ip}" addrtype="ipv4"/>'

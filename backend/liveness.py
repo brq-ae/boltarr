@@ -16,6 +16,7 @@ from .database import get_conn
 from .config import get_liveness_config
 from . import changes
 from . import maintenance
+from . import macs
 from .scanner import check_target
 
 
@@ -23,6 +24,8 @@ def _host_event(conn, host_id: int, status: str) -> None:
     """Record an up/down transition for host uptime history."""
     conn.execute("INSERT INTO host_events (host_id, status, ts) VALUES (?, ?, ?)",
                  (host_id, status, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+
+_last_macs: dict = {}     # {ip: (mac, vendor)} from the latest sweep (S-38: was thrown away before)
 
 _thread: threading.Thread | None = None
 _stop = threading.Event()
@@ -48,6 +51,11 @@ def _sweep_live_ips() -> tuple[set[str], list]:
             nm = nmap.PortScanner()
             nm.analyse_nmap_xml_scan(proc.stdout.decode("utf-8", "replace"))
             live.update(nm.all_hosts())
+            for ip in nm.all_hosts():
+                mac = nm[ip].get("addresses", {}).get("mac")
+                if mac:
+                    vd = nm[ip].get("vendor", {})
+                    _last_macs[ip] = (mac, list(vd.values())[0] if vd else None)
             swept.append(ipaddress.ip_network(cidr, strict=False))
         except Exception as e:
             print(f"[liveness] sweep of {cidr} failed, its hosts are left as they were: "
@@ -69,7 +77,9 @@ def sweep_once() -> None:
     if not cfg.get("enabled"):
         return
     offline_after = max(1, int(cfg.get("offline_after", 3)))
+    _last_macs.clear()
     live, swept = _sweep_live_ips()
+    coreplies = macs.collect(swept) if swept else None     # S-38: every MAC that answers (arp-scan)
     with get_conn() as conn:
         # Seed a starting uptime event for hosts that have a state but no history
         # yet — so an always-up host (which never transitions) still accrues uptime.
@@ -112,6 +122,17 @@ def sweep_once() -> None:
                 else:
                     conn.execute("UPDATE hosts SET miss_count=? WHERE id=?", (miss, h["id"]))
         _sweep_aliases(conn, live, offline_after, swept)
+        # S-38: learn the MACs known devices answer with (one place: macs.note_mac), and
+        # check for two real network cards answering together
+        ids = {h["ip"]: h["id"] for h in hosts}
+        for ip, (mac, vendor) in list(_last_macs.items()):
+            if ip in ids:
+                macs.note_mac(conn, ids[ip], ip, mac, vendor)
+        for ip, found in (coreplies or {}).items():
+            if ip in ids:
+                for mac in found:
+                    macs.note_mac(conn, ids[ip], ip, mac)
+                macs.conflict_round(conn, ids[ip], ip, found)
         conn.commit()
 
 

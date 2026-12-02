@@ -490,6 +490,24 @@ def init_db(path=None):
                 may_set_user INTEGER NOT NULL DEFAULT 0,
                 created_at   TEXT
             )""",
+            # v0.34.0 (S-38): every MAC a device answered with (hosts.mac = the primary);
+            # mac_set = a MAC you typed; conflict_* = the arp-scan "two cards at once" state
+            """CREATE TABLE IF NOT EXISTS host_macs (
+                host_id    INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+                mac        TEXT NOT NULL,
+                vendor     TEXT,
+                first_seen TEXT,
+                last_seen  TEXT,
+                PRIMARY KEY (host_id, mac)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_host_macs_mac ON host_macs(mac)",
+            "ALTER TABLE hosts ADD COLUMN mac_set INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE hosts ADD COLUMN conflict_macs TEXT",
+            "ALTER TABLE hosts ADD COLUMN conflict_count INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE hosts ADD COLUMN conflict_since TEXT",
+            "ALTER TABLE hosts ADD COLUMN conflict_ack TEXT",
+            "ALTER TABLE hosts ADD COLUMN conflict_ack_at TEXT",
+            "ALTER TABLE hosts ADD COLUMN conflict_ack_by TEXT",
         ]:
             if isinstance(sql, tuple):            # (step, one-time follow-up when the step ran now)
                 if _migrate(conn, sql[0]):

@@ -136,9 +136,15 @@ def scanned_ports(opts: dict) -> set[int] | None:
 
 # ── Recording ─────────────────────────────────────────────────────────────────
 
+# v0.34.0 (S-38): MAC events that follow an existing switch rather than getting their own.
+# mac_shared (something answering for your router with another device's card) has its own
+# alert switch, on by default.
+_SWITCH = {"mac_added": "mac_changed", "ip_conflict": "mac_changed"}
+
+
 def record(conn, ip: str, type_: str, port=None, old=None, new=None, run_id=None) -> None:
     c = _cfg()
-    if not c.get("enabled") or not c.get(type_, True):
+    if not c.get("enabled") or not c.get(_SWITCH.get(type_, type_), True):
         return
     conn.execute(
         "INSERT INTO change_events (ts, ip, type, port, old_value, new_value, run_id) VALUES (?,?,?,?,?,?,?)",
@@ -151,8 +157,7 @@ def record_meta(conn, ip, existed, old_mac, new_mac, old_host, new_host, run_id=
     if not existed:
         record(conn, ip, "host_new", run_id=run_id)
         return
-    if new_mac and old_mac and new_mac.lower() != old_mac.lower():
-        record(conn, ip, "mac_changed", old=old_mac, new=new_mac, run_id=run_id)
+    # MACs are compared in macs.note_mac (v0.34.0), which knows every MAC a device has
     if new_host and old_host and old_host != new_host:   # only a real rename, not first discovery
         record(conn, ip, "hostname_changed", old=old_host, new=new_host, run_id=run_id)
 
@@ -203,9 +208,13 @@ _LABEL = {
     "port_opened":      ("🔓", "port opened",     "ports opened"),
     "port_closed":      ("🔒", "port closed",     "ports closed"),
     "mac_changed":      ("🔀", "MAC change",      "MAC changes"),
+    "mac_added":        ("➕", "also answers with another MAC", "also answer with another MAC"),
+    "ip_conflict":      ("⚠️", "possible IP conflict", "possible IP conflicts"),
+    "mac_shared":       ("🚨", "router answered by another device's card", "router answered by another device's card"),
     "hostname_changed": ("🏷️", "hostname change", "hostname changes"),
 }
-_ORDER = ["host_new", "host_offline", "host_online", "port_opened", "port_closed", "mac_changed", "hostname_changed"]
+_ORDER = ["mac_shared", "ip_conflict", "host_new", "host_offline", "host_online", "port_opened", "port_closed",
+          "mac_changed", "mac_added", "hostname_changed"]
 
 
 def _detail(ev: dict, mac_map: dict | None = None) -> str:
@@ -265,19 +274,36 @@ def _agg_line(icon: str, sing: str, plur: str, events: list[dict], mac_map, cap:
     """One summary line: dedupe by identity, count per device, noisiest first."""
     counts: dict[str, int] = {}
     ip_of: dict[str, str] = {}
+    last: dict[str, dict] = {}
     for e in events:
         k = _label_key(e)
         counts[k] = counts.get(k, 0) + 1
         ip_of[k] = e["ip"]
+        last[k] = e
     keys = sorted(counts, key=lambda k: (-counts[k], ip_key(ip_of[k])))
     devices, total = len(keys), sum(counts.values())
     shown = keys[:cap]
-    parts = [f"{k}{_mac_suffix(ip_of[k], mac_map)}" + (f" ×{counts[k]}" if counts[k] > 1 else "") for k in shown]
+    parts = [f"{k}{_mac_suffix(ip_of[k], mac_map)}{_before_after(last[k])}" + (f" ×{counts[k]}" if counts[k] > 1 else "")
+             for k in shown]
     more = f" +{devices - cap} more" if devices > cap else ""
     noun = sing if devices == 1 else plur
     # Clarify device-vs-event count only when they differ (the old confusion).
     head = f"{devices} {noun}" + (f" ({total} events)" if total != devices else "")
     return f"{icon} {head}: {', '.join(parts)}{more}"
+
+
+def _before_after(ev: dict) -> str:
+    """What exactly changed, for the kinds where that's a pair of values (the latest one)."""
+    t, old, new = ev.get("type"), ev.get("old_value"), ev.get("new_value")
+    if t in ("hostname_changed", "mac_changed") and (old or new):
+        return f": {old or '?'} → {new or '?'}"
+    if t == "mac_added" and new:
+        return f": also {new}"
+    if t == "ip_conflict" and new:
+        return f": {new}"
+    if t == "mac_shared" and new:
+        return f": card {new} of {old or '?'}"
+    return ""
 
 
 def summarize(events: list[dict], cap: int = 8, mac_map: dict | None = None) -> str:
@@ -317,8 +343,10 @@ def summarize(events: list[dict], cap: int = 8, mac_map: dict | None = None) -> 
 
 def is_alert_worthy(conn, ev: dict, subnets: list[dict]) -> bool:
     a = get_change_alerts_config()
-    if not a.get("enabled") or not a.get(ev["type"], True):
+    if not a.get("enabled") or not a.get(_SWITCH.get(ev["type"], ev["type"]), True):
         return False
+    if ev["type"] == "mac_shared":     # rare and urgent: its own switch, every scope (S-38)
+        return True
     row = conn.execute(
         "SELECT static_override, no_mac_alert, no_offline_alert FROM hosts WHERE ip=?",
         (ev["ip"],)).fetchone()
@@ -339,7 +367,7 @@ def is_alert_worthy(conn, ev: dict, subnets: list[dict]) -> bool:
     if scope == "all" and cls not in ("static", "dynamic"):
         return False
     # Per-host opt-outs (still honoured within the chosen scope).
-    if ev["type"] == "mac_changed" and row and row["no_mac_alert"]:
+    if ev["type"] in ("mac_changed", "mac_added", "ip_conflict") and row and row["no_mac_alert"]:
         return False
     if ev["type"] in ("host_offline", "host_online") and row and row["no_offline_alert"]:
         return False
@@ -354,6 +382,25 @@ def _worthy_events(conn, where_sql: str, params: tuple) -> list[dict]:
     subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end FROM subnets")]
     evs = [dict(r) for r in conn.execute(f"SELECT * FROM change_events WHERE {where_sql}", params)]
     return [e for e in evs if is_alert_worthy(conn, e, subnets)]
+
+
+def scan_label(conn, run_id: int, target: str = "") -> str:
+    """What a scan covered, in words: the schedule's name and which devices, the subnet's
+    name — never the list of addresses a filtered schedule scans (v0.34.0)."""
+    r = conn.execute("""SELECT s.name AS subnet, s.cidr, sc.name AS schedule, sc.host_filter, r.type, r.host_ip
+                        FROM scan_runs r LEFT JOIN subnets s ON s.id = r.subnet_id
+                        LEFT JOIN scan_schedules sc ON sc.id = r.schedule_id WHERE r.id=?""", (run_id,)).fetchone()
+    if not r:
+        return target if target and " " not in target.strip() else ""
+    if r["type"] == "probe" and r["host_ip"]:
+        return r["host_ip"]
+    where = r["subnet"] or r["cidr"] or (target if target and " " not in target.strip() else "")
+    if r["schedule"]:
+        hf = r["host_filter"] or "all"
+        who = "" if hf == "all" else f"{hf} devices"
+        inside = " in ".join(x for x in (who, where) if x)
+        return f'"{r["schedule"]}" schedule' + (f", {inside}" if inside else "")
+    return where
 
 
 def send_scan_summary(run_id: int, target_label: str = "") -> None:
@@ -377,8 +424,32 @@ def send_scan_summary(run_id: int, target_label: str = "") -> None:
     except Exception:
         pass
     n = len(worthy)
-    title = f"{n} network change{'s' if n != 1 else ''}" + (f" on {target_label}" if target_label else "")
+    with get_conn() as conn:
+        what = scan_label(conn, run_id, target_label)
+    title = f"{n} network change{'s' if n != 1 else ''}" + (f" — {what}" if what else "")
     notify.send(title=title, message=summarize(worthy, mac_map=mac_map), tags=["satellite_antenna"])
+
+
+def alert_event(conn, ip: str, event_type: str, message: str) -> str:
+    """An immediate alert for a change found outside a scan (S-38: possible IP conflict,
+    router answered by another device's card). Same rules as every alert: its switch,
+    the scope, per-device opt-outs, quiet hours (held, sent later)."""
+    subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end FROM subnets")]
+    if not is_alert_worthy(conn, {"type": event_type, "ip": ip}, subnets):
+        return "skipped"
+    from . import monitor
+    if not notify.is_on():
+        return "off"
+    icon, sing, _ = _LABEL.get(event_type, ("•", event_type, ""))
+    if monitor.in_quiet_window(local_now().time()):
+        monitor.queue_alert(f"{icon} {ip} {sing}", "quiet")
+        return "queued"
+    res = notify.deliver(title=f"{icon} {ip}: {sing}", message=message,
+                         priority="high" if event_type == "mac_shared" else "default", tags=["rotating_light"])
+    if res == "failed":
+        monitor.queue_alert(f"{icon} {ip} {sing}", "failed")
+        return "queued"
+    return res
 
 
 def alert_transition(conn, ip: str, event_type: str) -> str:
