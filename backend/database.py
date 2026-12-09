@@ -508,6 +508,23 @@ def init_db(path=None):
             "ALTER TABLE hosts ADD COLUMN conflict_ack TEXT",
             "ALTER TABLE hosts ADD COLUMN conflict_ack_at TEXT",
             "ALTER TABLE hosts ADD COLUMN conflict_ack_by TEXT",
+            # v0.35.0 (S-37): names Boltarr opens at besides IPs / local names, and names it refused
+            """CREATE TABLE IF NOT EXISTS allowed_hosts (
+                name     TEXT PRIMARY KEY,
+                added_at TEXT,
+                source   TEXT
+            )""",
+            """CREATE TABLE IF NOT EXISTS refused_hosts (
+                name       TEXT PRIMARY KEY,
+                peer       TEXT,
+                first_seen TEXT,
+                last_seen  TEXT,
+                count      INTEGER NOT NULL DEFAULT 0,
+                grace      INTEGER NOT NULL DEFAULT 0
+            )""",
+            # you dismissed it (hidden); it shows again, marked, if it's refused again
+            "ALTER TABLE refused_hosts ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE refused_hosts ADD COLUMN came_back INTEGER NOT NULL DEFAULT 0",
         ]:
             if isinstance(sql, tuple):            # (step, one-time follow-up when the step ran now)
                 if _migrate(conn, sql[0]):

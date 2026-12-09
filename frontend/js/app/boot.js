@@ -23,6 +23,7 @@ async function loadLoginState() {
   // Log out makes no sense when an outside login service signed you in
   document.getElementById("logoutBtn").hidden = !(loginState.enabled && !loginState.via_proxy);
   if (!loginState.enabled) showNoPasswordBanner();
+  checkAddressGrace();
   const bk = document.getElementById("backupLoginOff");
   if (bk) bk.hidden = !!loginState.enabled;
 }
@@ -87,6 +88,7 @@ async function renderLoginSettings(keepEdits = false) {
     : `Which address may say who is logged in: add your login service under <a href="#" data-click="goReverseProxies">Reverse proxies</a> below and tick <b>may also say who is logged in</b>.`;
   renderApiKeys();
   renderProxies();
+  renderAddresses();
   ["loginNewPw", "loginNewPw2", "loginCurPw", "loginChgPw", "loginChgPw2", "loginOffPw"].forEach(id => { $(id).value = ""; });
 }
 
@@ -263,6 +265,87 @@ async function removeProxy(id) {
   renderProxies(); renderApiKeys(); renderLoginSettings(true);
 }
 
+// ── Addresses Boltarr opens at (S-37) ── allowed by you, never learned from a login
+async function renderAddresses() {
+  let r;
+  try { r = await api("GET", "/api/addresses"); } catch (_) { return; }
+  const $ = id => document.getElementById(id);
+  if (!$("addrAllowed") || !r) return;
+  const allowed = Array.isArray(r.allowed) ? r.allowed : [], refused = Array.isArray(r.refused) ? r.refused : [];
+  $("addrEnvOff").hidden = !r.off_by_env;
+  levelInUse("addresses", allowed.length > 0 || refused.length > 0);
+  const when = ts => ts ? (fmtLocal(ts) || ts) : "";
+  $("addrAllowed").innerHTML = allowed.map(a => `<div class="api-key-row"><span class="api-key-name mono">${escHtml(a.name)}</span>
+      <span class="api-key-btns"><button class="btn-ghost" style="font-size:11px" data-click="removeAddress" data-args="${dargs(a.name)}"
+        aria-label="Remove ${escHtml(a.name)}">Remove</button></span>
+      <span class="api-key-meta">${a.source === "you" ? "allowed by you" : escHtml(a.source || "")} · ${escHtml(when(a.added_at))}</span></div>`).join("");
+  $("addrRefusedWrap").hidden = !refused.length;
+  $("addrRefused").innerHTML = refused.map(x => `<div class="api-key-row"><span class="api-key-name mono">${escHtml(x.name)}</span>
+      <span class="api-key-btns">
+        ${x.bridge ? `<button class="btn" style="font-size:11px" data-click="listRefusedProxy" data-args="${dargs(x.peer)}">List ${escHtml(x.peer)} as a reverse proxy</button>` : ""}
+        <button class="btn" style="font-size:11px" data-click="allowRefused" data-args="${dargs(x.name)}">Allow</button>
+        <button class="btn-ghost" style="font-size:11px" data-click="dismissRefused" data-args="${dargs(x.name)}"
+          title="Dismiss — it stays refused" aria-label="Dismiss ${escHtml(x.name)} (it stays refused)">✕</button></span>
+      <span class="api-key-meta">from <span class="mono">${escHtml(x.peer || "?")}</span>${x.bridge ? " (a Docker network on this machine)" : ""} ·
+        ${x.count} time${x.count === 1 ? "" : "s"} · first ${escHtml(when(x.first_seen))} · last ${escHtml(when(x.last_seen))}</span>
+      ${x.came_back ? `<span class="api-key-refused">Came back after you dismissed it.</span>` : ""}</div>`).join("");
+}
+
+async function addAddress() {
+  const box = document.getElementById("addrNew");
+  if (!box.value.trim()) return formMsg("addrNew", "Type the address you use to open Boltarr, like boltarr.example.com.");
+  try { await api("POST", "/api/addresses", { name: box.value.trim() }); }
+  catch (e) { return formMsg("addrNew", e.message); }
+  box.value = ""; showToast("Address allowed"); renderAddresses();
+}
+
+async function allowRefused(name) {
+  if (!await askConfirm(`Allow ${name}?`, {
+      text: `Only if YOU type ${name} into your browser to open Boltarr. If you don't recognise it, it may be a website `
+          + "trying to reach Boltarr through your browser — leave it refused.", button: "Allow" })) return;
+  try { await api("POST", "/api/addresses", { name }); } catch (e) { return tell("Not allowed", e.message); }
+  showToast(`${name} allowed`); renderAddresses();
+}
+
+async function dismissRefused(name) {
+  try { await api("DELETE", `/api/addresses/refused/${encodeURIComponent(name)}`); } catch (e) { return tell("Not dismissed", e.message); }
+  showToast(`${name} dismissed — it stays refused, and shows again if it comes back`);
+  renderAddresses();
+}
+
+async function removeAddress(name) {
+  if (!await askConfirm(`Remove ${name}?`, {
+      text: `Boltarr will stop opening at ${name} while there's no password (with login on, only its login screen). `
+          + "You can allow it again any time — opening Boltarr by its IP address always works.",
+      button: "Remove", danger: true })) return;
+  try { await api("DELETE", `/api/addresses/${encodeURIComponent(name)}`); } catch (e) { return tell("Not removed", e.message); }
+  renderAddresses();
+}
+
+async function listRefusedProxy(peer) { await addRefusedProxy(peer); renderAddresses(); }
+
+// One release of grace (S-37): a proxy in Docker on this machine that isn't listed yet
+async function checkAddressGrace() {
+  let r;
+  try { r = await api("GET", "/api/addresses/here"); } catch (_) { return; }
+  if (!r || !r.grace || document.querySelector(".addr-grace-banner")) return;
+  const bar = document.createElement("div");
+  bar.className = "restored-banner addr-grace-banner";
+  bar.setAttribute("role", "status");
+  const date = r.grace_until ? (fmtLocal(r.grace_until) || r.grace_until) : "soon";
+  bar.innerHTML = `<span>⚠ From ${escHtml(date)}, Boltarr will only open at addresses you've allowed. You opened it at
+      <strong>${escHtml(r.name)}</strong> through <span class="mono">${escHtml(r.peer)}</span>, a Docker network on this machine.</span>
+    <button class="btn" style="font-size:12px" data-click="listGraceProxy" data-args="${dargs(r.peer)}">List it as a reverse proxy</button>`;
+  document.body.prepend(bar);
+}
+
+async function listGraceProxy(peer) {
+  try { await api("POST", "/api/proxies", { network: peer }); }
+  catch (e) { return tell("Not added", e.message + " — open Boltarr by its IP address and add it under Settings → Login & Security → Reverse proxies."); }
+  document.querySelector(".addr-grace-banner")?.remove();
+  showToast(`${peer} listed as a reverse proxy`);
+}
+
 function goReverseProxies() {
   document.getElementById("setProxiesSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
   document.getElementById("proxyAddr")?.focus({ preventScroll: true });
@@ -321,4 +404,5 @@ async function logout() {
 
 registerActions({ enableLogin, changeLoginPassword, loginProxyCheck, disableLogin, logout, openLoginSettings, snoozeNoPwBanner,
                   createApiKey, copyApiKey, doneApiKey, revokeApiKey, turnOnApiKey, editApiKey, addRefusedProxy,
-                  apiKeyFromChange, addProxy, proxyMayUser, removeProxy, goReverseProxies });
+                  apiKeyFromChange, addProxy, proxyMayUser, removeProxy, goReverseProxies,
+                  addAddress, allowRefused, removeAddress, listRefusedProxy, listGraceProxy, dismissRefused });

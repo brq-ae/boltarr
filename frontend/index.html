@@ -1004,6 +1004,23 @@
               <button class="btn btn-primary" style="font-size:12px" data-click="addProxy">Add proxy</button>
             </div>
           </section>
+          <section class="set-card" id="setAddressesSection" data-nosave data-lvl="a">
+            <h3 class="set-card-title">🌐 Addresses</h3>
+            <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px" id="addrStatus">
+              Boltarr opens at IP addresses, local names (like <span class="mono">nas</span> or <span class="mono">nas.local</span>)
+              and the addresses below. This stops other websites from reaching it through your browser.
+              Only allow names <strong>you</strong> type into the address bar.
+            </p>
+            <p id="addrEnvOff" class="secret-move" role="status" hidden><span>⚠ Address check is off (BOLTARR_ALLOWED_HOSTS=*).
+              Any website you visit could reach Boltarr through your browser.</span></p>
+            <div id="addrAllowed" class="api-keys-list"></div>
+            <div id="addrRefusedWrap" hidden>
+              <div class="settings-sub">Recently refused</div>
+              <div id="addrRefused" class="api-keys-list"></div>
+            </div>
+            <div class="form-row"><label for="addrNew">Allow an address</label><input id="addrNew" type="text" class="mono" placeholder="boltarr.example.com"></div>
+            <button class="btn btn-primary" style="font-size:12px" data-click="addAddress">Allow</button>
+          </section>
           <section class="set-card" id="setSecuritySection" data-lvl="a">
             <h3 class="set-card-title">🛡 Allowed dashboards</h3>
             <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">
@@ -1090,6 +1107,15 @@
                   <tbody id="restoreCompare"></tbody>
                 </table>
                 <div id="restoreKeys" class="restore-note" hidden></div>
+                <div id="restoreLogin" class="restore-note" hidden></div>
+                <div id="restoreLoginAsk" class="restore-login-ask" hidden>
+                  <strong>This backup has its own login (user <span id="restoreLoginUser"></span>).</strong>
+                  <div class="form-row"><label for="restoreLoginPw">Login password from that backup</label>
+                    <input id="restoreLoginPw" type="password" autocomplete="off"></div>
+                  <label class="restore-login-choice"><input type="radio" name="restoreLoginMode" value="with" checked> Restore with its login</label>
+                  <label class="restore-login-choice"><input type="radio" name="restoreLoginMode" value="without"> Restore without its login — you'll set a new password afterwards</label>
+                </div>
+                <div id="restoreSsh" class="restore-note" hidden></div>
                 <div id="restoreBringsBack" class="restore-note" hidden></div>
                 <div id="restoreNote" class="restore-note" hidden></div>
                 <div class="restore-warn">

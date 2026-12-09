@@ -21,7 +21,7 @@ from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request
 from starlette.concurrency import run_in_threadpool
-from fastapi.responses import StreamingResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import StreamingResponse, JSONResponse, RedirectResponse, Response, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -44,6 +44,7 @@ from . import ssh_deploy
 from . import api_keys
 from . import proxies
 from . import macs
+from . import hostcheck
 from . import explain
 from . import ai_history
 from . import maintenance
@@ -83,6 +84,7 @@ def startup():
     fresh = not CONFIG_PATH.exists()
     init_db()
     proxies.migrate_from_config()     # v0.33.0: the login-service list moves into the DB once
+    hostcheck.start_grace()           # v0.35.0: one release of grace for proxies in Docker on this machine
     with get_conn() as conn:
         macs.seed_from_history(conn)  # v0.34.0: devices whose MAC flipped (Unraid vhost0) go quiet at once
     security.drop_stale_reports()
@@ -214,6 +216,19 @@ async def _key_request(request: Request, call_next, key: str):
 @app.middleware("http")
 async def login_gate(request: Request, call_next):
     path = request.url.path
+    # S-37: the name the browser used must be one Boltarr knows (stops DNS rebinding)
+    a0 = auth.auth_config()
+    pw_set = bool(a0.get("enabled") and a0.get("password_hash"))
+    if hostcheck.verdict(request, pw_set, a0) == "refuse":
+        name = hostcheck.host_name(request)
+        if path.startswith("/api/"):
+            return JSONResponse({"detail": f"Boltarr doesn't know the address {name}. Open Boltarr by its IP "
+                                           "address and allow it in Settings → Login & Security → Addresses."},
+                                status_code=421)
+        import html as _html
+        return HTMLResponse(hostcheck.REFUSED_HTML.format(host=_html.escape(name)), status_code=421)
+    if pw_set:
+        hostcheck.learn_existing_session(request, a0)
     authz = request.headers.get("authorization", "")
     if authz[:7].lower() == "bearer " and authz[7:].strip().startswith(api_keys.PREFIX):
         return await _key_request(request, call_next, authz[7:].strip())
@@ -614,6 +629,58 @@ def v1_subnets():
 @app.get("/api/v1/change-events")
 def v1_change_events(since_id: int = 0, limit: int = 100):
     return api_keys.change_events(since_id, limit)
+
+
+# ── Addresses Boltarr opens at (S-37) ─────────────────────────────────────────
+# Allowing a name is itself behind the name check, so only a page opened by IP or an
+# allowed name can do it — a stranger's page can't allow itself.
+
+class AddressIn(BaseModel):
+    name: str
+
+
+@app.get("/api/addresses")
+def addresses_list(request: Request):
+    out = hostcheck.listing()
+    name = hostcheck.host_name(request)
+    peer = request.client.host if request.client else ""
+    out["you"] = {"name": name, "safe": hostcheck.is_safe_name(name), "allowed": name in hostcheck.allowed(),
+                  "peer": peer}
+    out["login_on"] = _login_on()
+    return out
+
+
+@app.post("/api/addresses", status_code=201)
+def addresses_allow(data: AddressIn):
+    try:
+        return {"name": hostcheck.allow(data.name)}
+    except ValueError:
+        raise HTTPException(422, "Enter a name like boltarr.example.com (no http://, no path)")
+
+
+@app.delete("/api/addresses/refused/{name}")
+def addresses_dismiss(name: str):
+    if not hostcheck.dismiss(name):
+        raise HTTPException(404, "Not in the refused list")
+    return {"ok": True}
+
+
+@app.delete("/api/addresses/{name}")
+def addresses_remove(name: str):
+    if not hostcheck.remove(name):
+        raise HTTPException(404, "Not on the list")
+    return {"ok": True}
+
+
+@app.get("/api/addresses/here")
+def addresses_here(request: Request):
+    """For the warning bar: is the name in the address bar one Boltarr will refuse after the grace?"""
+    name = hostcheck.host_name(request)
+    known = hostcheck.is_safe_name(name) or name in hostcheck.allowed()
+    peer = request.client.host if request.client else ""
+    grace = (not known and not _login_on() and hostcheck._in_bridge(peer) and not proxies.is_listed(peer))
+    return {"name": name, "known": known, "grace": grace, "grace_until": hostcheck.grace_until() if grace else None,
+            "peer": peer if grace else None}
 
 
 @app.get("/api/auth/settings")
@@ -4133,6 +4200,10 @@ def _inspect_backup(data: bytes, password: Optional[str] = None) -> tuple[dict, 
         if "hosts" not in tables:
             raise HTTPException(400, "This doesn't look like a Boltarr database")
         counts = _db_counts(conn)
+        try:
+            ssh_names = [r[0] for r in conn.execute("SELECT name FROM ssh_keys ORDER BY id")]
+        except Exception:
+            ssh_names = []
         conn.close()
         init_db(tmp_path)   # F-37: upgrade a throwaway copy first, so a backup that can't be upgraded is refused here
     except HTTPException:
@@ -4151,7 +4222,7 @@ def _inspect_backup(data: bytes, password: Optional[str] = None) -> tuple[dict, 
         created = datetime(*info.date_time).isoformat(timespec="seconds")
     return ({"created_at": created, "version": manifest.get("version"),
              "has_manifest": bool(manifest), "has_settings": cfg_bytes is not None,
-             "protected": protected, "counts": counts}, db_bytes, cfg_bytes)
+             "protected": protected, "counts": counts, "ssh_key_names": ssh_names}, db_bytes, cfg_bytes)
 
 
 def _scan_running() -> bool:
@@ -4160,13 +4231,16 @@ def _scan_running() -> bool:
     return scanner.anything_running()
 
 
-def _apply_restore(db_bytes: bytes, cfg_bytes: Optional[bytes]) -> None:
+def _apply_restore(db_bytes: bytes, cfg_bytes: Optional[bytes], login: str = "without",
+                   login_password: str = "") -> dict:
     """Copy the backup into the live database in place (SQLite backup API), so
-    open connections see the restored data at once — no restart needed."""
-    from . import maintenance
+    open connections see the restored data at once — no restart needed.
+    S-37: today's login, reverse proxies and SSH keys win (restore_state.py)."""
+    from . import maintenance, restore_state
     with maintenance.exclusive():
         with get_conn() as conn:
             kept_keys = api_keys.snapshot(conn)     # S-26: today's API keys win over the backup's
+            kept_state = restore_state.snapshot(conn)
         with tempfile.NamedTemporaryFile(suffix=".db", delete=False, dir=str(_DATA_DIR)) as tmp:
             tmp.write(db_bytes)
             tmp_path = tmp.name
@@ -4188,9 +4262,11 @@ def _apply_restore(db_bytes: bytes, cfg_bytes: Optional[bytes]) -> None:
         init_db()
         with get_conn() as conn:
             api_keys.put_back(conn, kept_keys)
+            result = restore_state.put_back(conn, kept_state, login, login_password)
         proxies.migrate_from_config()       # an older backup still has the login-service list in config.yaml
         with get_conn() as conn:
             macs.seed_from_history(conn)    # an older backup: learn its flipping MACs too
+        return result
 
 
 def _announce_restore(summary: dict) -> None:
@@ -4215,15 +4291,29 @@ async def restore_check(file: UploadFile = File(...), password: Optional[str] = 
     _staged.clear()
     _staged[token] = {"summary": summary, "db": db_bytes, "cfg": cfg_bytes,
                       "expires": datetime.now(timezone.utc) + timedelta(seconds=_STAGE_TTL)}
+    from . import restore_state
+    with get_conn() as conn:
+        what = restore_state.check_summary(conn, _yaml_or_empty(cfg_bytes), summary.get("ssh_key_names") or [])
+    _staged[token]["login"] = what["login"]
     return {"token": token, "backup": summary, "current": current,
             "current_version": APP_VERSION, "scan_running": _scan_running(),
-            "brings_back": _settings_brought_back(cfg_bytes)}
+            "brings_back": _settings_brought_back(cfg_bytes), **what}
+
+
+def _yaml_or_empty(cfg_bytes: Optional[bytes]) -> dict:
+    if cfg_bytes is None:
+        return {}
+    try:
+        import yaml
+        return yaml.safe_load(cfg_bytes) or {}
+    except Exception:
+        return {}
 
 
 # What a restore's config.yaml would put back that differs from today (shown as a
-# warning on the restore check; the restore itself still swaps the whole file).
-_RESTORED_SECRETS = (("login", "auth", ("enabled", "username", "password_hash")),
-                     ("tokens", "llm", ("api_key",)), ("tokens", "notifications", ("token",)),
+# warning on the restore check). The login is never among them since v0.35.0 (S-37):
+# today's stays, or the backup's comes back only with its password (restore_state.py).
+_RESTORED_SECRETS = (("tokens", "llm", ("api_key",)), ("tokens", "notifications", ("token",)),
                      ("tokens", "telegram", ("token",)), ("tokens", "statuspage", ("token",)))
 
 
@@ -4249,8 +4339,20 @@ def restore_cancel(token: str):
     return {"ok": True}
 
 
+class RestoreApplyIn(BaseModel):
+    login: str = "without"          # "with" = take the backup's login (needs its login password)
+    password: str = ""
+
+
+def _check_backup_login(cfg_bytes: Optional[bytes], password: str) -> None:
+    b = _yaml_or_empty(cfg_bytes).get("auth") or {}
+    if not auth.verify_password(password or "", b.get("password_hash") or ""):
+        raise HTTPException(422, "That isn't the login password this backup was made with. "
+                                 "Try again, or restore without its login.")
+
+
 @app.post("/api/restore/{token}")
-def restore_apply(token: str):
+def restore_apply(token: str, request: Request, data: Optional[RestoreApplyIn] = None):
     """Step 2: apply a backup parked by /api/restore/check."""
     st = _staged.get(token)
     if not st or st["expires"] < datetime.now(timezone.utc):
@@ -4258,25 +4360,36 @@ def restore_apply(token: str):
         raise HTTPException(410, "This upload has expired — please choose the backup file again")
     if _scan_running():
         raise HTTPException(409, "A scan is running — wait for it to finish (or cancel it), then restore")
+    data = data or RestoreApplyIn()
+    with_login = data.login == "with" and (st.get("login") or {}).get("mode") == "backup_has_login"
+    if with_login:
+        _check_backup_login(st["cfg"], data.password)     # before anything changes
     try:
-        _apply_restore(st["db"], st["cfg"])
+        result = _apply_restore(st["db"], st["cfg"], "with" if with_login else "without", data.password)
     except (TimeoutError, RuntimeError) as e:
         raise HTTPException(409, str(e))
     except _sqlite3.Error as e:   # the copy is all-or-nothing, so live data is untouched
         raise HTTPException(500, f"Restore failed, nothing was changed: {e}")
     _staged.pop(token, None)
     _announce_restore(st["summary"])
-    return {"ok": True, "backup": st["summary"]}
+    resp = JSONResponse({"ok": True, "backup": st["summary"], "login": result["login"]})
+    if result.get("logged_in"):                          # you typed its password: you're logged in
+        _set_session_cookie(resp, request, result["logged_in"])
+    return resp
 
 
 @app.post("/api/restore")
-async def restore(file: UploadFile = File(...), password: Optional[str] = Form(None)):
-    """One-shot restore (check + apply) for scripts and older clients."""
+async def restore(file: UploadFile = File(...), password: Optional[str] = Form(None),
+                  login_password: Optional[str] = Form(None)):
+    """One-shot restore (check + apply) for scripts and older clients. On a Boltarr
+    without a password, the backup's login comes back only with `login_password`."""
     summary, db_bytes, cfg_bytes = _inspect_backup(await _read_upload(file), password)
     if _scan_running():
         raise HTTPException(409, "A scan is running — wait for it to finish (or cancel it), then restore")
+    if login_password:
+        _check_backup_login(cfg_bytes, login_password)
     try:
-        _apply_restore(db_bytes, cfg_bytes)
+        _apply_restore(db_bytes, cfg_bytes, "with" if login_password else "without", login_password or "")
     except (TimeoutError, RuntimeError) as e:
         raise HTTPException(409, str(e))
     except _sqlite3.Error as e:

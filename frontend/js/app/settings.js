@@ -998,9 +998,18 @@ function showRestoreSummary(chk) {
                  : kOld ? `API keys: ${kOld} key${kOld === 1 ? "" : "s"} from the backup come${kOld === 1 ? "s" : ""} back switched off. Turn on the ones you still use in Settings → Login & Security.`
                  : "";
   $("restoreKeys").textContent = keysLine; $("restoreKeys").hidden = !keysLine;
+  // S-37: the login and the SSH keys — today's stay; the backup's login only with its password
+  const lg = chk.login || {};
+  $("restoreLogin").textContent = lg.mode === "kept" ? "Your login stays as it is now (username, password and login service)." : "";
+  $("restoreLogin").hidden = lg.mode !== "kept";
+  $("restoreLoginAsk").hidden = lg.mode !== "backup_has_login";
+  if (lg.mode === "backup_has_login") { $("restoreLoginUser").textContent = lg.username || "admin"; $("restoreLoginPw").value = ""; }
+  const ssh = chk.ssh || {};
+  const sshLine = ssh.today ? `Your SSH keys stay as they are now (${ssh.today}). Keys you've removed since the backup won't come back, and won't be put on devices again.`
+                : ssh.backup ? `${ssh.backup} SSH key${ssh.backup === 1 ? "" : "s"} come${ssh.backup === 1 ? "s" : ""} back from the backup: ${(ssh.from_backup || []).join(", ")}.` : "";
+  $("restoreSsh").textContent = sshLine; $("restoreSsh").hidden = !sshLine;
   const back = chk.brings_back || [];
-  const what = back.includes("login") && back.includes("tokens") ? "login settings, password and tokens"
-             : back.includes("login") ? "login settings and password" : "tokens (ntfy, Telegram, status page, AI key)";
+  const what = "tokens (ntfy, Telegram, status page, AI key)";
   const backLine = back.length ? `⚠ This backup also brings back its own ${what}. If you changed any since ${fmtLocal(b.created_at) || b.created_at}, change them again after restoring.` : "";
   $("restoreBringsBack").textContent = backLine; $("restoreBringsBack").hidden = !backLine;
   let note = "";
@@ -1032,6 +1041,14 @@ async function applyRestore() {
   if (!restoreToken) return;
   const $ = id => document.getElementById(id);
   const token = restoreToken;
+  // S-37: a backup with its own login, onto a Boltarr without a password
+  let body = {};
+  if (!$("restoreLoginAsk").hidden) {
+    const mode = (document.querySelector('input[name="restoreLoginMode"]:checked') || {}).value || "with";
+    if (mode === "with" && !$("restoreLoginPw").value)
+      return formMsg("restoreLoginPw", "Type the login password from that backup, or choose to restore without its login.");
+    body = { login: mode, password: mode === "with" ? $("restoreLoginPw").value : "" };
+  }
   $("restoreBox").hidden = true;
   $("restoreSteps").querySelectorAll("li").forEach(li => li.className = "");
   $("restoreOverlayTitle").textContent = "Restoring…";
@@ -1042,7 +1059,7 @@ async function applyRestore() {
   _restoreStep("restore", "active");
   window.onbeforeunload = () => "A restore is in progress.";
   try {
-    const res = await api("POST", `/api/restore/${token}`);
+    const res = await api("POST", `/api/restore/${token}`, body);
     restoreToken = null;
     _restoreStep("restore", "done");
     _restoreStep("monitor", "active");
@@ -1059,6 +1076,11 @@ async function applyRestore() {
     location.reload();
   } catch (e) {
     window.onbeforeunload = null;
+    if (/login password/.test(e.message || "")) {        // wrong backup login password: nothing changed, try again
+      $("restoreOverlay").hidden = true;
+      $("restoreBox").hidden = false;
+      return formMsg("restoreLoginPw", e.message);
+    }
     _restoreStep("restore", "fail");
     $("restoreOverlayTitle").textContent = "Restore didn't happen";
     $("restoreOverlayMsg").textContent = e.message + " Your data is unchanged.";

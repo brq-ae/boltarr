@@ -375,12 +375,11 @@ def test_restore_onto_empty_install_brings_keys_back_off(admin):
     assert c.get("/api/v1/hosts", headers=_bearer(key)).status_code == 200
 
 
-def test_restore_check_says_when_login_or_tokens_come_back(admin):
+def test_restore_check_says_the_login_stays(admin):
+    """S-37 (v0.35.0): a backup never brings back its own password onto a Boltarr that has one."""
     backup = _backup(admin)                       # holds today's login
-    chk = admin.post("/api/restore/check", files={"file": ("b.zip", backup, "application/zip")}, headers=H).json()
-    assert chk["brings_back"] == []
     r = admin.post("/api/auth/password", json={"current": PW, "new": "another-horse-2"}, headers=H)
     assert r.status_code == 200, r.text
     chk = admin.post("/api/restore/check", files={"file": ("b.zip", backup, "application/zip")}, headers=H).json()
-    assert chk["brings_back"] == ["login"]
+    assert chk["brings_back"] == [] and chk["login"] == {"mode": "kept"}
     admin.delete(f"/api/restore/{chk['token']}", headers=H)
