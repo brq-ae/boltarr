@@ -18,7 +18,7 @@
     $("suPw").focus();
   } else if (st.enabled && !st.logged_in) {
     $("loginForm").hidden = false;
-    $("lgPw").focus();
+    $("lgUser").focus();          // username first, then Tab to the password (muscle memory)
   } else {
     return home();      // already in, or login is off
   }

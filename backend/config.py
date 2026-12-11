@@ -103,6 +103,7 @@ _DEFAULTS: dict = {
         "port_closed": False,
         "mac_changed": False,
         "mac_shared": True,        # S-38: your router answered by another device's card (any scope)
+        "api_key_refused": True,   # S-39: a valid API key refused 3 times in a row (its app stopped getting data)
         "hostname_changed": False,
         "host_offline": True,      # immediate, static-scoped
         "host_online": True,

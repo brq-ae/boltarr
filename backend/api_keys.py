@@ -40,6 +40,8 @@ V1_PATHS = (re.compile(r"/api/v1/(hosts|services|subnets|change-events)"),
 _WRITE_EVERY = 60          # seconds between "last used" / "refused" writes for one key
 _last_write: dict = {}     # (key id, kind) -> monotonic time
 _refused_pending: dict = {}   # key id -> refusals not written yet
+_streak: dict = {}            # key id -> refusals in a row since it last worked (S-39)
+REFUSED_ALERT_AFTER = 3
 
 
 def _now() -> str:
@@ -163,9 +165,11 @@ def create(name: str, allowed: str, expires_days: Optional[int]) -> tuple[str, d
 def set_allowed(key_id: int, allowed: str) -> bool:
     with get_conn() as conn:
         n = conn.execute("UPDATE api_keys SET allowed_ip=?, refused_count=0, last_refused_from=NULL, "
-                         "last_refused_at=NULL, refused_via_proxy=0 WHERE id=?", (allowed, key_id)).rowcount
+                         "last_refused_at=NULL, refused_via_proxy=0, refused_alerted=0 WHERE id=?",
+                         (allowed, key_id)).rowcount
         conn.commit()
     _refused_pending.pop(key_id, None)
+    _streak.pop(key_id, None)
     return n > 0
 
 
@@ -175,6 +179,7 @@ def revoke(key_id: int) -> bool:
         conn.commit()
     _last_write.pop((key_id, "used"), None); _last_write.pop((key_id, "refused"), None)
     _refused_pending.pop(key_id, None)
+    _streak.pop(key_id, None)
     return n > 0
 
 
@@ -205,16 +210,53 @@ def check(key: str, client: Optional[str], via_unlisted_proxy: bool = False) -> 
             return None, "invalid"
         if not allowed_from(r["allowed_ip"], client):
             _refused_pending[r["id"]] = _refused_pending.get(r["id"], 0) + 1
+            _streak[r["id"]] = _streak.get(r["id"], 0) + 1
+            if _streak[r["id"]] >= REFUSED_ALERT_AFTER and not r["refused_alerted"]:
+                conn.execute("UPDATE api_keys SET refused_alerted=1 WHERE id=?", (r["id"],))
+                conn.commit()
+                _alert_refused(r["name"], _streak[r["id"]], client, via_unlisted_proxy)
             if _due(r["id"], "refused"):
                 conn.execute("UPDATE api_keys SET last_refused_from=?, last_refused_at=?, refused_via_proxy=?, "
                              "refused_count=refused_count+? WHERE id=?",
                              (client, _now(), 1 if via_unlisted_proxy else 0, _refused_pending.pop(r["id"]), r["id"]))
                 conn.commit()
             return None, "place"
+        if _streak.pop(r["id"], 0) or r["refused_alerted"]:     # it works again: the next break alerts again
+            conn.execute("UPDATE api_keys SET refused_alerted=0 WHERE id=?", (r["id"],))
+            conn.commit()
         if _due(r["id"], "used"):
             conn.execute("UPDATE api_keys SET last_used=?, last_used_from=? WHERE id=?", (_now(), client, r["id"]))
             conn.commit()
     return dict(r), ""
+
+
+def _alert_refused(name: str, n: int, client: Optional[str], via_proxy: bool) -> None:
+    """S-39: one alert when a valid key keeps being refused (its app stopped getting data).
+    Sent in the background (never holds up the request); follows quiet hours."""
+    import threading
+    from .config import get_change_alerts_config, local_now
+    a = get_change_alerts_config()
+    if not a.get("enabled") or not a.get("api_key_refused", True):
+        return
+    title = f'API key "{name}" is being refused'
+    msg = (f'Refused {n} times in a row from {client or "?"}. That address isn\'t in the key\'s "Only from", '
+           "so the app using it isn't getting data. See Settings → Login & Security → API keys.")
+    if via_proxy:
+        msg += " This looks like a reverse proxy (e.g. Nginx Proxy Manager): add it under Reverse proxies."
+
+    def send():
+        from . import notify, monitor
+        try:
+            if not notify.is_on():
+                return
+            line = f"🔑 {title}"
+            if monitor.in_quiet_window(local_now().time()):
+                monitor.queue_alert(line, "quiet")
+            elif notify.deliver(title=title, message=msg, tags=["key"]) == "failed":
+                monitor.queue_alert(line, "failed")
+        except Exception as e:
+            print(f"[api keys] refused-key alert not sent: {e}")
+    threading.Thread(target=send, daemon=True).start()
 
 
 def warn_expiring(send) -> int:

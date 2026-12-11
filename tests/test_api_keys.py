@@ -383,3 +383,51 @@ def test_restore_check_says_the_login_stays(admin):
     chk = admin.post("/api/restore/check", files={"file": ("b.zip", backup, "application/zip")}, headers=H).json()
     assert chk["brings_back"] == [] and chk["login"] == {"mode": "kept"}
     admin.delete(f"/api/restore/{chk['token']}", headers=H)
+
+
+# ── S-39: one alert when a valid key keeps being refused ──────────────────────
+
+def test_refused_key_alerts_once_after_three_in_a_row(admin, monkeypatch):
+    sent = []
+    monkeypatch.setattr(api_keys, "_alert_refused", lambda name, n, client, proxy: sent.append((name, n, client, proxy)))
+    key, item = _make(admin, ip="10.26.0.9")
+    c = _key_client()
+    for _ in range(2):
+        assert c.get("/api/v1/hosts", headers=_bearer(key)).status_code == 403
+    assert sent == []                                          # a stray refusal or two: quiet
+    c.get("/api/v1/hosts", headers=_bearer(key))
+    assert sent == [("demo app", 3, ME, False)]                # the 3rd in a row, however slow
+    for _ in range(5):
+        c.get("/api/v1/hosts", headers=_bearer(key))
+    assert len(sent) == 1                                      # once, not every time
+    # it works again → the next break alerts again
+    assert admin.patch(f"/api/api-keys/{item['id']}", json={"allowed": ME}, headers=H).status_code == 200
+    assert c.get("/api/v1/hosts", headers=_bearer(key)).status_code == 200
+    assert admin.patch(f"/api/api-keys/{item['id']}", json={"allowed": "10.26.0.9"}, headers=H).status_code == 200
+    for _ in range(3):
+        c.get("/api/v1/hosts", headers=_bearer(key))
+    assert len(sent) == 2
+    # wrong keys never alert (strangers can't spam you)
+    for _ in range(5):
+        c.get("/api/v1/hosts", headers=_bearer("blt_made-up"))
+    assert len(sent) == 2
+
+
+def test_refused_key_alert_switch(admin, monkeypatch):
+    from backend import config, notify
+    msgs = []
+    monkeypatch.setattr(notify, "is_on", lambda: True)
+    from backend import monitor
+    monkeypatch.setattr(monitor, "in_quiet_window", lambda *a, **k: False)      # not during quiet hours
+    monkeypatch.setattr(notify, "deliver", lambda **kw: (msgs.append(kw), "sent")[1])
+    monkeypatch.setattr(api_keys.threading if hasattr(api_keys, "threading") else __import__("threading"),
+                        "Thread", lambda target, daemon=True: type("T", (), {"start": lambda self: target()})())
+    assert config.get_change_alerts_config()["api_key_refused"] is True
+    api_keys._alert_refused("Inventory", 3, "192.168.1.30", True)
+    assert msgs and msgs[0]["title"] == 'API key "Inventory" is being refused' and "Reverse proxies" in msgs[0]["message"]
+    cfg = config.get_config(); cfg["change_alerts"]["api_key_refused"] = False; config.save_config(cfg)
+    try:
+        api_keys._alert_refused("Inventory", 3, "192.168.1.30", False)
+        assert len(msgs) == 1
+    finally:
+        cfg = config.get_config(); cfg["change_alerts"]["api_key_refused"] = True; config.save_config(cfg)

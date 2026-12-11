@@ -3522,6 +3522,7 @@ class ChangeAlertsIn(BaseModel):
     port_closed:      Optional[bool] = None
     mac_changed:      Optional[bool] = None
     mac_shared:       Optional[bool] = None   # S-38: router answered by another device's card
+    api_key_refused:  Optional[bool] = None   # S-39: a valid API key refused 3 times in a row
     hostname_changed: Optional[bool] = None
     host_offline:     Optional[bool] = None
     host_online:      Optional[bool] = None
@@ -3645,7 +3646,7 @@ def _apply_ai_history(cfg: dict, data: AiHistoryIn):
 
 def _apply_change_alerts(cfg: dict, data: ChangeAlertsIn):
     ca = cfg.setdefault("change_alerts", {})
-    for f in ("enabled", "host_new", "port_opened", "port_closed", "mac_changed", "mac_shared",
+    for f in ("enabled", "host_new", "port_opened", "port_closed", "mac_changed", "mac_shared", "api_key_refused",
               "hostname_changed", "host_offline", "host_online", "include_mac", "include_aliases",
               "on_scan", "digest_enabled", "digest_services", "digest_ai"):
         v = getattr(data, f)

@@ -482,6 +482,8 @@ def init_db(path=None):
             "ALTER TABLE api_keys ADD COLUMN refused_count INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE api_keys ADD COLUMN refused_via_proxy INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE api_keys ADD COLUMN expiry_warned INTEGER NOT NULL DEFAULT 0",
+            # S-39: an alert went out because this key keeps being refused (reset when it works again)
+            "ALTER TABLE api_keys ADD COLUMN refused_alerted INTEGER NOT NULL DEFAULT 0",
             # v0.33.0: reverse proxies (see proxies.py). may_set_user = also trusted to
             # say who is logged in (the login-service header)
             """CREATE TABLE IF NOT EXISTS trusted_proxies (
