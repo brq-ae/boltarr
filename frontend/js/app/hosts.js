@@ -588,6 +588,7 @@ let _iphSort = { key: "days", dir: -1 };
 
 function setHostsTab(tab, subnetId) {
   currentHostsTab = tab;
+  navNote();
   document.getElementById("hosts-panel-list").style.display      = tab === "list"      ? "" : "none";
   document.getElementById("hosts-panel-iphistory").style.display = tab === "iphistory" ? "" : "none";
   document.querySelectorAll("#panel-hosts .svc-subtab").forEach(b => b.classList.remove("active"));

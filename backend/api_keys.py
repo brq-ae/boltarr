@@ -255,7 +255,8 @@ def _alert_refused(name: str, n: int, client: Optional[str], via_proxy: bool) ->
             elif notify.deliver(title=title, message=msg, tags=["key"]) == "failed":
                 monitor.queue_alert(line, "failed")
         except Exception as e:
-            print(f"[api keys] refused-key alert not sent: {e}")
+            from . import problems
+            problems.note("app", "app", "The refused-API-key alert couldn't be prepared", str(e))
     threading.Thread(target=send, daemon=True).start()
 
 

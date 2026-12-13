@@ -92,8 +92,10 @@ const w = dom.window, d = w.document;
   check(!q("#subnetList") && !q(".sidebar .subnet-row"), "no subnet list left in the sidebar");
   clickEl(q('.sidebar-nav [data-tab="subnets"]')); await sleep(30);
   check(q("#panel-subnets").classList.contains("active"), "sidebar → Subnets page");
-  clickEl(q('.bottom-nav [data-tab="subnets"]')); await sleep(30);
-  check(q("#panel-subnets").classList.contains("active") && q('.bottom-nav [data-tab="subnets"]').classList.contains("active"), "phone bar → Subnets");
+  // Bundle 2: the phone bar has Activity where Subnets was (Subnets stays in the ☰ menu)
+  clickEl(q('.bottom-nav [data-tab="activity"]')); await sleep(30);
+  check(q("#panel-activity").classList.contains("active") && q('.bottom-nav [data-tab="activity"]').classList.contains("active"), "phone bar → Activity");
+  clickEl(q('.sidebar-nav [data-tab="subnets"]')); await sleep(30);
   clickEl(q('#panel-subnets [data-click="openAddSubnet"]'));
   check(q("#subnetModal").classList.contains("open"), "+ Add subnet opens the dialog");
   spyClick('#subnetModal [data-click="saveSubnet"]', "saveSubnet");

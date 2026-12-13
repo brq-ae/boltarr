@@ -537,7 +537,8 @@ def check(raw) -> dict:
     except ActionError as e:
         return {"ok": False, "error": str(e)}
     except Exception as e:       # F-42: an odd suggestion fails only its own card, never the others
-        print(f"[ai-actions] couldn't check a suggestion: {type(e).__name__}: {e}")
+        from . import problems
+        problems.note("ai", "ai", "Boltarr couldn't read an AI suggestion", f"{type(e).__name__}: {e}")
         return {"ok": False, "error": "Boltarr couldn't read this suggestion."}
 
 
@@ -567,7 +568,8 @@ def run(raw, model: str = "", asked: str = "") -> dict:
         _record(raw, card, "failed", str(e), model, asked)
         return {"ok": False, "error": str(e)}
     except Exception as e:
-        print(f"[ai-actions] couldn't do a suggestion: {type(e).__name__}: {e}")
+        from . import problems
+        problems.note("ai", "ai", "Boltarr couldn't do an AI suggestion", f"{type(e).__name__}: {e}")
         msg = "Boltarr couldn't do this suggestion — nothing was changed."
         _record(raw, card, "failed", msg, model, asked)
         return {"ok": False, "error": msg}

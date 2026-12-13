@@ -612,7 +612,8 @@ def compose_digest(mark: bool = True, ai: bool | None = None, model: str | None 
             ai_error = (str(e) or type(e).__name__).splitlines()[0]
             if isinstance(e, (asyncio.TimeoutError, TimeoutError)) or "Timeout" in ai_error:
                 ai_error = f"The AI took longer than {DIGEST_AI_TIMEOUT} seconds."
-            print(f"[digest] AI summary skipped: {ai_error}")
+            from . import problems
+            problems.note("ai", "ai", "The digest went out without its AI summary", ai_error)
     return {"title": title, "body": body, "ai_error": ai_error, "summary": summary, "model": model}
 
 
@@ -628,7 +629,8 @@ def send_digest(d: dict | None = None) -> str | None:
             from . import ai_history
             ai_history.save_digest(d["title"], d["body"], d["summary"], d["model"])
         except Exception as e:
-            print(f"[digest] could not save to AI history: {e}")
+            from . import problems
+            problems.note("digest", "digest", "The digest couldn't be saved to AI history", str(e))
     return res
 
 

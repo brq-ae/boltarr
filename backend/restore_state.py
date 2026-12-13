@@ -33,7 +33,8 @@ def snapshot(conn) -> dict:
             "ssh_keys": _safe(rows, "SELECT * FROM ssh_keys"),
             "ssh_access": _safe(rows, "SELECT * FROM ssh_access"),
             "ssh_tag": tag["v"] if tag else None,
-            "allowed_hosts": _safe(rows, "SELECT * FROM allowed_hosts")}
+            "allowed_hosts": _safe(rows, "SELECT * FROM allowed_hosts"),
+            "problems": _safe(rows, "SELECT * FROM problems")}       # Bundle 2: they describe this install
 
 
 def _safe(rows, q):
@@ -76,13 +77,18 @@ def put_back(conn, kept: dict, login: str = "without", login_password: str = "")
         _put(conn, "ssh_access", kept["ssh_access"])
         if kept["ssh_tag"]:
             conn.execute("INSERT OR REPLACE INTO app_meta (k, v) VALUES ('ssh_tag', ?)", (kept["ssh_tag"],))
+    try:                                                 # problems: today's, never the backup's
+        _put(conn, "problems", kept.get("problems") or [])
+    except Exception:
+        pass
     for h in kept["allowed_hosts"]:                      # names: today's + the backup's
         conn.execute("INSERT OR IGNORE INTO allowed_hosts (name, added_at, source) VALUES (?,?,?)",
                      (h["name"], h.get("added_at"), h.get("source")))
     conn.commit()
-    from . import proxies, hostcheck
+    from . import proxies, hostcheck, problems
     proxies.invalidate()
     hostcheck.invalidate()
+    problems.invalidate()
     return out
 
 

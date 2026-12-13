@@ -19,6 +19,14 @@ const ACCESS = [{ id: 3, key_id: 7, name: "laptop", username: `o'brien"x`, finge
 const SCHED = [{ id: 5, name: "Nightly", enabled: 1, target_type: "all", interval_hours: 24, profile_name: "Quick" }];
 const SCANS = [{ id: 9, status: "done", target: "10.9.0.0/24", started_at: "2026-01-01 00:00:00" }];
 const EVS = [{ id: 1, type: "new_host", ip: "10.9.0.20", ts: "2026-01-01 00:00:00" }];
+const PSUM = { open: 1, alerts_broken: true, alerts: { failing: ["ntfy"], working: ["Telegram"], all_down: false, go: "alerts.ntfy" } };
+const PROBS = [
+  { id: 4, source: "alerts", title: "ntfy alerts aren't being sent", detail: "refused", open: true, retried: true, big: true, count: 3,
+    first_seen: "2026-01-01T00:00:00+00:00", last_seen: "2026-01-01T00:05:00+00:00", context: [], go: { place: "alerts.ntfy" } },
+  { id: 5, title: "The AI chat didn't answer", open: false, retried: false, count: 1, closed_how: "quiet",
+    first_seen: "2026-01-01T00:00:00+00:00", last_seen: "2026-01-01T00:00:00+00:00", context: [], go: { place: "ai" } },
+  { id: 6, title: "odd", open: true, retried: false, count: 1, first_seen: "2026-01-01T00:00:00+00:00",
+    last_seen: "2026-01-01T00:00:00+00:00", context: [], go: { place: "evil" } }];
 const warns = [];
 const vc = new VirtualConsole();
 vc.on("warn", (...a) => warns.push(a.join(" ")));
@@ -45,6 +53,8 @@ const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true
         : u.includes("/api/scan-schedules") ? j(SCHED)
         : u.endsWith("/api/scans") ? j(SCANS)
         : u.includes("/api/change-events") ? j(EVS)
+        : u.includes("/api/problems/summary") ? j(PSUM)
+        : u.includes("/api/problems") ? j({ items: PROBS, ...PSUM, live: {} })
         : u.includes("/api/ssh-keys") ? j(KEYS)
         : u.includes("/ssh-access") ? j(ACCESS)
         : u.includes("/api/graph") ? j({ nodes: [], edges: [] })
@@ -66,10 +76,47 @@ const w = dom.window, d = w.document;
   w.setTab("scans"); await sleep(50);
 
   // Sub-tabs (string argument via data-args)
-  for (const [tab, panel] of [["schedules", "scan-panel-schedules"], ["history", "scan-panel-history"], ["changes", "scan-panel-changes"], ["run", "scan-panel-run"]]) {
+  for (const [tab, panel] of [["schedules", "scan-panel-schedules"], ["history", "scan-panel-history"], ["run", "scan-panel-run"]]) {
     d.getElementById(`scanTabBtn-${tab}`).click(); await sleep(60);
     check(d.getElementById(panel).style.display === "" && d.getElementById(`scanTabBtn-${tab}`).classList.contains("active"), `${tab} sub-tab opens`);
   }
+  // Bundle 2: Changes and Problems live on the Activity page
+  w.setTab("activity"); await sleep(50);
+  for (const [tab, panel] of [["problems", "act-panel-problems"], ["changes", "scan-panel-changes"]]) {
+    d.getElementById(`actTabBtn-${tab}`).click(); await sleep(60);
+    check(d.getElementById(panel).style.display === "" && d.getElementById(`actTabBtn-${tab}`).classList.contains("active"), `Activity: ${tab} tab opens`);
+  }
+  // Problems (Bundle 2 round 2): groups, plain words, a "take me there" button, the amber alert line
+  d.getElementById("actTabBtn-problems").click(); await sleep(80);
+  const groups = [...d.querySelectorAll("#problemsList .prob-group")].map(h => h.textContent);
+  check(JSON.stringify(groups) === '["Needs attention","Fixed recently"]', "Problems split into Needs attention / Fixed recently");
+  check(d.querySelector('.prob-row[data-pid="4"] .prob-state').textContent.includes("Still failing"), "a retried problem says 'Still failing'");
+  check(d.querySelector('.prob-row[data-pid="5"] .prob-state').textContent.includes("Not seen since"), "one that went quiet doesn't claim it was fixed");
+  check(!d.querySelector('.prob-row[data-pid="4"] [data-click="dismissProblem"]'), "an alert-sending problem has no Hide button");
+  check(d.querySelector('.prob-row[data-pid="4"] .prob-why summary')?.textContent.includes("Why can't I hide this?"), "…and says why (ⓘ), with how to make it go away");
+  check(!d.querySelector('.prob-row[data-pid="6"] [data-click="goProblem"]'), "an unknown place gets no button");
+  const ug = spy("goProblem"); d.querySelector('.prob-row[data-pid="4"] [data-click="goProblem"]').click(); ug();
+  check(JSON.stringify(calls.pop()?.slice(2)) === '["alerts.ntfy",null,null]', "Check ntfy settings → goProblem('alerts.ntfy')");
+  w.goProblem("alerts.ntfy"); await sleep(50);
+  check(d.getElementById("panel-settings").classList.contains("active") && !d.getElementById("set-pane-alerts").hidden, "…which opens Settings → Alerts");
+  w.refreshProblemCount(); await sleep(50);
+  const bar = d.querySelector("#bannerStack .alerts-broken-banner");
+  check(bar && bar.classList.contains("banner-amber") && bar.textContent.includes("Telegram still works"), "alert line is amber and names the working channel");
+  check(d.getElementById("navProblemsCount").textContent.includes("1 open problem"), "the count reads '1 open problem' to screen readers");
+  // × hides it until the message changes (or an hour) — not on the next minute's refresh
+  bar.querySelector('[data-click="hideAlertsBanner"]').click(); await sleep(30);
+  check(!d.querySelector(".alerts-broken-banner"), "× hides the alert line");
+  w.refreshProblemCount(); await sleep(50);
+  check(!d.querySelector(".alerts-broken-banner"), "…and the next refresh keeps it hidden (nothing changed)");
+  check(d.getElementById("navProblemsCount").textContent.includes("1 open problem"), "…while the Activity count stays");
+  PSUM.alerts = { failing: ["ntfy", "Telegram"], working: [], all_down: true, go: "alerts.ntfy" };
+  w.refreshProblemCount(); await sleep(50);
+  const red = d.querySelector(".alerts-broken-banner");
+  check(red && red.classList.contains("banner-red") && red.getAttribute("role") === "alert", "it comes back at once when it gets worse (red)");
+  w.setTab("activity"); w.setActTab("changes"); await sleep(50);
+  d.getElementById("actTabBtn-changes").dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await sleep(50);
+  check(d.getElementById("actTabBtn-problems").getAttribute("aria-selected") === "true", "→ moves to the Problems tab");
+  w.setTab("scans"); await sleep(50);
   // Run builder: field changes update the command preview
   let undo = spy("onScanFieldChange");
   const sv = d.getElementById("scanSv"); sv.dispatchEvent(new w.Event("change", { bubbles: true })); undo();
@@ -108,7 +155,7 @@ const w = dom.window, d = w.document;
   check(JSON.stringify(calls.pop()?.slice(2)) === "[9]", "✕ delete gets scan id 9");
 
   // Changes feed: a row opens that host
-  d.getElementById("scanTabBtn-changes").click(); await sleep(80);
+  d.getElementById("actTabBtn-changes").click(); await sleep(80);   // Changes lives in Activity (Bundle 2)
   undo = spy("openChangeHost"); d.querySelector('#scan-panel-changes [data-click="openChangeHost"]')?.click(); undo();
   check(JSON.stringify(calls.pop()?.slice(2)) === '["10.9.0.20"]', "a change row opens host 10.9.0.20");
   w.eval("var __shd = showHostDetail; showHostDetail = async () => { throw new Error('Host not found') }");

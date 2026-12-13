@@ -26,6 +26,7 @@ A self-hosted network dashboard for mapping, monitoring, and analyzing your loca
 
 **Watch it**
 - **Change tracking** — records what each scan finds different (new hosts, opened/closed ports, MAC/hostname changes), with a retention window
+- **Problems** — what Boltarr couldn't do for you (an alert that wasn't sent, a failed scan…), each with a button to where you fix it; a warning at the top while alerts can't be sent; copy a bug report with your addresses left out
 - **Alerts on your phone** — via **ntfy** (public or self-hosted) and/or **Telegram** (your own bot). Telegram messages aren't end-to-end encrypted; for alerts that never leave your network, use self-hosted ntfy
 - **Change alerts** — notifications as a per-scan summary and/or a daily digest; scope by host classification (static / dynamic / all) with per-host opt-outs
 - **Host liveness & uptime** — a light background ping tier marks hosts online/offline, tracks uptime %/outages, alerts on transitions, and links service outages to a down host (one alert instead of a flood)

@@ -306,6 +306,7 @@ def explain(kind: str, target_id: int, start_iso: str, model: str = "") -> dict:
                 if isinstance(e, (asyncio.TimeoutError, TimeoutError)) or "Timeout" in msg:
                     msg = f"The AI took longer than {timeout} seconds."
                 ai_error = msg
-                if not isinstance(e, (LLMError, asyncio.TimeoutError, TimeoutError)):
-                    print(f"[explain] AI failed: {msg}")
+                from . import problems
+                problems.note("ai", "ai", "The AI couldn't explain an outage", msg,
+                              log=not isinstance(e, (LLMError, asyncio.TimeoutError, TimeoutError)))
     return _save(kind, target_id, g["start"], g["facts"], summary or None, used, ai_error)

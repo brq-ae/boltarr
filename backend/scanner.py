@@ -413,6 +413,33 @@ def _save_detail(conn, ip: str, nm, o: dict, run_id: int, new_ips: set, *,
     return True
 
 
+def _scan_problem(run_id: int, cidr: str, status: str, note, n_problems: int) -> None:
+    """Bundle 2: a failed scan, or one that finished with problems, goes to Problems; the next clean
+    run of the same schedule / subnet clears it."""
+    try:
+        from . import problems as _p
+        with get_conn() as c:
+            r = c.execute("SELECT subnet_id, schedule_id FROM scan_runs WHERE id=?", (run_id,)).fetchone()
+            label = changes.scan_label(c, run_id, cidr)
+        who = f"sched{r['schedule_id']}" if r and r["schedule_id"] else f"subnet{r['subnet_id']}" if r and r["subnet_id"] else cidr
+        key = f"scan:{who}"
+        ref = {"run_id": run_id, "schedule_id": r["schedule_id"] if r else None, "subnet_id": r["subnet_id"] if r else None}
+        if status == "error":
+            _p.resolve("scan", key=key + ":partial")
+            _p.note("scan", "scan", f"Scan failed — {label or cidr}", note or "", key=key, ref=ref)
+        elif status == "completed" and n_problems:
+            _p.resolve("scan", key=key)                     # it ran this time — only some devices didn't answer
+            _p.note("scan", "scan", f"Scan finished with problems — {label or cidr}", ref=ref,
+                    detail=
+                    f"{n_problems} device{'s' if n_problems != 1 else ''} couldn't be scanned (see the Scan log)",
+                    key=key + ":partial")
+        elif status == "completed":
+            _p.resolve("scan", key=key)
+            _p.resolve("scan", key=key + ":partial")
+    except Exception:
+        pass
+
+
 def _record_discovered(conn, ip: str, nm, run_id: int, new_ips: set) -> None:
     """Discovery pass: log the host (basic facts) so a Quick scan fills the list
     and a host is kept even if its detail scan fails later."""
@@ -493,6 +520,7 @@ def _do_scan(run_id: int, cidr: str, opts: dict | None = None):
                 c.commit()
         except Exception:
             pass
+        _scan_problem(run_id, cidr, status, note, len(problems))
 
     try:
         with _lock:

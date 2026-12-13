@@ -864,6 +864,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 function setSvcTab(tab) {
   currentSvcTab = tab;
+  navNote();
   document.getElementById("svc-panel-list").style.display      = tab === "list"     ? ""     : "none";
   document.getElementById("svc-panel-topology").style.display  = tab === "topology" ? "flex" : "none";
   document.getElementById("serviceFilter").style.display       = tab === "list"     ? ""     : "none";

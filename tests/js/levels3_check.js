@@ -35,7 +35,7 @@ async function boot(level, data = {}) {
     hier2:  $('#panel-hierarchy .svc-subtab[data-args=\'["hierarchy"]\']'),
     svcTop: $("#svcTabBtn-topology"), iph: $("#hostsTabBtn-iphistory"),
     sched:  $("#scanTabBtn-schedules"), ssh: $('.sidebar-nav-item[data-tab="sshkeys"]'),
-    always: ["#svcTabBtn-list", "#hostsTabBtn-list", "#scanTabBtn-run", "#scanTabBtn-history", "#scanTabBtn-changes",
+    always: ["#svcTabBtn-list", "#hostsTabBtn-list", "#scanTabBtn-run", "#scanTabBtn-history", "#actTabBtn-changes", "#actTabBtn-problems",
              '.sidebar-nav-item[data-tab="topology"]', '.sidebar-nav-item[data-tab="services"]', '.sidebar-nav-item[data-tab="hosts"]',
              '.sidebar-nav-item[data-tab="subnets"]', '.sidebar-nav-item[data-tab="scans"]', '.sidebar-nav-item[data-tab="settings"]'].map($),
   };

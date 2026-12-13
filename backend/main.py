@@ -45,6 +45,7 @@ from . import api_keys
 from . import proxies
 from . import macs
 from . import hostcheck
+from . import problems
 from . import explain
 from . import ai_history
 from . import maintenance
@@ -1185,22 +1186,48 @@ def delete_scan_profile(pid: int):
 # ── Change-tracking log ───────────────────────────────────────────────────────
 
 @app.get("/api/change-events")
-def list_change_events(ip: Optional[str] = None, limit: int = 200):
+def list_change_events(ip: Optional[str] = None, limit: int = 200, kind: str = ""):
+    """Changes, plus (Bundle 2) when a monitored service went down / came back up — read from
+    the service history, so nothing is stored twice. Newest first.
+    Only REAL changes between up and down count: 'unknown'/paused rows, the first row of a
+    service, history-reset and prune anchors (same state as before) are skipped.
+    kind = "devices" (no service rows) | "services" (only them) | "" (all)."""
+    rows, svc = [], []
     with get_conn() as conn:
-        if ip:   # a host's own IP plus its alias IPs
-            rows = conn.execute("""
-                SELECT * FROM change_events WHERE ip=? OR ip IN (
-                    SELECT a.ip FROM host_aliases a JOIN hosts h ON h.id = a.host_id WHERE h.ip=?)
-                ORDER BY ts DESC LIMIT ?""", (ip, ip, limit)).fetchall()
-        else:
-            rows = conn.execute("SELECT * FROM change_events ORDER BY ts DESC LIMIT ?", (limit,)).fetchall()
-    return [dict(r) for r in rows]
+        if kind != "services":
+            if ip:   # a host's own IP plus its alias IPs
+                rows = conn.execute("""
+                    SELECT * FROM change_events WHERE ip=? OR ip IN (
+                        SELECT a.ip FROM host_aliases a JOIN hosts h ON h.id = a.host_id WHERE h.ip=?)
+                    ORDER BY ts DESC LIMIT ?""", (ip, ip, limit)).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM change_events ORDER BY ts DESC LIMIT ?", (limit,)).fetchall()
+        if kind != "devices":
+            cleared = conn.execute("SELECT v FROM app_meta WHERE k='changes_cleared_at'").fetchone()
+            svc = conn.execute(f"""
+                WITH t AS (
+                    SELECT m.id, m.ts, m.status, m.service_id,
+                           LAG(m.status) OVER (PARTITION BY m.service_id ORDER BY m.ts, m.id) AS prev
+                    FROM monitor_events m WHERE m.status IN ('up', 'down'))
+                SELECT 'svc' || t.id AS id, t.ts, h.ip AS ip,
+                       CASE t.status WHEN 'down' THEN 'service_down' ELSE 'service_up' END AS type,
+                       s.port, NULL AS old_value, s.name AS new_value, NULL AS run_id
+                FROM t JOIN services s ON s.id = t.service_id LEFT JOIN hosts h ON h.id = s.host_id
+                WHERE t.prev IS NOT NULL AND t.prev != t.status AND t.ts > ? {"AND h.ip=?" if ip else ""}
+                ORDER BY t.ts DESC LIMIT ?""",
+                (cleared["v"] if cleared else "", *([ip] if ip else []), limit)).fetchall()
+    out = [dict(r) for r in rows] + [dict(r) for r in svc]
+    out.sort(key=lambda e: str(e.get("ts") or "")[:19], reverse=True)
+    return out[:limit]
 
 
 @app.delete("/api/change-events")
 def clear_change_events():
     with get_conn() as conn:
         conn.execute("DELETE FROM change_events")
+        # service up/down stays in the service history (uptime) but no longer shows in Changes
+        conn.execute("INSERT OR REPLACE INTO app_meta (k, v) VALUES ('changes_cleared_at', ?)",
+                     (datetime.now(timezone.utc).isoformat(timespec="seconds"),))
         conn.commit()
     return {"ok": True}
 
@@ -1377,6 +1404,129 @@ def _alias_ports_by_host(conn, open_only: bool = False, host_id: Optional[int] =
            + (" AND ap.state='open'" if open_only else "") + (" AND ha.host_id=?" if host_id else "")
            + " ORDER BY ha.ip, ap.port")
     return _rows_by_host(conn, sql, (host_id,) if host_id else ())
+
+
+# ── Problems (Bundle 2, S-30) ─────────────────────────────────────────────────
+
+class ProblemIn(BaseModel):
+    title: str
+    detail: str = ""
+    where: str = ""
+    context: list = []
+
+
+_browser_reports: dict = {}      # client → [monotonic times] (rate limit)
+
+
+@app.get("/api/problems")
+def problems_list():
+    with get_conn() as conn:
+        held = conn.execute("SELECT COUNT(*) FROM alert_queue").fetchone()[0]
+        try:
+            csp = conn.execute("SELECT COALESCE(SUM(count), 0) FROM csp_reports").fetchone()[0]
+        except Exception:
+            csp = 0
+    return {"items": problems.listing(), **problems.summary(), "live": {"held_alerts": held, "csp_blocks": csp}}
+
+
+@app.get("/api/problems/summary")
+def problems_summary():
+    return problems.summary()
+
+
+@app.post("/api/problems", status_code=201)
+def problems_from_browser(data: ProblemIn, request: Request):
+    """A failure the browser saw (a part of a page that didn't load, a crash). Size-capped and rate-limited."""
+    who = _client_ip(request)
+    now = time.monotonic()
+    times = [t for t in _browser_reports.get(who, []) if now - t < 60]
+    if len(times) >= 20:
+        raise HTTPException(429, "Too many reports — try again in a minute")
+    _browser_reports[who] = times + [now]
+    if len(_browser_reports) > 1000:              # drop the quiet ones, not everyone's limit
+        for k in [k for k, v in _browser_reports.items() if not v or now - v[-1] > 60]:
+            _browser_reports.pop(k, None)
+    ctx = [str(c)[:200] for c in (data.context or [])][-10:]
+    where = data.where if data.where in problems.PAGES else ""
+    problems.note("browser", "page", data.title[:200] or "Something on a page failed", (data.detail or "")[:1000],
+                  key=f"browser:page:{where}:{data.title[:120]}", context=ctx, log=False, ref={"page": where})
+    return {"ok": True}
+
+
+@app.post("/api/problems/{pid}/dismiss")
+def problems_dismiss(pid: int):
+    if not problems.dismiss(pid):
+        raise HTTPException(404, "No such open problem")
+    return {"ok": True}
+
+
+@app.post("/api/problems/{pid}/undismiss")
+def problems_undismiss(pid: int):
+    if not problems.undismiss(pid):
+        raise HTTPException(409, "It can't be brought back — it may have happened again meanwhile")
+    return {"ok": True}
+
+
+_IP_RX = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b")
+_MAC_RX = re.compile(r"\b[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}\b")
+
+
+def _placeholders(text: str, names: list) -> str:
+    """Real addresses, MACs and device names → stable stand-ins (the same one each time)."""
+    seen: dict = {}
+
+    def stand(kind, value):
+        k = (kind, value.lower())
+        if k not in seen:
+            seen[k] = f"{kind}-{sum(1 for x in seen if x[0] == kind) + 1}"
+        return seen[k]
+    text = _MAC_RX.sub(lambda m: stand("MAC", m.group(0)), text)
+    text = _IP_RX.sub(lambda m: stand("IP", m.group(0)), text)
+    for n in sorted({n for n in names if n and len(n) >= 3}, key=len, reverse=True):
+        text = re.sub(re.escape(n), lambda m: stand("host", m.group(0)), text, flags=re.I)
+    return text
+
+
+@app.get("/api/problems/report")
+def problems_report(ids: str = "", real: bool = False, browser: str = ""):
+    """Text for a bug report: Boltarr version, platform, and the problems. Real addresses
+    and names are replaced unless `real`. Nothing is sent anywhere."""
+    import platform
+    from datetime import datetime as _dt
+    items = problems.listing(500)
+    wanted = {int(x) for x in ids.split(",") if x.strip().isdigit()}
+    if wanted:
+        items = [p for p in items if p["id"] in wanted]
+    else:
+        week = (_dt.now(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds")
+        items = [p for p in items if p["open"] or (p["last_seen"] or "") >= week]
+    lines = [f"Boltarr {APP_VERSION}", f"Platform: {platform.machine()} · {'Docker' if Path('/.dockerenv').exists() else 'no Docker'}"
+             f" · Python {platform.python_version()}"]
+    if browser:
+        lines.append(f"Browser: {browser[:150]}")
+    lines.append("")
+    for p in items:
+        state = "open" if p["open"] else ("worked again " + (p["resolved_at"] or "")[:16].replace("T", " "))
+        lines.append(f"- {p['title']} ({state}) — {p['count']} time{'s' if p['count'] != 1 else ''}, "
+                     f"first {p['first_seen'][:16].replace('T', ' ')}, last {p['last_seen'][:16].replace('T', ' ')} UTC")
+        if p.get("detail"):
+            lines.append(f"  {p['detail']}")
+        if p.get("context"):
+            lines.append("  What happened just before: " + " → ".join(p["context"]))
+    if not items:
+        lines.append("No problems recorded in the last 7 days.")
+    text = problems.scrub("\n".join(lines))
+    if not real:
+        with get_conn() as conn:
+            names = [r[0] for r in conn.execute("SELECT hostname FROM hosts WHERE hostname IS NOT NULL")]
+            names += [r[0] for r in conn.execute("SELECT net_hostname FROM hosts WHERE net_hostname IS NOT NULL")]
+            names += [r[0] for r in conn.execute("SELECT name FROM services")]
+        text = _placeholders(text, names)
+    title = f"Problem: {items[0]['title']}" if len(items) == 1 else "Problems report"
+    title = problems.scrub(title)
+    if not real:
+        title = _placeholders(title, names)
+    return {"text": text, "title": title[:120]}
 
 
 @app.post("/api/hosts/{ip}/conflict-ack")
@@ -2381,8 +2531,9 @@ def list_maintenance_windows():
     try:
         if planned.tick():
             _push_soon()
+        problems.resolve("monitor", "planned")
     except Exception as e:
-        print(f"[planned] {e}")
+        problems.note("monitor", "planned", "Planned maintenance couldn't start or end", str(e))
     return {"windows": _windows_out()}
 
 
@@ -2761,6 +2912,7 @@ async def analyze_host(ip: str, req: AnalyzeReq):
             model=req.model or get_default_model(),
         )
     except LLMError as e:
+        problems.note("ai", "ai", "The AI couldn't analyse a device", str(e), log=False)
         raise HTTPException(503, str(e))
     model = req.model or get_default_model()
     saved = ai_history.save_analysis(host["id"], model, analysis)
@@ -2833,6 +2985,7 @@ async def analyze_network(req: AnalyzeReq):
         model = req.model or get_default_model()
         analysis = await generate(prompt, model=model, timeout=long_timeout())
     except LLMError as e:
+        problems.note("ai", "ai", "The AI couldn't analyse the network", str(e), log=False)
         raise HTTPException(503, str(e))
     saved = ai_history.save_analysis(None, model, analysis)
     earlier = [a for a in ai_history.analyses(None) if a["id"] != saved]
@@ -3337,6 +3490,7 @@ async def chat_stream_endpoint(req: ChatReq):
                 yield chunk
         except LLMError as e:
             # the screen shows this but never keeps it in the conversation (F-32)
+            problems.note("ai", "ai", "The AI chat didn't answer", str(e), log=False)
             yield f"{AI_ERROR_MARK}{e}]"
 
     return StreamingResponse(gen(), media_type="text/plain; charset=utf-8")
@@ -4373,6 +4527,7 @@ def restore_apply(token: str, request: Request, data: Optional[RestoreApplyIn] =
     except (TimeoutError, RuntimeError) as e:
         raise HTTPException(409, str(e))
     except _sqlite3.Error as e:   # the copy is all-or-nothing, so live data is untouched
+        problems.note("restore", "restore", "A restore failed (nothing was changed)", str(e))
         raise HTTPException(500, f"Restore failed, nothing was changed: {e}")
     _staged.pop(token, None)
     _announce_restore(st["summary"])

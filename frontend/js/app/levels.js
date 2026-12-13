@@ -430,7 +430,7 @@ function showLevelNote() {
     Try <b>Basic</b> for a simpler view. Change it any time under <b>View</b> at the bottom of the side menu
     (☰ on a phone), or in Settings → General.</span>
     <button class="btn btn-primary" data-click="dismissLevelNote">Got it</button>`;
-  document.body.prepend(bar);
+  bannerStack().prepend(bar);
 }
 
 function dismissLevelNote() {
@@ -456,7 +456,7 @@ const LEVEL_FEATURES = [
   { name: "Multi-Link", words: "link several devices connections", at: "#multiConnBtn", go: () => setTab("topology"), show: true },
   { name: "Planned maintenance", words: "maintenance window downtime", at: "#svcMaintBtn", go: () => { setTab("services"); setSvcTab("list"); openMaintModal(); } },
   { name: "Bulk add containers", words: "bulk import docker containers services", at: '[data-click="openBulkAddContainers"]', go: () => { setTab("services"); setSvcTab("list"); openBulkAddContainers(); } },
-  { name: "Clear all changes", words: "delete changes history feed", at: '[data-click="clearChanges"]', go: () => { setTab("scans"); setScanTab("changes"); }, show: true },
+  { name: "Clear all changes", words: "delete changes history feed", at: '[data-click="clearChanges"]', go: () => { setTab("activity"); setActTab("changes"); }, show: true },
   { name: "Delete scans from the Scan Log", words: "scan log select remove", lvl: "i", go: () => { setTab("scans"); setScanTab("history"); _found(document.getElementById("scan-panel-history"), true); } },
   // Scan options (Scans → Run)
   { name: "Scan ports", words: "ports top 1000 all ports range", at: "#scanPorts", go: () => _goScan("#scanPorts") },

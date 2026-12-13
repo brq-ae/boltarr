@@ -33,6 +33,9 @@
       <button class="sidebar-nav-item" data-tab="subnets" data-click="setTab" data-args='["subnets"]'>
         <span class="nav-icon">⊞</span> Subnets
       </button>
+      <button class="sidebar-nav-item" data-tab="activity" data-click="setTab" data-args='["activity"]'>
+        <span class="nav-icon">◉</span> Activity <span class="nav-count" id="navProblemsCount" hidden></span>
+      </button>
       <button class="sidebar-nav-item" data-tab="scans" data-click="setTab" data-args='["scans"]'>
         <span class="nav-icon">◷</span> Scans
       </button>
@@ -78,7 +81,7 @@
   <!-- ── Top bar ────────────────────────────────────────────────────────────── -->
   <header class="topbar">
     <button class="btn-menu" id="menuBtn" data-click="toggleSidebar">☰</button>
-    <span class="topbar-title" id="topbarTitle">Topology</span>
+    <h1 class="topbar-title" id="topbarTitle" tabindex="-1">Topology</h1>
     <div class="topbar-spacer"></div>
     <div class="gsearch">
       <button class="btn gs-open" id="gsOpenBtn" type="button" title="Search (/ or Ctrl+K)" aria-label="Search">🔍</button>
@@ -302,7 +305,6 @@
             <button class="svc-subtab active" id="scanTabBtn-run" data-click="setScanTab" data-args='["run"]'>Run</button>
             <button class="svc-subtab" id="scanTabBtn-schedules" data-lvl="i" data-click="setScanTab" data-args='["schedules"]'>Schedules</button>
             <button class="svc-subtab" id="scanTabBtn-history" data-click="setScanTab" data-args='["history"]'>Scan Log</button>
-            <button class="svc-subtab" id="scanTabBtn-changes" data-click="setScanTab" data-args='["changes"]'>Changes</button>
           </div>
         </div>
 
@@ -392,14 +394,41 @@
           <div class="scans-wrap" id="scansWrap"></div>
         </div>
 
-        <!-- Changes -->
-        <div id="scan-panel-changes" style="display:none">
+      </div>
+
+      <!-- Activity (Bundle 2): Changes = what happened on your network; Problems = what Boltarr couldn't do -->
+      <div class="tab-panel" id="panel-activity">
+        <div class="svc-toolbar">
+          <div class="svc-subtabs" role="tablist" aria-label="Activity">
+            <button class="svc-subtab active" id="actTabBtn-changes" role="tab" aria-selected="true" aria-controls="scan-panel-changes" tabindex="0" data-click="setActTab" data-args='["changes"]'>Changes</button>
+            <button class="svc-subtab" id="actTabBtn-problems" role="tab" aria-selected="false" aria-controls="act-panel-problems" tabindex="-1" data-click="setActTab" data-args='["problems"]'>Problems <span class="nav-count" id="problemsTabCount" hidden></span></button>
+          </div>
+        </div>
+        <div id="scan-panel-changes" role="tabpanel" aria-labelledby="actTabBtn-changes">
           <div class="scans-toolbar" style="padding:10px 16px">
             <span style="font-size:11px;color:var(--text-3)" id="changesCount"></span>
+            <span class="chg-filter" id="changesFilter" role="group" aria-label="Show">
+              <button class="btn" data-kind="" aria-pressed="true" data-click="setChangesKind" data-args='[""]'>All</button>
+              <button class="btn" data-kind="devices" aria-pressed="false" data-click="setChangesKind" data-args='["devices"]'>Devices</button>
+              <button class="btn" data-kind="services" aria-pressed="false" data-click="setChangesKind" data-args='["services"]'>Services</button>
+            </span>
             <span style="flex:1"></span>
             <button class="btn btn-danger" data-lvl="i" style="font-size:11px;padding:4px 10px" data-click="clearChanges">Clear all</button>
           </div>
           <div id="changesList" style="padding:0 16px 16px"></div>
+        </div>
+        <div id="act-panel-problems" role="tabpanel" aria-labelledby="actTabBtn-problems" style="display:none;padding:10px 16px 16px">
+          <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">
+            Things Boltarr tried to do for you and couldn't. Each one clears itself when it works again.
+            Copy one into a bug report — your addresses and names are left out unless you choose.
+          </p>
+          <div id="problemsLive" class="problems-live"></div>
+          <div class="scans-toolbar" style="padding:0 0 8px">
+            <span id="problemsCountText" tabindex="-1" style="font-size:12px;color:var(--text-2)"></span>
+            <span style="flex:1"></span>
+            <button class="btn" style="font-size:11px;padding:4px 10px" data-click="openProblemReport" data-args="[null]">Copy a report of recent problems</button>
+          </div>
+          <div id="problemsList"></div>
         </div>
       </div>
 
@@ -563,7 +592,7 @@
         <!-- ── Alerts ── -->
         <div class="set-pane" id="set-pane-alerts" hidden>
           <div class="alerts-off-summary" id="alertsOffSummary" data-lvl="i" hidden></div>
-          <section class="set-card">
+          <section class="set-card" id="setNtfyCard">
             <h3 class="set-card-title">📱 Where alerts go (ntfy)</h3>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
               <input type="checkbox" id="setNtfyEnabled"> Enabled
@@ -744,7 +773,7 @@
               <label><input type="checkbox" id="setCtEnabled"> Enabled</label>
             </div>
             <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">
-              What each scan finds changed vs. before (new hosts, opened/closed ports, MAC/hostname changes), recorded to the Changes feed. Which of these also alert you is set on the Alerts tab.
+              What each scan finds changed vs. before (new hosts, opened/closed ports, MAC/hostname changes), recorded to the Changes feed (Activity → Changes). Which of these also alert you is set on the Alerts tab.
             </p>
             <div class="scan-checks" data-fold="i" style="padding-left:2px">
               <label><input type="checkbox" id="setCtHostNew" data-fold-default="1"> New host</label>
@@ -779,7 +808,7 @@
 
         <!-- ── Status page ── -->
         <div class="set-pane" id="set-pane-statuspage" hidden>
-          <section class="set-card">
+          <section class="set-card" id="setSpCard">
             <h3 class="set-card-title">🌐 Public status page</h3>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
               <input type="checkbox" id="setSpEnabled"> Enabled
@@ -819,7 +848,7 @@
 
         <!-- ── AI ── -->
         <div class="set-pane" id="set-pane-ai" hidden>
-          <section class="set-card">
+          <section class="set-card" id="setAiCard">
             <h3 class="set-card-title">🤖 AI server</h3>
             <p class="text-3" style="font-size:11px;line-height:1.6">
               Settings are saved to <code>data/config.yaml</code>.<br>
@@ -1078,7 +1107,7 @@
             <button class="btn btn-primary" type="submit" id="backupGoBtn" style="align-self:flex-start">⬇ Download backup</button>
           </form>
 
-          <section class="set-card">
+          <section id="setRestoreCard" class="set-card">
             <h3 class="set-card-title">⬆ Restore</h3>
             <p class="text-3" style="font-size:12px;line-height:1.55;margin:0">
               Replaces everything in Boltarr with a backup. Pick the file first: Boltarr checks it and shows what's in it — nothing changes until you press Restore now.
@@ -1243,8 +1272,8 @@
     <button class="bottom-nav-btn" data-tab="hosts" data-click="setTab" data-args='["hosts"]'>
       <span class="bottom-nav-icon">▤</span>Hosts
     </button>
-    <button class="bottom-nav-btn" data-tab="subnets" data-click="setTab" data-args='["subnets"]'>
-      <span class="bottom-nav-icon">⊞</span>Subnets
+    <button class="bottom-nav-btn" data-tab="activity" data-click="setTab" data-args='["activity"]'>
+      <span class="bottom-nav-icon">◉</span>Activity<span class="nav-count bottom-count" id="bottomProblemsCount" hidden></span>
     </button>
     <button class="bottom-nav-btn" data-tab="scans" data-click="setTab" data-args='["scans"]'>
       <span class="bottom-nav-icon">◷</span>Scans
@@ -1350,7 +1379,7 @@
       </label>
     </div>
     <p class="text-3" data-fold="a" style="font-size:11px;line-height:1.5;margin:-4px 0 0">
-      Changes still show in the Changes tab and in the daily digest. Applies to Run now too.
+      Changes still show in Activity → Changes and in the daily digest. Applies to Run now too.
     </p>
 
     <div class="modal-actions">
@@ -2177,6 +2206,24 @@
     </div>
     <div class="modal-actions" style="margin-top:16px">
       <button class="btn" data-click="closeDepsModal">Done</button>
+    </div>
+  </div>
+</div>
+
+<div id="appLive" class="sr-only" aria-live="polite"></div>
+
+<!-- Bug report (Bundle 2): see the text first; addresses and names left out unless you choose -->
+<div class="modal-overlay" id="problemReportModal">
+  <div class="modal" style="width:620px" role="dialog" aria-modal="true" aria-labelledby="problemReportTitle">
+    <div class="modal-title" id="problemReportTitle">Copy for a bug report</div>
+    <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">This is exactly what gets copied — you can edit it. Nothing is sent anywhere.</p>
+    <textarea id="problemReportText" rows="12" class="mono" style="width:100%;font-size:11px" aria-label="Report text"></textarea>
+    <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:8px 0">
+      <input type="checkbox" id="problemReportReal" data-change="problemReportRealChange"> Include my real addresses and device names</label>
+    <div class="modal-actions">
+      <button class="btn" data-click="closeProblemReport">Close</button>
+      <a class="btn" id="problemReportGh" href="#" target="_blank" rel="noopener noreferrer" hidden>Open a new issue on GitHub</a>
+      <button class="btn btn-primary" data-click="copyProblemReport">Copy</button>
     </div>
   </div>
 </div>

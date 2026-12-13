@@ -17,11 +17,11 @@ function setScanTab(tab) {
   document.getElementById("scan-panel-run").style.display       = tab === "run"       ? "" : "none";
   document.getElementById("scan-panel-schedules").style.display = tab === "schedules" ? "" : "none";
   document.getElementById("scan-panel-history").style.display   = tab === "history"   ? "" : "none";
-  document.getElementById("scan-panel-changes").style.display   = tab === "changes"   ? "" : "none";
+  if (tab === "changes") { setTab("activity"); setActTab("changes"); return; }   // Changes moved to Activity (Bundle 2)
   document.querySelectorAll("#panel-scans .svc-subtab").forEach(b => b.classList.remove("active"));
   document.getElementById(`scanTabBtn-${tab}`)?.classList.add("active");
   levelVisit(document.getElementById(`scanTabBtn-${tab}`));
-  if (tab === "changes")   loadChanges();
+  navNote();
   if (tab === "schedules") loadSchedules();
   if (tab === "history")   loadScans();   // always refresh (picks up running scans/probes + starts the live poll)
 }
@@ -40,6 +40,8 @@ const _CHANGE_META = {
   ip_conflict:      { icon: "⚠", cls: "chg-closed", text: e => `Possible IP conflict: two network cards answer at once (${escHtml(e.new_value||"?")})` },
   mac_shared:       { icon: "⚠", cls: "chg-closed", text: e => `Answered with the network card of ${escHtml(e.old_value||"?")} (${escHtml(e.new_value||"?")}) — something may be pretending to be this router` },
   hostname_changed: { icon: "⇄", cls: "chg-id",     text: e => `Hostname: ${escHtml(e.old_value||"?")} → ${escHtml(e.new_value||"?")}` },
+  service_down:     { icon: "●", cls: "chg-closed", text: e => `Service ${escHtml(e.new_value||"?")} went down${e.port ? ` (port ${escHtml(e.port)})` : ""}` },
+  service_up:       { icon: "●", cls: "chg-new",    text: e => `Service ${escHtml(e.new_value||"?")} is back up` },
   host_offline:     { icon: "●", cls: "chg-closed", text: () => "Went offline" },
   host_online:      { icon: "●", cls: "chg-new",    text: () => "Back online" },
 };
@@ -69,7 +71,7 @@ async function loadChanges() {
   const el = document.getElementById("changesList");
   const cnt = document.getElementById("changesCount");
   try {
-    const evs = await api("GET", "/api/change-events?limit=300");
+    const evs = await api("GET", `/api/change-events?limit=300${_changesKind ? "&kind=" + _changesKind : ""}`);
     if (cnt) cnt.textContent = `${evs.length} change${evs.length === 1 ? "" : "s"}`;
     el.innerHTML = evs.length
       ? evs.map(e => changeEventHTML(e, true)).join("")
@@ -618,12 +620,264 @@ async function runScheduleNow(id) {
 }
 
 
+// ── Activity (Bundle 2): Changes | Problems ───────────────────────────────────
+let currentActTab = "changes";
+function setActTab(tab, focus = false) {
+  currentActTab = tab;
+  document.getElementById("scan-panel-changes").style.display = tab === "changes" ? "" : "none";
+  document.getElementById("act-panel-problems").style.display = tab === "problems" ? "" : "none";
+  ["changes", "problems"].forEach(t => {
+    const b = document.getElementById(`actTabBtn-${t}`);
+    b?.classList.toggle("active", t === tab);
+    b?.setAttribute("aria-selected", String(t === tab));
+    b?.setAttribute("tabindex", t === tab ? "0" : "-1");
+  });
+  if (focus) document.getElementById(`actTabBtn-${tab}`)?.focus();
+  navNote();
+  if (tab === "changes") loadChanges();
+  else loadProblems();
+}
+function loadActivity() { setActTab(currentActTab); }
+// Real tabs: ← → Home End move between Changes and Problems
+document.addEventListener("keydown", e => {
+  const b = e.target.closest?.('#panel-activity [role="tab"]');
+  if (!b || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+  e.preventDefault();
+  const order = ["changes", "problems"], i = order.indexOf(currentActTab);
+  const next = e.key === "Home" ? 0 : e.key === "End" ? 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + 2) % 2;
+  setActTab(order[next], true);
+});
+
+// Changes filter: All · Devices · Services
+let _changesKind = "";
+function setChangesKind(kind) {
+  _changesKind = kind;
+  document.querySelectorAll("#changesFilter [data-kind]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.kind === kind)));
+  loadChanges();
+}
+
+function _when(ts) { return ts ? (fmtLocal(ts) || ts) : ""; }
+function _ago(ts) {
+  const t = Date.parse(ts); if (!t) return "";
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : _when(ts);
+}
+
+// "Take me there": the server says WHAT a problem is about (a place name + a number);
+// only the places on this fixed list can be opened.
+const PROBLEM_GO = {
+  "alerts.ntfy":     { label: "Check ntfy settings",        go: () => _goSetting("#setNtfyCard") },
+  "alerts.telegram": { label: "Check Telegram settings",    go: () => _goSetting("#setTgCard") },
+  "alerts":          { label: "Check alert settings",       go: () => _goSetting("#setNtfyCard") },
+  "statuspage":      { label: "Check status page settings", go: () => _goSetting("#setSpCard") },
+  "ai":              { label: "Check AI settings",          go: () => _goSetting("#setAiCard") },
+  "data":            { label: "Open Backup & Restore",      go: () => _goSetting("#setRestoreCard") },
+  "security":        { label: "Open API keys",              go: () => _goSetting("#setApiKeysSection") },
+  "services":        { label: "Open Services",              go: () => setTab("services") },
+  "subnets":         { label: "Open Subnets",               go: () => setTab("subnets") },
+  "subnet":          { label: "Open this subnet",           go: id => { setTab("subnets"); if (Number.isInteger(id)) showSubnetHosts(id); } },
+  "schedule":        { label: "Open this scan schedule",    go: id => { setTab("scans"); setScanTab("schedules"); if (Number.isInteger(id)) editSchedule(id); } },
+  "scanlog":         { label: "Open the Scan log",          go: () => { setTab("scans"); setScanTab("history"); } },
+  "page":            { label: "Open that page",             go: (_, page) => setTab(page) },
+};
+const _PAGES = ["topology", "hierarchy", "services", "hosts", "subnets", "activity", "scans", "sshkeys", "settings", "search"];
+function _goOk(g) {
+  if (!g || !PROBLEM_GO[g.place]) return false;
+  return g.place !== "page" || _PAGES.includes(g.page);
+}
+function goProblem(place, id, page) {
+  const g = PROBLEM_GO[place];
+  if (!g || (place === "page" && !_PAGES.includes(page))) return;
+  g.go(id == null ? null : Number(id), page);
+  // the keyboard cursor lands where you were taken (the card's heading, or the page)
+  requestAnimationFrame(() => {
+    const at = document.querySelector(".lvl-flash .set-card-title, .lvl-flash") ||
+               document.querySelector(".tab-panel.active h2, .tab-panel.active .svc-subtab.active");
+    if (at) { if (!at.matches("button, a, input, select, textarea")) at.setAttribute("tabindex", "-1"); at.focus({ preventScroll: true }); }
+  });
+}
+function _goButton(g, primary) {
+  if (!_goOk(g)) return "";
+  return `<button class="btn${primary ? " btn-primary" : ""}" style="font-size:11px" data-click="goProblem"
+            data-args="${dargs(g.place, g.id ?? null, g.page ?? null)}">${escHtml(PROBLEM_GO[g.place].label)} →</button>`;
+}
+
+function _closedText(p) {
+  const at = escHtml(_when(p.resolved_at || p.last_seen));
+  if (p.closed_how === "quiet") return `○ Not seen since ${escHtml(_when(p.last_seen))}`;
+  if (p.closed_how === "gone") return `○ No longer applies (switched off or removed) · ${at}`;
+  return `✓ Fixed itself ${at}`;
+}
+
+async function loadProblems() {
+  const list = document.getElementById("problemsList");
+  if (!list) return;
+  let r;
+  try { r = await api("GET", "/api/problems"); }
+  catch (e) { list.innerHTML = `<div class="prob-empty">Couldn't load problems: ${escHtml(e.message)}</div>`; return; }
+  const items = Array.isArray(r && r.items) ? r.items : [];
+  const live = (r && r.live) || {};
+  const lines = [];
+  if (live.held_alerts) lines.push(`🔔 ${live.held_alerts} alert${live.held_alerts === 1 ? " is" : "s are"} held back (quiet hours or a failed send) — they go out as one summary later.`);
+  if (live.csp_blocks) lines.push(`🛡 The browser blocked something ${live.csp_blocks} time${live.csp_blocks === 1 ? "" : "s"} — see Settings → Login & Security → Strict mode.`);
+  document.getElementById("problemsLive").innerHTML = lines.map(l => `<div class="problems-live-line">${escHtml(l)}</div>`).join("");
+  const open = items.filter(p => p.open), closed = items.filter(p => !p.open);
+  document.getElementById("problemsCountText").textContent =
+    open.length ? `${open.length} need${open.length === 1 ? "s" : ""} attention` : items.length ? "Nothing needs attention — the ones below are fixed or gone quiet." : "";
+  const row = p => {
+    const tid = `prob-t-${p.id}`;
+    let state;
+    if (p.open && p.retried) state = `<span class="prob-state prob-open">⚠ Still failing · last tried ${escHtml(_ago(p.last_seen))}</span>`;
+    else if (p.open) state = `<span class="prob-state prob-once">Happened ${p.count}× · last ${escHtml(_ago(p.last_seen))} · clears after a quiet day</span>`;
+    else state = `<span class="prob-state ${p.closed_how === "fixed" || !p.closed_how ? "prob-ok" : "prob-quiet"}">${_closedText(p)}</span>`;
+    const times = `${p.count} time${p.count === 1 ? "" : "s"} · first ${escHtml(_when(p.first_seen))}${p.open ? "" : ` · last ${escHtml(_when(p.last_seen))}`}`;
+    const ctx = (p.context || []).length ? `<details class="prob-ctx"><summary>What happened just before</summary>
+        <ol>${p.context.map(c => `<li class="mono">${escHtml(c)}</li>`).join("")}</ol></details>` : "";
+    const hide = p.open && p.source !== "alerts" ? `<button class="btn-ghost" style="font-size:11px" data-click="dismissProblem" data-args="${dargs(p.id)}"
+        aria-describedby="${tid}">${p.retried ? "Hide until it happens again" : "Hide"}</button>`
+      : p.open && p.source === "alerts" ? `<details class="prob-why"><summary>ⓘ Why can't I hide this?</summary>
+          <p>A broken alert channel means your phone may not hear about outages, so it can't be hidden here.
+          It clears itself as soon as an alert goes through. To make it go away: fix the settings
+          (Settings → Alerts), or switch this channel off there if you don't use it.
+          The × on the warning at the top hides that warning for up to an hour.</p></details>` : "";
+    return `<li class="prob-row" data-pid="${p.id}">
+      <div class="prob-head"><h3 class="prob-title" id="${tid}">${p.big && p.open ? "⚠ " : ""}${escHtml(p.title)}</h3>${state}</div>
+      ${p.detail ? `<div class="prob-detail">${escHtml(p.detail)}</div>` : ""}
+      <div class="prob-meta">${times}</div>${ctx}
+      <div class="prob-btns">${p.open ? _goButton(p.go, true) : ""}
+        <button class="btn" style="font-size:11px" data-click="openProblemReport" data-args="${dargs(p.id)}" aria-describedby="${tid}">Copy for a bug report</button>
+        ${hide}</div></li>`;
+  };
+  list.innerHTML = items.length
+    ? (open.length ? `<h2 class="prob-group">Needs attention</h2><ul class="prob-list">${open.map(row).join("")}</ul>` : "")
+      + (closed.length ? `<h2 class="prob-group">Fixed recently</h2><ul class="prob-list">${closed.map(row).join("")}</ul>` : "")
+    : `<div class="prob-empty">No problems — everything Boltarr tried worked.</div>`;
+  _showProblemCount(r);
+}
+
+async function dismissProblem(id) {
+  const li = document.querySelector(`.prob-row[data-pid="${id}"]`);
+  const nextId = (li?.nextElementSibling || li?.previousElementSibling)?.dataset.pid;
+  try { await api("POST", `/api/problems/${id}/dismiss`); } catch (e) { return tell("Not hidden", e.message); }
+  await loadProblems();
+  // keep the keyboard cursor in the list (next row), not back at the top of the page
+  const to = nextId && document.querySelector(`.prob-row[data-pid="${nextId}"] [data-click="dismissProblem"], .prob-row[data-pid="${nextId}"] button`);
+  (to || document.getElementById("problemsCountText"))?.focus?.();
+  showToast("Hidden — it comes back if it happens again", 8000, { label: "Undo", run: async () => {
+    try { await api("POST", `/api/problems/${id}/undismiss`); } catch (e) { return tell("Not brought back", e.message); }
+    loadProblems();
+  } });
+}
+
+// The count on Activity (sidebar, phone bar, the Problems tab) = open problems you can act on.
+// The alert line shows only while alerts can't be sent: red when nothing gets through,
+// amber naming the channel when another one still works.
+let _bannerKey = "";
+// × on the alert line: hidden for this visit until the message changes, or for an hour at most
+// (a tab left open for days must not hide it for days). Page memory only — nothing is stored.
+const BANNER_HIDE_MS = 60 * 60 * 1000;          // not below 30 minutes (debate 2026-12-13)
+let _bannerHidden = null;                       // {key, until}
+let _lastSummary = null;
+function hideAlertsBanner() {
+  _bannerHidden = { key: _bannerKey, until: Date.now() + BANNER_HIDE_MS };
+  document.querySelector(".alerts-broken-banner")?.remove();
+  const nav = [...document.querySelectorAll('.sidebar-nav-item[data-tab="activity"], .bottom-nav-btn[data-tab="activity"]')]
+    .find(el => el.offsetParent !== null) || document.querySelector('.sidebar-nav-item[data-tab="activity"]');
+  (nav || document.getElementById("topbarTitle"))?.focus({ preventScroll: true });
+  const live = document.getElementById("appLive");
+  if (live) { live.textContent = ""; setTimeout(() => { live.textContent = "Warning hidden. It comes back if anything changes, or in an hour."; }, 50); }
+  setTimeout(() => _showProblemCount(_lastSummary), BANNER_HIDE_MS + 1000);
+}
+function _showProblemCount(s) {
+  _lastSummary = s;
+  const n = (s && s.open) || 0;
+  for (const id of ["navProblemsCount", "bottomProblemsCount", "problemsTabCount"]) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.innerHTML = n ? `<span aria-hidden="true">${n}</span><span class="sr-only">, ${n} open problem${n === 1 ? "" : "s"}</span>` : "";
+    el.hidden = !n;
+  }
+  const a = (s && s.alerts) || {};
+  let bar = document.querySelector(".alerts-broken-banner");
+  if (!(s && s.alerts_broken)) { bar?.remove(); _bannerKey = ""; _bannerHidden = null; return; }   // fixed
+  const failing = (a.failing || []).join(" and ") || "Alerts";
+  const working = (a.working || []).join(" and ");
+  const key = JSON.stringify([a.all_down, failing, working, a.go]);
+  if (bar && key === _bannerKey) return;           // same message: leave it (no repeat announcement)
+  let quiet = false;                               // back only because the hour is up: don't interrupt
+  if (_bannerHidden) {
+    if (_bannerHidden.key === key && Date.now() < _bannerHidden.until) return;   // still hidden
+    quiet = _bannerHidden.key === key;
+    _bannerHidden = null;
+  }
+  _bannerKey = key;
+  bar?.remove();
+  bar = document.createElement("div");
+  bar.className = `restored-banner alerts-broken-banner ${a.all_down ? "banner-red" : "banner-amber"}`;
+  bar.setAttribute("role", quiet ? "status" : "alert");
+  const text = a.all_down
+    ? `⚠ Alerts aren't being sent — your phone won't hear about outages until this is fixed.`
+    : `⚠ ${escHtml(failing)} alerts aren't being sent — ${escHtml(working)} still works.`;
+  bar.innerHTML = `<span>${text}</span>${_goButton({ place: PROBLEM_GO[a.go] ? a.go : "alerts" }, true)}
+    <button class="btn" style="font-size:12px" data-click="openProblems">See Problems</button>
+    <button class="btn-ghost banner-x" data-click="hideAlertsBanner" aria-label="Hide this warning"
+            title="Hidden until something changes, or for an hour">×</button>`;
+  bannerStack().prepend(bar);
+}
+async function refreshProblemCount() {
+  try { _showProblemCount(await api("GET", "/api/problems/summary")); } catch (_) {}
+}
+// once a minute, only while this browser tab is visible (and straight away when it comes back)
+setInterval(() => { if (!document.hidden) refreshProblemCount(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshProblemCount(); });
+function openProblems() {
+  setTab("activity"); setActTab("problems");
+  document.getElementById("actTabBtn-problems")?.focus();
+}
+
+// Copy for a bug report: see it first; addresses and names left out unless you choose
+let _reportFor = null, _reportTitle = "";
+async function openProblemReport(id) {
+  _reportFor = id;
+  document.getElementById("problemReportReal").checked = false;
+  document.getElementById("problemReportGh").hidden = true;
+  await _fillProblemReport();
+  dialogOpen(document.getElementById("problemReportModal"), document.getElementById("problemReportText"));
+}
+async function _fillProblemReport() {
+  const real = document.getElementById("problemReportReal").checked;
+  const q = new URLSearchParams({ real: real ? "true" : "false", browser: navigator.userAgent.slice(0, 150) });
+  if (_reportFor) q.set("ids", String(_reportFor));
+  try {
+    const r = await api("GET", `/api/problems/report?${q}`);
+    document.getElementById("problemReportText").value = r.text;
+    _reportTitle = r.title || "Problems report";
+  } catch (e) { document.getElementById("problemReportText").value = "Couldn't build the report: " + e.message; }
+}
+async function problemReportRealChange() {
+  document.getElementById("problemReportGh").hidden = true;
+  await _fillProblemReport();
+}
+async function copyProblemReport() {
+  const t = document.getElementById("problemReportText");
+  try { await copyText(t.value); showToast("Copied — paste it into your bug report"); }
+  catch (_) { t.select(); showToast("Copy failed — select the text and copy it by hand"); }
+  const gh = document.getElementById("problemReportGh");
+  gh.href = "https://github.com/brq-ae/boltarr/issues/new?title=" + encodeURIComponent(_reportTitle);   // the title only
+  gh.hidden = false;
+}
+function closeProblemReport() { dialogClose(document.getElementById("problemReportModal")); }
+
+window.loadActivity = loadActivity;
+window.refreshProblemCount = refreshProblemCount;
+
 registerActions({
   setScanTab, applyScanProfile, deleteScanProfile, onScanFieldChange, updateScanPreview,
   saveScanProfile, runScanFromBuilder, openScheduleEditor, clearChanges,
   onSchedFilterChange, onSchedTimingChange, closeScheduleEditor, saveSchedule,
   scansDeleteSelected, scansUpdateBulkBtn, cancelScanRun, deleteScanRun,
   runScheduleNow, editSchedule, deleteSchedule, openChangeHost,
+  setActTab, setChangesKind, goProblem, hideAlertsBanner, dismissProblem, openProblems, openProblemReport, problemReportRealChange, copyProblemReport, closeProblemReport,
   scansToggleAllBox: function () { scansToggleAll(this.checked); },
   toggleScheduleBox: function (id) { toggleSchedule(id, this.checked); },
 });

@@ -56,6 +56,7 @@ function openSettings() { setTab("settings"); }
 
 function setSettingsTab(tab) {
   currentSettingsTab = tab;
+  navNote();
   document.querySelectorAll("#panel-settings .set-pane").forEach(p => { p.hidden = p.id !== "set-pane-" + tab; });
   document.querySelectorAll("#panel-settings .svc-subtab").forEach(b => b.classList.remove("active"));
   document.getElementById("setTabBtn-" + tab)?.classList.add("active");
@@ -828,6 +829,7 @@ async function loadMonitorHealth() {
 
 // ms: how long it stays; give errors longer so they can be read (F-44)
 function showToast(msg, ms = 4000, action = null) {   // at the top middle (S-34); action = {label, run} (e.g. Undo)
+  if (typeof crumb === "function") crumb(msg);          // Bundle 2: kept for "what happened just before"
   let t = document.getElementById("_toast");
   if (!t) {
     t = document.createElement("div");
@@ -1110,7 +1112,7 @@ function showRestoredBanner() {
   bar.setAttribute("role", "status");
   bar.innerHTML = `<span>✅ Restored from the backup made <strong>${escHtml(fmtLocal(ts) || ts)}</strong>.</span>
     <button class="btn-ghost" aria-label="Dismiss" data-click="dismissParent">×</button>`;
-  document.body.prepend(bar);
+  bannerStack().prepend(bar);
 }
 
 function onResetConfirmInput() {

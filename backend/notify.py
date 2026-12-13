@@ -45,9 +45,18 @@ def health(channel: str = "ntfy") -> dict:
         return dict(_tg_health if channel == "telegram" else _health)
 
 
-def _note(ok: bool, err: str = "", channel: str = "ntfy") -> None:
+def _note(ok: bool, err: str = "", channel: str = "ntfy", record: bool = True) -> None:
+    """record=False: the Test button with settings that may not be saved — it must never
+    raise or clear a real problem (Bundle 2 round 2)."""
     global _fail_mono, _tg_fail_mono
     h = _tg_health if channel == "telegram" else _health
+    if record:
+        from . import problems         # Bundle 2: alert sending shows in Problems (and the top bar)
+        name = "Telegram" if channel == "telegram" else "ntfy"
+        if ok:
+            problems.resolve("alerts", channel)
+        else:
+            problems.note("alerts", channel, f"{name} alerts aren't being sent", err or "unknown error", big=True)
     with _lock:
         if ok:
             h["last_ok"] = _now_iso()
@@ -180,7 +189,7 @@ def telegram_send_with(cfg: dict, title: str, message: str,
     if not cfg.get("token") or not str(cfg.get("chat_id") or "").strip():
         return False, "Bot token or chat ID missing"
     ok, err = _post_telegram(cfg, title, message, "default", tags)
-    _note(ok, err, "telegram")
+    _note(ok, err, "telegram", record=False)
     return ok, err
 
 
@@ -225,8 +234,7 @@ def send(title: str, message: str, priority: str = "default",
             if ok:
                 errors.append("")
             else:
-                print(f"[notify] ntfy send failed: {err}")
-                errors.append(f"ntfy: {err}")
+                errors.append(f"ntfy: {err}")             # logged + recorded by _note → problems
     if "telegram" not in skip and telegram_on(tcfg):
         tried += 1
         ok, err = _post_telegram(tcfg, title, message, priority, tags)
@@ -234,7 +242,6 @@ def send(title: str, message: str, priority: str = "default",
         if ok:
             errors.append("")
         else:
-            print(f"[notify] Telegram send failed: {err}")
             errors.append(f"Telegram: {err}")
     if not tried:
         return False, next((e for e in errors if e), "notifications disabled")
@@ -275,5 +282,5 @@ def send_with(cfg: dict, title: str, message: str, priority: str = "default",
     if not cfg.get("server") or not cfg.get("topic"):
         return False, "server or topic not configured"
     ok, err = _post_ntfy(cfg, title, message, priority, tags)
-    _note(ok, err, "ntfy")
+    _note(ok, err, "ntfy", record=False)
     return ok, err

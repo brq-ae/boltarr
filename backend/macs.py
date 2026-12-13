@@ -295,11 +295,15 @@ def collect(swept: list) -> Optional[dict]:
         try:
             proc = subprocess.run(["arp-scan", "--plain", "--quiet", "--retry=1", "--timeout=500",
                                    "-I", iface, str(target)], capture_output=True, timeout=90)
+            from . import problems
+            problems.resolve("liveness", key=f"liveness:arpscan:{target}")
             for ip, ms in parse(proc.stdout[:_OUT_MAX].decode("utf-8", "replace"), target).items():
                 found.setdefault(ip, [])
                 found[ip] += [m for m in ms if m not in found[ip]]
         except Exception as e:
-            print(f"[liveness] arp-scan of {target} failed: {str(e) or type(e).__name__}")
+            from . import problems
+            problems.note("liveness", "arpscan", f"IP-conflict check of {target} failed", str(e) or type(e).__name__,
+                          key=f"liveness:arpscan:{target}")
     return found
 
 

@@ -145,7 +145,7 @@ function askConfirm(title, opts) { return _askOpen(title, opts).then(a => a === 
 function askText(title, opts = {}) { return _askOpen(title, { ...opts, input: opts.input || {} }).then(a => typeof a === "string" ? a : null); }
 // A message with only OK (S-34 step 2), for something that failed or needs reading:
 // tell("Couldn't save the service", e.message). Resolves when it's closed.
-function tell(title, text = "") { return _askOpen(title, { text, cancel: false }).then(() => {}); }
+function tell(title, text = "") { crumb(`${title}${text ? ": " + text : ""}`); return _askOpen(title, { text, cancel: false }).then(() => {}); }
 
 // A problem with what's typed in a form, shown in red inside that form (S-34 step 2), not in
 // a window: the form stays open and the field to fix gets the cursor. Gone as soon as you
@@ -200,11 +200,49 @@ document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id
     const r = await realFetch(input, opts);
     if (r.status === 401 && url.origin === location.origin && url.pathname.startsWith("/api/")
         && !url.pathname.startsWith("/api/auth/")) {
-      location.href = "/login.html";
+      location.href = "/login.html" + (navValid(location.hash) ? location.hash : "");   // come back to this page
     }
     return r;
   };
 })();
+
+// All top banners share one stack, so two never cover each other (Bundle 2 round 2)
+function bannerStack() {
+  let s = document.getElementById("bannerStack");
+  if (!s) { s = document.createElement("div"); s.id = "bannerStack"; s.className = "banner-stack"; document.body.prepend(s); }
+  return s;
+}
+
+// ── Bundle 2: what happened just before a failure, and failures only the browser sees ──
+// The last 10 messages that popped up are kept (in memory) and sent with a recorded failure,
+// so a bug report shows the steps that led to it. Success messages are never stored on their own.
+const _crumbs = [];
+function crumb(text) {
+  const t = new Date().toTimeString().slice(0, 8);
+  _crumbs.push(`${t} ${String(text || "").slice(0, 160)}`);
+  if (_crumbs.length > 10) _crumbs.shift();
+}
+const _reported = {};
+function reportProblem(title, detail = "") {
+  const now = Date.now();
+  if (_reported[title] && now - _reported[title] < 60000) return;     // once a minute per kind
+  _reported[title] = now;
+  fetch("/api/problems", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title, detail: String(detail).slice(0, 1000), where: (document.querySelector(".tab-panel.active")?.id || "").replace("panel-", ""),
+                           context: _crumbs.slice() }) })
+    .then(() => window.refreshProblemCount?.()).catch(() => {});
+}
+window.addEventListener("error", e => {
+  if (!e.message || !e.filename) return;                                  // "Script error." etc.
+  try { const u = new URL(e.filename, location.href);                     // only Boltarr's own files —
+        if (u.origin !== location.origin || !u.pathname.startsWith("/js/")) return; } catch (_) { return; }   // not browser add-ons
+  reportProblem("A part of the page failed", `${e.message} (${String(e.filename || "").split("/").pop()}:${e.lineno || "?"})`);
+});
+window.addEventListener("unhandledrejection", e => {
+  const m = (e.reason && (e.reason.message || String(e.reason))) || "unknown";
+  if (/^Failed to fetch|NetworkError|Load failed|ResizeObserver|extension/i.test(m)) return;   // api() reports fetch failures itself
+  reportProblem("A part of the page failed", m);
+});
 
 async function api(method, path, body) {
   const opts = { method, headers: {} };
@@ -212,7 +250,14 @@ async function api(method, path, body) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
   }
-  const r = await fetch(path, opts);
+  let r;
+  try { r = await fetch(path, opts); }
+  catch (e) {                                   // no answer at all
+    if (!String(path).startsWith("/api/problems")) reportProblem("Boltarr didn't answer", `${method} ${String(path).split("?")[0]}: ${e.message}`);
+    throw e;
+  }
+  if (r.status >= 500 && !String(path).startsWith("/api/problems"))   // Boltarr failed (not your typing)
+    reportProblem(`Boltarr failed a request (${r.status})`, `${method} ${String(path).split("?")[0]}`);
   if (!r.ok) throw new Error(apiErrorText(await r.text()));
   const text = await r.text();          // 204 "done" answers have no body
   return text ? JSON.parse(text) : null;
@@ -244,6 +289,7 @@ function apiErrorText(text) {
 // ── Boot ──────────────────────────────────────────────────────────────────────
 
 async function boot() {
+  navStart();                                  // Bundle 2: open the page in the address (bookmark / refresh)
   // Hooked up first, so they work while start-up is still loading (F-43)
   document.getElementById("backupForm").addEventListener("submit", doBackup);
   document.getElementById("restorePwBox").addEventListener("submit", e => {
@@ -580,7 +626,7 @@ function aiMeta(x) {
 
 // ── Tabs ──────────────────────────────────────────────────────────────────────
 
-const TAB_TITLES = { topology: "Topology", hosts: "Hosts", subnets: "Subnets", scans: "Scans", hierarchy: "Topology", services: "Services", sshkeys: "SSH Keys", settings: "Settings", search: "Search" };
+const TAB_TITLES = { topology: "Topology", hosts: "Hosts", subnets: "Subnets", scans: "Scans", activity: "Activity", hierarchy: "Topology", services: "Services", sshkeys: "SSH Keys", settings: "Settings", search: "Search" };
 // Hierarchy is a sub-tab of Topology (Graph | Hierarchy): its own panel, but the
 // nav highlights Topology, and Topology reopens whichever view was used last.
 const NAV_TAB = { hierarchy: "topology" };
@@ -619,10 +665,100 @@ function setTab(name) {
   if (name === "subnets")   loadSubnetSummary();
   if (name === "settings" && !wasOn) loadSettings();   // clicking Settings again keeps your unsaved changes
   if (name === "search")    window.renderSearchPage?.();
+  if (name === "activity")  window.loadActivity?.();
 
   // Live monitor dots only need refreshing while the Services tab is open
   if (name === "services") startMonitorPolling();
   else stopMonitorPolling();
+  navNote();
+}
+
+// ── Back / Forward (Bundle 2): every page and its tab is a step in the browser's history ──
+// The address ends in #page or #page/tab (e.g. #activity/problems). Setters only call navNote();
+// one write happens after the whole click (so setTab + a sub-tab = ONE step), and none when
+// nothing changed. Back/Forward and opening a link go through a strict list — nothing from the
+// address is ever put on the page. Pop-ups, the device panel and filters are not steps.
+const NAV = {
+  topology: {}, hierarchy: {}, subnets: {}, sshkeys: {}, search: {},
+  hosts:    { subs: { list: "List", iphistory: "IP History" }, cur: () => currentHostsTab, set: t => setHostsTab(t) },
+  services: { subs: { list: "List", topology: "Topology" }, cur: () => currentSvcTab, set: t => setSvcTab(t) },
+  scans:    { subs: { run: "Run", schedules: "Schedules", history: "Scan Log" }, cur: () => currentScanTab, set: t => setScanTab(t) },
+  activity: { subs: { changes: "Changes", problems: "Problems" }, cur: () => currentActTab, set: t => setActTab(t) },
+  settings: { subs: { general: "General", alerts: "Alerts", monitoring: "Monitoring", statuspage: "Status page",
+                      ai: "AI", security: "Login & Security", data: "Data" }, cur: () => currentSettingsTab, set: t => setSettingsTab(t) },
+};
+const _NAV_DEFAULT = "topology";
+let _navQueued = false, _navReady = false, _navLeaveOk = false;
+try { history.scrollRestoration = "manual"; } catch (_) {}
+
+function navParse(hash) {          // "#activity/problems" → {page, sub} | null (only known names)
+  const m = /^#([a-z]+)(?:\/([a-z]+))?$/.exec(hash || "");
+  if (!m || !Object.prototype.hasOwnProperty.call(NAV, m[1])) return null;
+  const n = NAV[m[1]];
+  if (m[2] && !(n.subs && Object.prototype.hasOwnProperty.call(n.subs, m[2]))) return null;
+  return { page: m[1], sub: m[2] || null };
+}
+function navValid(hash) { return !!navParse(hash); }
+function _navPage() { return (document.querySelector(".tab-panel.active")?.id || "").replace("panel-", "") || _NAV_DEFAULT; }
+function navCurrent() {
+  const page = _navPage(), n = NAV[page] || {};
+  const sub = n.subs && n.cur ? n.cur() : null;
+  return "#" + page + (sub && n.subs[sub] ? "/" + sub : "");
+}
+function _navTitle() {
+  const p = navParse(navCurrent());
+  if (!p) return;
+  const page = p.page === "hierarchy" ? "Hierarchy · Topology" : (TAB_TITLES[p.page] || p.page);
+  const sub = p.sub ? NAV[p.page].subs[p.sub] : "";
+  document.title = `${sub ? sub + " · " : ""}${page} — Boltarr`;
+  const h = document.getElementById("topbarTitle");          // screen readers hear the tab too
+  if (h) h.innerHTML = escHtml(TAB_TITLES[p.page] || p.page) + (sub ? `<span class="sr-only"> · ${escHtml(sub)}</span>` : "");
+}
+function navNote() {
+  if (_navQueued) return;
+  _navQueued = true;
+  queueMicrotask(() => {
+    _navQueued = false;
+    _navTitle();
+    const want = navCurrent();
+    const have = location.hash || "#" + _NAV_DEFAULT;
+    if (want === have) return;
+    try { history[_navReady ? "pushState" : "replaceState"](null, "", want); } catch (_) {}
+  });
+}
+// Show a step without adding one (Back/Forward, a link, start-up)
+function navApply(hash) {
+  const p = navParse(hash) || { page: _NAV_DEFAULT, sub: null };
+  if (_navPage() !== p.page) setTab(p.page);
+  if (p.sub) {
+    NAV[p.page].set(p.sub);
+    levelVisit(document.querySelector(`#panel-${p.page} .svc-subtab[data-args='["${p.sub}"]']`));
+  }
+  if (!navParse(hash)) try { history.replaceState(null, "", "#" + p.page); } catch (_) {}
+  _navTitle();
+}
+window.addEventListener("popstate", () => {
+  const p = navParse(location.hash) || { page: _NAV_DEFAULT };
+  // Unsaved Settings: put the Settings step back at once (address = screen), then ask
+  if (!_navLeaveOk && p.page !== "settings" && typeof settingsDirty !== "undefined" && settingsDirty
+      && _navPage() === "settings") {
+    const to = location.hash;
+    try { history.pushState(null, "", navCurrent()); } catch (_) {}
+    askConfirm("You have unsaved changes in Settings", { text: "Leave without saving them?", button: "Leave without saving", danger: true })
+      .then(ok => { if (!ok) return; _navLeaveOk = true; history.back(); void to; });
+    return;
+  }
+  const leaving = _navLeaveOk;
+  _navLeaveOk = false;
+  if (leaving) { _setDirty(false); loadSettings(); }
+  navApply(location.hash);
+  document.getElementById("topbarTitle")?.focus({ preventScroll: true });   // say where you landed
+});
+// Start-up: open the page in the address (a bookmark / refresh), never adding a step
+function navStart() {
+  if (location.hash && location.hash !== "#" + _NAV_DEFAULT) navApply(location.hash);
+  else _navTitle();
+  setTimeout(() => { _navReady = true; }, 0);      // after start-up's own switches
 }
 
 // ── Legend toggle ─────────────────────────────────────────────────────────────

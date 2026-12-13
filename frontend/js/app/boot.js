@@ -24,6 +24,7 @@ async function loadLoginState() {
   document.getElementById("logoutBtn").hidden = !(loginState.enabled && !loginState.via_proxy);
   if (!loginState.enabled) showNoPasswordBanner();
   checkAddressGrace();
+  refreshProblemCount();       // Bundle 2: the count + the alert line, then once a minute
   const bk = document.getElementById("backupLoginOff");
   if (bk) bk.hidden = !!loginState.enabled;
 }
@@ -41,7 +42,7 @@ function showNoPasswordBanner() {
   bar.innerHTML = `<span>🔓 Login is off — anyone on your network can see and change everything in Boltarr, including your saved tokens.</span>
     <button class="btn" style="font-size:12px" data-click="openLoginSettings">Set a password</button>
     <button class="btn-ghost" style="font-size:12px" data-click="snoozeNoPwBanner">Not now</button>`;
-  document.body.prepend(bar);
+  bannerStack().prepend(bar);
 }
 
 function snoozeNoPwBanner() {
@@ -336,7 +337,7 @@ async function checkAddressGrace() {
   bar.innerHTML = `<span>⚠ From ${escHtml(date)}, Boltarr will only open at addresses you've allowed. You opened it at
       <strong>${escHtml(r.name)}</strong> through <span class="mono">${escHtml(r.peer)}</span>, a Docker network on this machine.</span>
     <button class="btn" style="font-size:12px" data-click="listGraceProxy" data-args="${dargs(r.peer)}">List it as a reverse proxy</button>`;
-  document.body.prepend(bar);
+  bannerStack().prepend(bar);
 }
 
 async function listGraceProxy(peer) {

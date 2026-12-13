@@ -524,6 +524,27 @@ def init_db(path=None):
                 count      INTEGER NOT NULL DEFAULT 0,
                 grace      INTEGER NOT NULL DEFAULT 0
             )""",
+            # Bundle 2 (S-30): what Boltarr tried to do for you and couldn't (problems.py)
+            """CREATE TABLE IF NOT EXISTS problems (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                key          TEXT NOT NULL,
+                source       TEXT NOT NULL,
+                kind         TEXT NOT NULL,
+                title        TEXT NOT NULL,
+                detail       TEXT,
+                big          INTEGER NOT NULL DEFAULT 0,
+                count        INTEGER NOT NULL DEFAULT 1,
+                first_seen   TEXT NOT NULL,
+                last_seen    TEXT NOT NULL,
+                resolved_at  TEXT,
+                dismissed_at TEXT,
+                context      TEXT,
+                version      TEXT
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_problems_open ON problems(resolved_at, dismissed_at, last_seen)",
+            "ALTER TABLE problems ADD COLUMN closed_how TEXT",      # fixed | quiet | gone | dismissed
+            "ALTER TABLE problems ADD COLUMN ref TEXT",             # JSON: numeric ids / a page name (where it happened)
+            "CREATE INDEX IF NOT EXISTS idx_monitor_events_ts ON monitor_events(ts)",
             # you dismissed it (hidden); it shows again, marked, if it's refused again
             "ALTER TABLE refused_hosts ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE refused_hosts ADD COLUMN came_back INTEGER NOT NULL DEFAULT 0",

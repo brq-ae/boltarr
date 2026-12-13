@@ -9,7 +9,8 @@
     if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Something went wrong");
     return d;
   };
-  const home = () => { location.href = "/"; };
+  // back to the page you were on (#page/tab only — never another site)
+  const home = () => { location.href = "/" + (/^#[a-z]+(\/[a-z]+)?$/.test(location.hash) ? location.hash : ""); };
 
   let st;
   try { st = await (await fetch("/api/auth/status")).json(); } catch (_) { st = {}; }

@@ -51,6 +51,8 @@ def _sweep_live_ips() -> tuple[set[str], list]:
             nm = nmap.PortScanner()
             nm.analyse_nmap_xml_scan(proc.stdout.decode("utf-8", "replace"))
             live.update(nm.all_hosts())
+            from . import problems
+            problems.resolve("liveness", key=f"liveness:sweep:{cidr}")
             for ip in nm.all_hosts():
                 mac = nm[ip].get("addresses", {}).get("mac")
                 if mac:
@@ -58,8 +60,9 @@ def _sweep_live_ips() -> tuple[set[str], list]:
                     _last_macs[ip] = (mac, list(vd.values())[0] if vd else None)
             swept.append(ipaddress.ip_network(cidr, strict=False))
         except Exception as e:
-            print(f"[liveness] sweep of {cidr} failed, its hosts are left as they were: "
-                  f"{str(e) or type(e).__name__}")
+            from . import problems
+            problems.note("liveness", "sweep", f"Online check of {cidr} failed — its devices keep their last state",
+                          str(e) or type(e).__name__, key=f"liveness:sweep:{cidr}")
     return live, swept
 
 

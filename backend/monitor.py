@@ -550,12 +550,18 @@ def _sweep() -> None:
     with get_conn() as conn:
         services = [dict(r) for r in conn.execute(_SELECT + " WHERE s.monitored = 1").fetchall()]
     results = probe_all(services)
+    failed = False
     with get_conn() as conn:
         for svc in services:
             try:
                 _process(conn, svc, results.get(svc["id"], "down"))
             except Exception as e:
-                print(f"[monitor] could not save the check of {svc.get('name')!r}: {e}")
+                failed = True
+                from . import problems
+                problems.note("monitor", "save", "A service check couldn't be saved", f"{svc.get('name')!r}: {e}")
+    if not failed and services:
+        from . import problems
+        problems.resolve("monitor", "save")
 
 
 # ── Uptime history + retention ────────────────────────────────────────────────
@@ -1036,11 +1042,13 @@ def push_status(cfg: dict | None = None) -> tuple[bool, str]:
         with _push_lock:
             first = _push_health["last_error"] != err
             _push_health.update(last_error=err, last_error_at=_iso(_now_dt()))
-        if first:                          # log a new problem once, not every minute
-            print(f"[statuspage] push failed: {err}")
+        from . import problems
+        problems.note("statuspage", "push", "The public status page isn't being updated", err, log=first)
         return False, err
     with _push_lock:
         _push_health.update(last_ok=_iso(_now_dt()), last_error=None)
+    from . import problems
+    problems.resolve("statuspage", "push")
     return True, ""
 
 
@@ -1069,8 +1077,11 @@ def _loop() -> None:
                 try:
                     if planned.tick():
                         push_status()         # the status page shows it started / ended
+                    from . import problems
+                    problems.resolve("monitor", "planned")
                 except Exception as e:
-                    print(f"[monitor] planned maintenance: {e}")
+                    from . import problems
+                    problems.note("monitor", "planned", "Planned maintenance couldn't start or end", str(e))
                 try:
                     if resume_due():
                         last_sweep = 0.0      # probe the resumed ones straight away
@@ -1083,16 +1094,32 @@ def _loop() -> None:
                 try:
                     from . import api_keys
                     api_keys.warn_expiring(lambda t, m: notify.send(title=t, message=m, tags=["key"])[0])
+                    from . import problems
+                    problems.resolve("monitor", "keys")
                 except Exception as e:
-                    print(f"[monitor] API key expiry check: {e}")
+                    from . import problems
+                    problems.note("monitor", "keys", "The API key expiry check failed", str(e))
                 # Held-back alerts (quiet hours, failed sends) go out as one summary.
                 try:
                     flush_queue()
+                    from . import problems
+                    problems.resolve("alerts", "held")
                 except Exception as e:
-                    print(f"[monitor] held alerts not sent: {e}")
+                    from . import problems
+                    problems.note("alerts", "held", "Held alerts couldn't be sent", str(e), big=True)
+                try:                          # Bundle 2: close quiet / gone problems (never on a page read)
+                    from . import problems
+                    problems.tick()
+                except Exception:
+                    pass
                 # prune roughly once a day
                 if _now_dt().timestamp() - last_prune > 86400:
-                    prune_events()
+                    try:                       # Bundle 2: service up/down shows in Changes, so keep it as long
+                        from .config import get_change_tracking_config
+                        keep = max(RETENTION_DAYS, int(get_change_tracking_config().get("retention_days") or 0))
+                    except Exception:
+                        keep = RETENTION_DAYS
+                    prune_events(keep)
                     try:
                         from . import changes
                         changes.prune()
@@ -1106,11 +1133,22 @@ def _loop() -> None:
                     try:
                         from . import scanner
                         scanner.prune_runs()
+                        from . import problems
+                        problems.resolve("monitor", "prune")
                     except Exception as e:
-                        print(f"[monitor] scan history not pruned: {e}")
+                        from . import problems
+                        problems.note("monitor", "prune", "Old scan history couldn't be tidied", str(e))
+                    try:
+                        from . import problems
+                        problems.prune()
+                    except Exception:
+                        pass
                     last_prune = _now_dt().timestamp()
+            from . import problems
+            problems.resolve("monitor", "round")
         except Exception as e:
-            print(f"[monitor] check round failed: {e}")
+            from . import problems
+            problems.note("monitor", "round", "Monitoring checks couldn't run", str(e), big=True)
         # Wait out the rest of the tick: the time a round took counts, so slow
         # (dead) targets don't stretch a 60 s interval to 70+ s.
         _stop.wait(max(1.0, _tick() - (time.monotonic() - started)))
@@ -1139,7 +1177,8 @@ def _digest_loop() -> None:
                 from . import changes
                 changes.maybe_send_digest()
         except Exception as e:
-            print(f"[digest] failed: {e}")
+            from . import problems
+            problems.note("digest", "digest", "The daily digest wasn't sent", str(e))
         _stop.wait(60)
 
 
