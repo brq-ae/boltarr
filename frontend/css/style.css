@@ -2665,3 +2665,11 @@ thead th:hover > .col-resize::before, .col-resize:focus-visible::before, th.resi
 .restore-login-ask { display: flex; flex-direction: column; gap: 6px; padding: 10px; margin: 8px 0; font-size: 12px;
   border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .restore-login-choice { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+
+/* Bundle 1: keyboard focus on Hosts rows */
+#hostsTable tbody tr.host-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* Bundle 1: keyboard hint for the Hosts list; Undo in a message */
+.kb-hint { font-size: 11px; color: var(--text-3); margin: 0 0 6px; }
+.toast-action { background: none; border: 1px solid currentColor; color: inherit; border-radius: var(--radius-sm);
+  font-size: 12px; padding: 1px 8px; margin-left: 8px; cursor: pointer; }

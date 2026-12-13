@@ -29,7 +29,7 @@ function noteIsUrl(s) { return /^https?:\/\/\S+$/i.test((s || "").trim()); }
 
 // hover-✎ that opens the inline editor for a field on this host
 function editPencil(ip, field, label) {
-  return `<button class="cell-edit" title="Edit ${escHtml(label)}" data-click="editFieldBtn" data-args="${dargs(ip, field)}">✎</button>`;
+  return `<button class="cell-edit" tabindex="-1" title="Edit ${escHtml(label)}" data-click="editFieldBtn" data-args="${dargs(ip, field)}">✎</button>`;
 }
 
 // scan/text cell: escaped value (or —) + hover pencil
@@ -59,9 +59,12 @@ function editField(ip, field, td) {
   inp.type = "text"; inp.className = "cell-input"; inp.maxLength = 200;
   inp.value = (h && h[field]) || "";
   let done = false;
+  _hostEdit = ip;
   const finish = (save) => {
     if (done) return; done = true;
-    if (save) saveField(ip, field, inp.value.trim()); else renderHostsTable();
+    _hostEdit = null;
+    if (save && inp.value.trim() !== ((h && h[field]) || "")) saveField(ip, field, inp.value.trim());
+    else { renderHostsTable(); if (!save) hostsAnnounce("Cancelled"); }
   };
   inp.addEventListener("click", e => e.stopPropagation());
   inp.addEventListener("keydown", e => {
@@ -75,9 +78,19 @@ function editField(ip, field, td) {
   inp.focus(); inp.select();
 }
 
-async function saveField(ip, field, value) {
+// What Undo puts back: a value you had set, or "" (= back to what the network/scan reports)
+const _USER_FLAG = { hostname: "hostname_set", vendor: "vendor_set", os_guess: "os_set", mac: "mac_set" };
+function _undoValue(h, field) {
+  if (!h) return "";
+  const flag = _USER_FLAG[field];
+  if (flag && !h[flag]) return "";
+  return h[field] || "";
+}
+
+async function saveField(ip, field, value, withUndo = true) {
   const h = allHosts.find(x => x.ip === ip);
   const prev = h ? h[field] : null;
+  const undoTo = _undoValue(h, field);
   if (h) h[field] = value;             // optimistic ('' shows as —)
   if (h && field === "hostname") delete h.display_name;   // shown as typed until the server says (S-27)
   renderHostsTable();
@@ -90,6 +103,8 @@ async function saveField(ip, field, value) {
       renderHostsTable();
       if (field === "hostname") refreshDetailName(h);   // the open panel shows the same name
     }
+    hostsAnnounce("Saved");
+    if (withUndo) showToast("Saved", 6000, { label: "Undo", run: () => saveField(ip, field, undoTo, false) });
   } catch (e) {
     if (h) h[field] = prev;            // revert on failure
     await loadHosts(); renderHostsTable();
@@ -98,10 +113,10 @@ async function saveField(ip, field, value) {
 
 // ── Phase D: inline editors for structured fields (type, class, MAC) ─────────
 function typePencil(ip) {
-  return `<button class="cell-edit" title="Edit type" data-click="editTypeBtn" data-args="${dargs(ip)}">✎</button>`;
+  return `<button class="cell-edit" tabindex="-1" title="Edit type" data-click="editTypeBtn" data-args="${dargs(ip)}">✎</button>`;
 }
 function macPencil(ip) {
-  return `<button class="cell-edit" title="Edit MAC" data-click="editMacBtn" data-args="${dargs(ip)}">✎</button>`;
+  return `<button class="cell-edit" tabindex="-1" title="Edit MAC" data-click="editMacBtn" data-args="${dargs(ip)}">✎</button>`;
 }
 
 function editType(ip, td) {
@@ -116,21 +131,28 @@ function editType(ip, td) {
   csel.className = "cell-select";
   csel.innerHTML = '<option value="">Auto</option><option value="static">Static</option><option value="dynamic">Dynamic</option>';
   csel.value = (h && h.static_override) || "";
-  const commit = () => saveType(ip, dsel.value, csel.value);
+  _hostEdit = ip;
+  const close = () => { _hostEdit = null; document.removeEventListener("click", away, true); };
+  const commit = () => { close(); saveType(ip, dsel.value, csel.value); };
   dsel.addEventListener("change", commit);
   csel.addEventListener("change", commit);
   wrap.addEventListener("click", e => e.stopPropagation());
+  wrap.addEventListener("keydown", e => {                 // Escape closes without saving
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); renderHostsTable(); hostsAnnounce("Cancelled"); }
+  });
   wrap.appendChild(dsel); wrap.appendChild(csel);
   td.innerHTML = ""; td.appendChild(wrap);
-  const away = (e) => {
-    if (!wrap.contains(e.target)) { document.removeEventListener("click", away, true); renderHostsTable(); }
-  };
+  function away(e) {
+    if (!wrap.contains(e.target)) { close(); renderHostsTable(); }
+  }
   setTimeout(() => document.addEventListener("click", away, true), 0);
   dsel.focus();
 }
 
-async function saveType(ip, deviceType, override) {
+async function saveType(ip, deviceType, override, withUndo = true) {
   const h = allHosts.find(x => x.ip === ip);
+  const before = h ? [h.device_type || "unknown", h.static_override || ""] : null;
+  if (h && h.device_type === deviceType && (h.static_override || "") === (override || "")) { renderHostsTable(); return; }
   if (h) { h.device_type = deviceType; h.static_override = override || null; }
   renderHostsTable();
   const payload = {
@@ -138,8 +160,13 @@ async function saveType(ip, deviceType, override) {
     set_static_override: true,
     static_override: override || null,
   };
-  try { await api("PUT", `/api/hosts/${ip}`, payload); } catch (e) { /* reload below */ }
+  let ok = true;
+  try { await api("PUT", `/api/hosts/${ip}`, payload); } catch (e) { ok = false; /* reload below */ }
   await loadHosts(); renderHostsTable();   // refresh recomputed classification badge
+  if (ok) {
+    hostsAnnounce("Saved");
+    if (withUndo && before) showToast("Saved", 6000, { label: "Undo", run: () => saveType(ip, before[0], before[1], false) });
+  }
 }
 
 function editMac(ip, td) {
@@ -150,21 +177,25 @@ function editMac(ip, td) {
   inp.placeholder = "aa:bb:cc:dd:ee:ff";
   const macRe = /^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$/;
   let done = false;
+  _hostEdit = ip;
+  const stop = () => { done = true; _hostEdit = null; };
   const commit = (strict) => {
     if (done) return;
     const v = inp.value.trim();
-    if (v === "") { done = true; renderHostsTable(); return; }   // empty = cancel (endpoint can't clear MAC)
+    if (v === "") { stop(); renderHostsTable(); return; }   // empty = cancel (Edit → empty MAC goes back to the scanned one)
     if (!macRe.test(v)) {
       if (strict) { inp.classList.add("invalid"); inp.focus(); return; }  // Enter on invalid → keep editing
-      done = true; renderHostsTable(); return;                            // blur on invalid → cancel
+      stop(); renderHostsTable(); return;                                 // blur on invalid → cancel
     }
-    done = true; saveField(ip, "mac", v.toLowerCase());
+    stop();
+    if (v.toLowerCase() !== String((h && h.mac) || "").toLowerCase()) saveField(ip, "mac", v.toLowerCase());
+    else renderHostsTable();
   };
   inp.addEventListener("click", e => e.stopPropagation());
   inp.addEventListener("keydown", e => {
     e.stopPropagation();
     if (e.key === "Enter") { e.preventDefault(); commit(true); }
-    else if (e.key === "Escape") { e.preventDefault(); done = true; renderHostsTable(); }
+    else if (e.key === "Escape") { e.preventDefault(); stop(); renderHostsTable(); hostsAnnounce("Cancelled"); }
   });
   inp.addEventListener("blur", () => commit(false));
   td.innerHTML = ""; td.appendChild(inp);
@@ -253,6 +284,8 @@ function hostsVisibleRows() {
 }
 
 function renderHostsTable() {
+  if (_hostEdit) { _hostRenderWaiting = true; return; }   // an inline edit is open: redraw when it closes
+  _hostRenderWaiting = false;
   const tbody = document.querySelector("#hostsTable tbody");
   tbody.innerHTML = "";
   applyHiddenCols();   // a first note shows the Notes column at Basic
@@ -284,7 +317,7 @@ function renderHostsTable() {
     const aliases     = h.aliases || [];
     const expanded    = expandedAliases.has(h.ip);
     const aliasToggle = aliases.length
-      ? `<button class="alias-toggle${expanded ? " open" : ""}" data-click="toggleAliasRow" data-args="${dargs(h.ip)}" title="${expanded ? "Hide" : "Show"} aliases">${expanded ? "▼" : "▶"} +${aliases.length}</button>`
+      ? `<button class="alias-toggle${expanded ? " open" : ""}" tabindex="-1" data-click="toggleAliasRow" data-args="${dargs(h.ip)}" title="${expanded ? "Hide" : "Show"} aliases">${expanded ? "▼" : "▶"} +${aliases.length}</button>`
       : "";
     const manualBadge = h.source === "manual" ? `<span class="port-badge" style="margin-left:4px;background:oklch(38% 0.1 280);color:oklch(78% 0.1 280)">manual</span>` : "";
     const ov = h.static_override ? " ·set" : "";
@@ -301,8 +334,8 @@ function renderHostsTable() {
     const dot = isSynthetic ? "" : livenessDot(h.online);
     const tr = document.createElement("tr");
     tr.innerHTML = `
-      <td class="td-check"><input type="checkbox" class="host-checkbox" data-ip="${escHtml(h.ip)}" style="accent-color:var(--accent)" data-stop data-change="hostsUpdateBulkBtn"></td>
-      <td class="td-ip mono" style="color:var(--accent)">${dot}${isSynthetic ? "" : alertsOffMark(h)}${displayIp}${aliasToggle}</td>
+      <td class="td-check"><input type="checkbox" class="host-checkbox" tabindex="-1" data-ip="${escHtml(h.ip)}" style="accent-color:var(--accent)" data-stop data-change="hostsUpdateBulkBtn"></td>
+      <td class="td-ip mono" style="color:var(--accent)">${dot}${isSynthetic ? "" : alertsOffMark(h) + maintMark(h)}${displayIp}${aliasToggle}</td>
       <td class="td-host col-host"><span${netNameAttr(h)}>${textCell(h, 'hostname', hostName(h))}</span></td>
       <td class="col-mac mono" style="color:var(--text-3)">${h.mac ? escHtml(h.mac) : '<span style="color:var(--text-3)">—</span>'}${macPencil(h.ip)}</td>
       <td class="col-vendor" style="color:var(--text-2);font-size:11px">${textCell(h, 'vendor', h.vendor)}</td>
@@ -314,6 +347,9 @@ function renderHostsTable() {
     `;
     tr.dataset.click = "showHostDetail";   // the ✎ buttons, checkbox and links inside run only their own
     tr.dataset.args  = JSON.stringify([h.ip]);
+    tr.className = (tr.className + " host-row").trim();       // keyboard: Tab into the table, ↑ ↓ to move, Enter opens
+    tr.tabIndex = -1;
+    _rowLabel(tr, h, false);
     tbody.appendChild(tr);
     if (aliases.length && expanded) {
       const subTr = document.createElement("tr");
@@ -328,6 +364,7 @@ function renderHostsTable() {
     }
   });
   hostsUpdateBulkBtn();   // re-render clears selection → sync the toolbar button
+  _restoreRowFocus();      // keyboard users stay on the same device
 }
 
 function hostsToggleAll(checked) {
@@ -374,6 +411,14 @@ function alertsOff(h) {
   if (h && h.no_mac_alert) l.push("MAC change");
   return l;
 }
+// Bundle 1: 🛠 while the device is in a running planned-maintenance window (its offline/online alerts are held)
+function maintMark(h) {
+  const m = h && h.maintenance;
+  if (!m) return "";
+  const t = `In planned maintenance: ${m.title}, until ${fmtLocal(m.ends_at) || m.ends_at} — offline/online alerts are held`;
+  return `<span class="alert-off" aria-hidden="true" title="${escHtml(t)}">🛠</span><span class="sr-only">${escHtml(t)}. </span>`;
+}
+
 function alertsOffMark(h) {
   const l = alertsOff(h);
   if (!l.length) return "";
@@ -686,4 +731,171 @@ registerActions({
   editFieldBtn:      function (ip, field) { editField(ip, field, this.closest("td")); },
   editTypeBtn:       function (ip) { editType(ip, this.closest("td")); },
   editMacBtn:        function (ip) { editMac(ip, this.closest("td")); },
+});
+
+
+// ── Bundle 1: the Hosts list from the keyboard (debated 2026-12-12) ──────────
+// One Tab stop for the whole list (the row you were on, else the first); checkboxes and ✎ pens
+// are out of the Tab order (still clickable). On a row: ↑ ↓ Home End PgUp PgDn move, Enter opens
+// the device, Space ticks it, Shift+↑↓ ticks while moving, F2 (or E) renames it in the row.
+// An inline edit is an "edit session": the list doesn't redraw under it (a scan finishing used to
+// save half-typed text). After any redraw, focus comes back to the same device.
+let _hostEdit = null;            // ip with an inline edit open
+let _hostRenderWaiting = false;
+let _hostRowFocusIp = null;      // the device the keyboard is on
+let _hostKbActive = false;       // the keyboard is in the list (so redraws give focus back)
+let _hostOpenedFromRow = null;   // the device panel was opened from this row with Enter
+
+function _hostRows() { return [...document.querySelectorAll("#hostsTable tbody tr.host-row")]; }
+function _ipOf(tr) { try { return JSON.parse(tr.dataset.args || "[]")[0]; } catch (_) { return null; } }
+
+function _rowLabel(tr, h, ticked) {
+  tr.setAttribute("aria-label", `${h.ip}${hostName(h) ? " " + hostName(h) : ""}${ticked ? ", ticked" : ""}. `
+    + "Enter to open, Space to tick, F2 to rename.");
+}
+
+function hostsAnnounce(msg) {
+  const el = document.getElementById("hostsLive");
+  if (!el) return;
+  el.textContent = "";
+  setTimeout(() => { el.textContent = msg; }, 30);
+}
+
+function _restoreRowFocus(index) {
+  const rows = _hostRows();
+  if (!rows.length) return;
+  let cur = rows.find(r => _ipOf(r) === _hostRowFocusIp);
+  if (!cur && typeof index === "number") cur = rows[Math.min(index, rows.length - 1)];
+  cur = cur || rows[0];
+  rows.forEach(r => { r.tabIndex = r === cur ? 0 : -1; });
+  if (_hostKbActive && !_hostEdit && document.getElementById("panel-hosts")?.classList.contains("active")
+      && !document.querySelector("#hostDetail.open")) {
+    cur.focus({ preventScroll: false });
+    _hostRowFocusIp = _ipOf(cur);
+  }
+}
+
+function _moveTo(from, to) {
+  if (!to) return;
+  from.tabIndex = -1; to.tabIndex = 0; to.focus();
+  _hostRowFocusIp = _ipOf(to);
+}
+
+function _tick(tr, on) {
+  const cb = tr.querySelector(".host-checkbox");
+  if (!cb) return;
+  cb.checked = on === undefined ? !cb.checked : on;
+  hostsUpdateBulkBtn();
+  const h = allHosts.find(x => x.ip === _ipOf(tr));
+  if (h) _rowLabel(tr, h, cb.checked);
+  const n = document.querySelectorAll(".host-checkbox:checked").length;
+  hostsAnnounce(`${cb.checked ? "Ticked" : "Unticked"}. ${n} ticked.`);
+}
+
+document.addEventListener("keydown", e => {
+  const tr = e.target.closest && e.target.closest("#hostsTable tbody tr.host-row");
+  if (!tr || e.target !== tr || e.ctrlKey || e.metaKey || e.altKey) return;   // keys inside a cell's own box stay theirs
+  const rows = _hostRows(), i = rows.indexOf(tr), ip = _ipOf(tr);
+  const k = e.key;
+  if (k === "ArrowDown" || k === "ArrowUp") {
+    e.preventDefault();
+    const next = rows[i + (k === "ArrowDown" ? 1 : -1)];
+    if (e.shiftKey) { _tick(tr, true); if (next) _tick(next, true); }   // Escape clears the ticks again
+    _moveTo(tr, next);
+  } else if (k === "PageDown" || k === "PageUp") {
+    e.preventDefault();
+    _moveTo(tr, rows[Math.max(0, Math.min(rows.length - 1, i + (k === "PageDown" ? 10 : -10)))]);
+  } else if (k === "Home" || k === "End") {
+    e.preventDefault();
+    _moveTo(tr, k === "Home" ? rows[0] : rows[rows.length - 1]);
+  } else if (k === "Enter") {
+    e.preventDefault();
+    _hostOpenedFromRow = ip;
+    Promise.resolve(showHostDetail(ip)).then(() => setTimeout(_focusIntoPanel, 50));
+  } else if (k === " ") {
+    e.preventDefault();                                  // no page scroll
+    _tick(tr);
+  } else if (k === "F2" || ((k === "e" || k === "E") && !e.shiftKey)) {
+    const td = tr.querySelector("td.td-host");
+    if (!td || td.offsetParent === null) return;          // Name column hidden: nothing to rename here
+    e.preventDefault();
+    editField(ip, "hostname", td);
+    const inp = td.querySelector("input");
+    if (inp) inp.setAttribute("aria-label", `Name of ${ip}. Enter saves, Escape cancels.`);
+  }
+});
+
+document.addEventListener("focusin", e => {
+  const tbody = document.querySelector("#hostsTable tbody");
+  const inList = !!(tbody && tbody.contains(e.target));
+  const tr = e.target.closest && e.target.closest("#hostsTable tbody tr.host-row");
+  if (tr && e.target === tr) _hostRowFocusIp = _ipOf(tr);
+  if (inList) _hostKbActive = true;
+  else if (!e.target.closest?.("#hostDetail, .modal-overlay, .toast")) _hostKbActive = false;
+  const hint = document.getElementById("hostsKbHint");
+  if (hint) hint.hidden = !inList;
+});
+
+// Closing the device panel opened with Enter brings you back to that row
+function hostsAfterDetailClose() {
+  if (!_hostOpenedFromRow) return;
+  _hostRowFocusIp = _hostOpenedFromRow;
+  _hostOpenedFromRow = null;
+  _hostKbActive = true;
+  _restoreRowFocus();
+}
+
+
+// Panels that slide off-screen when closed (the chat, the device panel) must not keep their
+// buttons in the Tab order: closed = inert (unreachable, unread), open = normal.
+function _inertWhenClosed(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const sync = () => { el.inert = !el.classList.contains("open"); };
+  sync();
+  new MutationObserver(sync).observe(el, { attributes: true, attributeFilter: ["class"] });
+}
+_inertWhenClosed("chatPanel");
+_inertWhenClosed("hostDetail");
+
+// The device panel opened from the keyboard: the cursor goes into it, Tab / Shift+Tab stay
+// inside it while it's open, Escape closes it (back to the row).
+function _panelFocusables() {
+  const p = document.getElementById("hostDetail");
+  return p ? [...p.querySelectorAll('a[href],button,input,select,textarea,[tabindex]')]
+    .filter(el => !el.disabled && el.tabIndex >= 0 && el.offsetParent !== null) : [];
+}
+function _focusIntoPanel() {
+  const f = _panelFocusables();
+  const first = document.querySelector("#hostDetail .detail-tab.active") || f[0];
+  first?.focus();
+}
+document.addEventListener("keydown", e => {
+  if (e.key === "Tab") {
+    const panel = document.getElementById("hostDetail");
+    if (!panel || !panel.classList.contains("open") || !panel.contains(document.activeElement)) return;
+    if (document.querySelector(".modal-overlay.open")) return;       // a window on top handles its own Tab
+    const f = _panelFocusables();
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && (i <= 0)) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && (i === f.length - 1 || i === -1)) { e.preventDefault(); f[0].focus(); }
+    return;
+  }
+  if (e.key !== "Escape" || e.defaultPrevented) return;     // an edit or a window already used it
+  if (document.querySelector(".modal-overlay.open")) return;
+  // 1) the device panel is open → close it
+  if (document.querySelector("#hostDetail.open")) { e.preventDefault(); hideHostDetail(); return; }
+  // 2) on the Hosts list with devices ticked → clear them
+  if (document.getElementById("panel-hosts")?.classList.contains("active")
+      && document.querySelector("#hostsTable tbody")?.contains(document.activeElement)) {
+    const ticked = document.querySelectorAll(".host-checkbox:checked");
+    if (ticked.length) {
+      e.preventDefault();
+      ticked.forEach(cb => { cb.checked = false; });
+      hostsUpdateBulkBtn();
+      _hostRows().forEach(r => { const h = allHosts.find(x => x.ip === _ipOf(r)); if (h) _rowLabel(r, h, false); });
+      hostsAnnounce("Selection cleared");
+    }
+  }
 });

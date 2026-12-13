@@ -212,6 +212,16 @@ def host_in_window(conn, ip: str) -> bool:
         "SELECT host_ids FROM maintenance_windows WHERE state='active'"))
 
 
+def host_maintenance(conn) -> dict:
+    """{host_id: {"title", "ends_at"}} for devices in a RUNNING window (the 🛠 mark, Bundle 1)."""
+    out = {}
+    for w in conn.execute("SELECT title, ends_at, host_ids FROM maintenance_windows WHERE state='active' "
+                          "ORDER BY ends_at DESC"):
+        for hid in _ids(w["host_ids"]):
+            out[hid] = {"title": w["title"], "ends_at": w["ends_at"]}
+    return out
+
+
 def list_windows() -> list[dict]:
     with get_conn() as conn:
         out = []

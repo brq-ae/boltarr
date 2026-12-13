@@ -1429,9 +1429,11 @@ def list_hosts():
             h["classification"] = classify_host(h["ip"], subnets, h.get("static_override"))
             h["dhcp_warnings"]  = dhcp.get(h["ip"], [])
         others = macs.other_macs(conn)
+        maint = planned.host_maintenance(conn)
         for h in hosts:                     # S-38: every other MAC it answers with, and a possible IP conflict
             h["other_macs"] = others.get(h["id"], [])
             h["ip_conflict"] = macs.conflict_of(h)
+            h["maintenance"] = maint.get(h["id"])      # in a running planned-maintenance window (🛠)
         host_fields.add_display_names(hosts, out="display_name")   # the name to show (S-27)
     return JSONResponse(hosts)      # plain rows: skip FastAPI's slower generic encoder
 
@@ -1772,6 +1774,7 @@ def get_host(ip: str):
         host["display_name"] = host_fields.display_name(host["hostname"], host["hostname_set"])
         host["other_macs"] = macs.other_macs(conn, [host["id"]]).get(host["id"], [])     # S-38
         host["ip_conflict"] = macs.conflict_of(host)
+        host["maintenance"] = planned.host_maintenance(conn).get(host["id"])
         return host
 
 

@@ -94,7 +94,7 @@ async function boot(level, data = {}) {
   check(b.$('.detail-tab[data-tab="info"]').classList.contains("active"), "on SSH, switching to Basic goes back to Info");
   b = await boot("basic", { access: [{ id: 1, ssh_key_id: 1, username: "root" }] });
   await b.w.showHostDetail("10.9.0.20"); await sleep(30);
-  check(!b.w.isLevelHidden(ssh()) && ssh().querySelector(".lvl-tag")?.textContent === "Advanced", "Basic: SSH shows for a device with SSH access (asked from the server), tagged");
+  check(!b.w.isLevelHidden(ssh()) && ssh().querySelector(".lvl-tag")?.getAttribute("aria-label")?.startsWith("Advanced"), "Basic: SSH shows for a device with SSH access (asked from the server), tagged");
   b.w.switchDetailTab("ssh"); b.w.markSshTabInUse("10.9.0.20", false);
   check(!b.w.isLevelHidden(ssh()) && !ssh().querySelector(".lvl-tag"), "removing its last SSH access while on the tab keeps you there, tag gone");
   b.w.switchDetailTab("info"); b.w.setViewLevel("intermediate"); b.w.setViewLevel("basic");

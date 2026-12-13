@@ -81,7 +81,7 @@ async function showHostDetail(ip) {
     <div class="sheet-handle" id="sheetHandle">
       <div class="sheet-pill"></div>
       <div class="sheet-handle-row">
-        <span class="sheet-handle-label mono">${escHtml(sheetLabel)}${alertsOff(host).length ? `<span class="alert-off sheet-alert-off" id="sheetAlertsOff" aria-hidden="true" title="Alerts off: ${alertsOff(host).join(", ")}"> 🔕</span>` : ""}</span>
+        <span class="sheet-handle-label mono">${escHtml(sheetLabel)}${alertsOff(host).length ? `<span class="alert-off sheet-alert-off" id="sheetAlertsOff" aria-hidden="true" title="Alerts off: ${alertsOff(host).join(", ")}"> 🔕</span>` : ""}${host.maintenance ? `<span class="alert-off sheet-alert-off" aria-hidden="true" title="In planned maintenance"> 🛠</span>` : ""}</span>
         <span class="sheet-handle-hint" id="sheetHint">tap to expand</span>
         <button class="btn-ghost sheet-close" data-click="hideHostDetail" aria-label="Close" style="font-size:17px;padding:1px 6px;line-height:1;flex-shrink:0">×</button>
       </div>
@@ -137,6 +137,8 @@ async function showHostDetail(ip) {
             <span style="font-size:11px">${livenessDot(host.online, false)}${host.online===1?"online":host.online===0?"offline":"unknown"}</span>
           </div>
           <div class="alerts-off-line" id="alertsOffLine" ${alertsOff(host).length ? "" : "hidden"}>${alertsOffLineHtml(host)}</div>
+          ${host.maintenance ? `<div class="alerts-off-line" role="status"><span aria-hidden="true">🛠</span> In planned maintenance: <strong>${escHtml(host.maintenance.title)}</strong>
+            until ${escHtml(fmtLocal(host.maintenance.ends_at) || host.maintenance.ends_at)} — its offline/online alerts are held.</div>` : ""}
           <div id="hostUptime-${ip.replace(/\./g,'_')}"><span style="font-size:11px;color:var(--text-3)">Loading…</span></div>
         </div>`}
         ${(host.aliases||[]).length ? `
@@ -328,6 +330,7 @@ onLevelChange(() => {
 function hideHostDetail() {
   const panel = document.getElementById("hostDetail");
   panel.classList.remove("open", "sheet-half", "sheet-full");
+  window.hostsAfterDetailClose?.();          // keyboard users go back to the row they opened it from
 }
 
 // ── Bottom sheet (mobile host detail) ─────────────────────────────────────────

@@ -121,8 +121,8 @@ const moreOf = (w, sel) => w.document.querySelector(sel).parentElement.querySele
 
   // In use: VLANs and maintenance windows
   ({ w, d, D, hidden, $ } = await boot("basic", { vlans: [{ id: 1, tag: 10, name: "Demo", color: "#888" }], windows: [{ id: 1, state: "planned" }] }));
-  check(!hidden($("#vlanBtn")) && $("#vlanBtn .lvl-tag")?.textContent === "Advanced", "Basic: VLANs shows once a VLAN exists, tagged");
-  check(!hidden($("#svcMaintBtn")) && $("#svcMaintBtn .lvl-tag")?.textContent === "Intermediate", "Basic: Maintenance shows while a window is planned, tagged");
+  check(!hidden($("#vlanBtn")) && $("#vlanBtn .lvl-tag")?.getAttribute("aria-label")?.startsWith("Advanced"), "Basic: VLANs shows once a VLAN exists, tagged");
+  check(!hidden($("#svcMaintBtn")) && $("#svcMaintBtn .lvl-tag")?.getAttribute("aria-label")?.startsWith("Intermediate"), "Basic: Maintenance shows while a window is planned, tagged");
   ({ w, d, D, hidden, $ } = await boot("basic", { windows: [{ id: 1, state: "done" }] }));
   check(hidden($("#svcMaintBtn")), "Basic: only finished windows → Maintenance stays hidden");
 

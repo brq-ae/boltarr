@@ -40,7 +40,10 @@ async function boot(level, data = {}) {
              '.sidebar-nav-item[data-tab="subnets"]', '.sidebar-nav-item[data-tab="scans"]', '.sidebar-nav-item[data-tab="settings"]'].map($),
   };
   const hidden = e => w.isLevelHidden(e);
-  const tag = e => e.querySelector(".lvl-tag")?.textContent || "";
+  // S-20: the tag shows one letter (A / I); its label names the level in full
+  const tag = e => { const t = e.querySelector(".lvl-tag"); if (!t) return "";
+    if (t.textContent !== (t.getAttribute("aria-label") || "").charAt(0)) return "BAD LETTER " + t.textContent;
+    return (t.getAttribute("aria-label") || "").split(" ")[0]; };
   return { w, d, el, hidden, tag };
 }
 

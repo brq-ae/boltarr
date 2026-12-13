@@ -163,8 +163,10 @@ function levelTag(own) {
   const tag = document.createElement("span");
   tag.className = "lvl-tag";
   tag.dataset.tagFor = own;
-  tag.textContent = own === "a" ? LEVEL_NAMES.advanced : LEVEL_NAMES.intermediate;
-  tag.title = "Shown because you use it. It belongs to the " + tag.textContent + " level.";
+  const full = own === "a" ? LEVEL_NAMES.advanced : LEVEL_NAMES.intermediate;
+  tag.textContent = full.charAt(0);                     // S-20: one letter (A / I); the full words on hover
+  tag.title = "Shown because you use it. It belongs to the " + full + " level.";
+  tag.setAttribute("aria-label", full + " level (shown because you use it)");
   return tag;
 }
 

@@ -152,3 +152,27 @@ def test_status_page_gets_only_public_items(client, lab):
     [w] = planned.status_payload()
     assert w["affects"] == [f"svc-{lab['other']}"] and w["title"] == "Demo: firmware upgrade"
     assert w["note"] == "Back by 03:00" and "10.28." not in str(w)      # no addresses leave the LAN
+
+
+def test_hosts_show_a_running_window_for_the_maintenance_mark(client):
+    """Bundle 1 (🛠): devices in a RUNNING window carry its title and end time; planned ones don't."""
+    from backend.database import get_conn
+    with get_conn() as conn:
+        conn.execute("INSERT INTO hosts (ip, hostname) VALUES ('10.40.0.5', 'demo-maint')")
+        hid = conn.execute("SELECT id FROM hosts WHERE ip='10.40.0.5'").fetchone()[0]
+        conn.execute("INSERT INTO maintenance_windows (title, starts_at, ends_at, host_ids, state) VALUES "
+                     "('Demo upgrade', '2026-12-12T10:00:00+00:00', '2026-12-12T12:00:00+00:00', ?, 'active')", (f"[{hid}]",))
+        conn.execute("INSERT INTO maintenance_windows (title, starts_at, ends_at, host_ids, state) VALUES "
+                     "('Later', '2099-01-01T10:00:00+00:00', '2099-01-01T12:00:00+00:00', ?, 'planned')", (f"[{hid}]",))
+        conn.commit()
+    try:
+        h = [x for x in client.get("/api/hosts").json() if x["ip"] == "10.40.0.5"][0]
+        assert h["maintenance"] == {"title": "Demo upgrade", "ends_at": "2026-12-12T12:00:00+00:00"}
+        assert client.get("/api/hosts/10.40.0.5").json()["maintenance"]["title"] == "Demo upgrade"
+        other = [x for x in client.get("/api/hosts").json() if x["ip"] != "10.40.0.5"]
+        assert all(x["maintenance"] is None for x in other if x["ip"].startswith("10.40."))
+    finally:
+        with get_conn() as conn:
+            conn.execute("DELETE FROM maintenance_windows WHERE title IN ('Demo upgrade', 'Later')")
+            conn.execute("DELETE FROM hosts WHERE ip='10.40.0.5'")
+            conn.commit()
