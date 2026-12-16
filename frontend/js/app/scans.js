@@ -322,6 +322,7 @@ async function loadScans() {
         </div>`;
     }).join("")}`;
 
+  _openScanRun();
   // Auto-refresh while any scan is still running so progress stays live.
   _scheduleScansPoll(scans.some(s => s.status === "running" || s.status === "queued"));
 }
@@ -678,9 +679,31 @@ const PROBLEM_GO = {
   "subnet":          { label: "Open this subnet",           go: id => { setTab("subnets"); if (Number.isInteger(id)) showSubnetHosts(id); } },
   "schedule":        { label: "Open this scan schedule",    go: id => { setTab("scans"); setScanTab("schedules"); if (Number.isInteger(id)) editSchedule(id); } },
   "scanlog":         { label: "Open the Scan log",          go: () => { setTab("scans"); setScanTab("history"); } },
+  "scanrun":         { label: "Open this scan in the Scan log", go: id => {
+    _wantScanRun = id; setTab("scans"); setScanTab("history"); } },   // the Scan log points at it once drawn
   "page":            { label: "Open that page",             go: (_, page) => setTab(page) },
 };
 const _PAGES = ["topology", "hierarchy", "services", "hosts", "subnets", "activity", "scans", "sshkeys", "settings", "search"];
+// "Open this scan in the Scan log": loadScans() calls this after every draw while a run is wanted
+// (opening Scans draws the log more than once), so a later redraw can't wipe it. The run's problem
+// list opens and the card is pointed at; after 1.5 s it lets go.
+let _wantScanRun = null, _wantFound = false, _wantTimer = null;
+function _openScanRun() {
+  const id = _wantScanRun;
+  if (id == null) return;
+  if (!_wantTimer) _wantTimer = setTimeout(() => {
+    if (!_wantFound) showToast("That scan is no longer in the Scan log — showing the latest scans", 7000);
+    _wantScanRun = null; _wantFound = false; _wantTimer = null;
+  }, 1500);
+  const card = document.getElementById(`scan-card-${id}`);
+  if (!card) return;
+  _wantFound = true;
+  card.querySelector("details.scan-problems")?.setAttribute("open", "");
+  card.scrollIntoView?.({ block: "center" });
+  card.classList.remove("lvl-flash"); void card.offsetWidth; card.classList.add("lvl-flash");
+  card.setAttribute("tabindex", "-1");
+  card.focus({ preventScroll: true });
+}
 function _goOk(g) {
   if (!g || !PROBLEM_GO[g.place]) return false;
   return g.place !== "page" || _PAGES.includes(g.page);

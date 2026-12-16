@@ -299,10 +299,9 @@ def _go(d: dict, key: str, ref: dict, subnets: dict) -> Optional[dict]:
         cidr = key.split(":", 2)[2] if key.count(":") >= 2 else ""
         sid = subnets.get(cidr)
         return {"place": "subnet", "id": sid} if sid else {"place": "subnets"}
-    if place == "scanlog" and key.startswith("scan:sched"):
-        n = key[len("scan:sched"):].split(":")[0]
-        if n.isdigit():
-            return {"place": "schedule", "id": int(n)}
+    if place == "scanlog":              # the run's own card in the Scan log lists what went wrong
+        rid = ref.get("run_id")
+        return {"place": "scanrun", "id": rid} if isinstance(rid, int) else {"place": "scanlog"}
     return {"place": place}
 
 

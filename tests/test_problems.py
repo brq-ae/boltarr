@@ -233,6 +233,8 @@ def test_a_scan_that_runs_again_closes_its_failure(client, clean):
         scanner._scan_problem(99001, "10.35.0.0/24", "completed", None, 2)    # ran, some devices didn't answer
         it = {p["title"]: p for p in _items(client)}
         assert it["Scan failed — demo"]["open"] is False
+        partial = next(p for t, p in it.items() if t.startswith("Scan finished with problems"))
+        assert partial["go"] == {"place": "scanrun", "id": 99001}       # the run's card in the Scan log, not the schedule
     finally:
         with get_conn() as conn:
             conn.execute("DELETE FROM scan_runs WHERE id=99001")

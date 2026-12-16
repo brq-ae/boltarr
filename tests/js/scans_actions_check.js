@@ -99,6 +99,10 @@ const w = dom.window, d = w.document;
   check(JSON.stringify(calls.pop()?.slice(2)) === '["alerts.ntfy",null,null]', "Check ntfy settings → goProblem('alerts.ntfy')");
   w.goProblem("alerts.ntfy"); await sleep(50);
   check(d.getElementById("panel-settings").classList.contains("active") && !d.getElementById("set-pane-alerts").hidden, "…which opens Settings → Alerts");
+  // a scan problem opens that run in the Scan log (owner 2026-12-16: not the schedule)
+  w.goProblem("scanrun", 9); await sleep(400);
+  check(d.getElementById("scan-panel-history").style.display === "" && d.getElementById("scan-card-9")?.classList.contains("lvl-flash"),
+        "a scan problem opens that run's card in the Scan log");
   w.refreshProblemCount(); await sleep(50);
   const bar = d.querySelector("#bannerStack .alerts-broken-banner");
   check(bar && bar.classList.contains("banner-amber") && bar.textContent.includes("Telegram still works"), "alert line is amber and names the working channel");
