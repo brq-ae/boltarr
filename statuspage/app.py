@@ -272,8 +272,15 @@ def _csv_ints(s):
 
 
 def _all_events():
+    """Calendar announcements. Old automated windows (`affects` set, retired in Boltarr Bundle 3)
+    stay in the database (a rollback still works) but are skipped by every read."""
     with _db() as c:
-        return [dict(r) for r in c.execute("SELECT * FROM events ORDER BY id")]
+        return [dict(r) for r in c.execute("SELECT * FROM events WHERE COALESCE(affects, '') = '' ORDER BY id")]
+
+
+def _old_automated_count() -> int:
+    with _db() as c:
+        return c.execute("SELECT COUNT(*) FROM events WHERE COALESCE(affects, '') != ''").fetchone()[0]
 
 
 def _calendar_events():
@@ -462,19 +469,13 @@ _KEY_RE = __import__("re").compile(r"^(svc|host)-\d+$")
 
 
 def _clean_event(b: dict):
-    # Automated-maintenance windows target one or more item keys (svc-3, host-5)
-    # and stay off the public calendar; they relabel matching dips amber instead.
-    raw = b.get("affects") or []
-    if isinstance(raw, str):
-        raw = raw.split(",")
-    affects = ",".join(k for k in (str(x).strip() for x in raw) if _KEY_RE.match(k))
-    on_calendar = 0 if (b.get("on_calendar") is False or affects) else 1
+    # Boltarr Bundle 3 (R-25): the old "automated maintenance" windows (events with `affects`) are
+    # retired — maintenance that relabels services is planned in Boltarr (Services → Maintenance)
+    # and pushed here. Only public calendar announcements are saved now; `affects` is ignored.
+    affects, on_calendar = "", 1
     title = (b.get("title") or "").strip()
     if not title:
-        if affects:
-            title = "Automated maintenance"      # never shown publicly
-        else:
-            raise HTTPException(status_code=400, detail="title required")
+        raise HTTPException(status_code=400, detail="title required")
     severity = b.get("severity") if b.get("severity") in SEVERITIES else "maintenance"
     rec = b.get("recurrence") if b.get("recurrence") in RECURRENCES else "once"
     st = (b.get("start_time") or "00:00").strip()
@@ -657,6 +658,10 @@ STATE = load_state()
 @app.on_event("startup")
 def _startup() -> None:
     init_db()
+    n = _old_automated_count()
+    if n:
+        print(f"[status] {n} old automated-maintenance window(s) are no longer used. "
+              "Re-create them in Boltarr → Services → 🗓 Maintenance.")
 
 
 # ── Endpoints ──────────────────────────────────────────────────────────────────
@@ -691,8 +696,8 @@ _TICK_SECS = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
 
 
 def _relabel_windows():
-    """Enabled automated-maintenance windows: events that target specific items."""
-    return [ev for ev in _all_events() if ev["enabled"] and (ev.get("affects") or "").strip()]
+    """Retired (Boltarr Bundle 3): only Boltarr's pushed windows relabel items now."""
+    return []
 
 
 def _overlaps_window(evs, lo, hi, tzinfo):
@@ -842,6 +847,7 @@ def data(request: Request):
         out["events_all"] = [{**ev, "enabled": bool(ev["enabled"]),
                               "summary": _event_summary(ev), "next": _next_str(ev, tzinfo)}
                              for ev in _all_events()]
+        out["old_automated"] = _old_automated_count()
         out["csrf"] = csrf_for(request.cookies.get(COOKIE_NAME, ""))
     resp = JSONResponse(out)
     resp.headers["Cache-Control"] = "no-store"
@@ -987,7 +993,7 @@ async def update_event(ev_id: int, request: Request, x_csrf: str = Header(defaul
     vals = _clean_event(await _json(request))
     with _db() as c:
         cur = c.execute(f"UPDATE events SET {', '.join(col + '=?' for col in _EVENT_COLS)} "
-                        f"WHERE id=?", (*vals, ev_id))
+                        f"WHERE id=? AND COALESCE(affects, '') = ''", (*vals, ev_id))   # never revive an old automated one
         c.commit()
     if cur.rowcount == 0:
         raise HTTPException(status_code=404, detail="not found")

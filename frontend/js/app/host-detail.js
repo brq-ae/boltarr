@@ -139,6 +139,9 @@ async function showHostDetail(ip) {
           <div class="alerts-off-line" id="alertsOffLine" ${alertsOff(host).length ? "" : "hidden"}>${alertsOffLineHtml(host)}</div>
           ${host.maintenance ? `<div class="alerts-off-line" role="status"><span aria-hidden="true">🛠</span> In planned maintenance: <strong>${escHtml(host.maintenance.title)}</strong>
             until ${escHtml(fmtLocal(host.maintenance.ends_at) || host.maintenance.ends_at)} — its offline/online alerts are held.</div>` : ""}
+          <div id="hostMaintNext">${host.maintenance ? "" : maintNextFor("host", host.id)}</div>
+          <button class="btn maint-plan-btn" data-lvl="i" style="font-size:11px;padding:4px 10px;margin-top:6px"
+                  data-click="maintPlanFor" data-args="${dargs("host", host.id)}">🗓 Plan maintenance for this</button>
           <div id="hostUptime-${ip.replace(/\./g,'_')}"><span style="font-size:11px;color:var(--text-3)">Loading…</span></div>
         </div>`}
         ${(host.aliases||[]).length ? `

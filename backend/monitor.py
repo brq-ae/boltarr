@@ -54,7 +54,7 @@ _plock = threading.RLock()   # one _process at a time (sweep vs. check_now vs. p
 _SELECT = """
     SELECT s.id, s.name, s.url, s.port, s.monitor_status,
            s.monitor_fail_since, s.monitor_alerted, s.container_ip, s.check_type,
-           s.accepted_codes, s.monitored,
+           s.accepted_codes, s.monitored, s.alerts_quiet,
            h.ip, h.hostname, h.hostname_set, h.online, h.offline_alerted
     FROM services s JOIN hosts h ON s.host_id = h.id
 """
@@ -410,6 +410,10 @@ def _save_result(conn, svc: dict, new: str):
     # isn't in the alert scope), the service alerts normally.
     hold = bool(get_monitoring_config().get("suppress_when_host_down", True)
                 and svc.get("online") == 0 and svc.get("offline_alerted"))
+    # 🔕 Quiet service (Bundle 3, R-19): held like `hold` — no down-alert, nothing queued; a "back up"
+    # still goes out if its "down" already did (never a down without its up), and switching quiet
+    # off while it's down sends "X is down" on the next round (alerted is still 0).
+    hold = hold or bool(svc.get("alerts_quiet"))
     r = evaluate(prev, new, svc.get("monitor_fail_since"),
                  svc.get("monitor_alerted") or 0, _grace_seconds(), now_dt, quiet=quiet, hold=hold)
 

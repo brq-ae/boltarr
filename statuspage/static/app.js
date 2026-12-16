@@ -24,7 +24,8 @@ let MAINT_SIG = null;      // last-rendered maintenance payload; skip rebuilds w
 let BRAND = {};            // current branding settings
 let DISP = {};             // display settings (uptime_window, bar_period)
 let ITEMS = [];            // current items [{key,name}] for maintenance targeting
-let EV_AUTO = false;       // event modal is in automated-maintenance mode
+let EV_AUTO = false;       // retired (Boltarr Bundle 3): always false
+let OLD_AUTO = 0;          // old automated windows still in the database (unused)
 
 const SEV = { info: "Info", maintenance: "Maintenance", critical: "Critical" };
 const WD = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];  // Mon=0 (matches backend)
@@ -313,6 +314,7 @@ function renderAdmin(d){
   CSRF = d.csrf || "";
   ANN = d.announcements_all || [];
   EV = d.events_all || [];
+  OLD_AUTO = d.old_automated || 0;
   ITEMS = ["services","hosts","networking"].flatMap(s => (d[s] || []).map(x => ({ key:x.key, name:x.name })));
   TZ = d.timezone || "UTC";
   BRAND = d.branding || {};
@@ -341,8 +343,6 @@ function renderAdmin(d){
     : '<div class="muted">No announcements yet.</div>';
 
   const evAnnounce = EV.filter(e => e.on_calendar);
-  const evAuto = EV.filter(e => !e.on_calendar);
-  const nameOf = k => (ITEMS.find(i => i.key === k) || {}).name || k;
   const evActions = e =>
     `<div class="ann-item-actions">
        <button class="btn small" data-etoggle="${e.id}">${e.enabled ? "Disable" : "Enable"}</button>
@@ -354,13 +354,6 @@ function renderAdmin(d){
          <div class="ann-when">${esc(e.summary)}${e.next ? " · next " + esc(e.next) : ""}</div></div>
        ${evActions(e)}</div>`).join("")
     : '<div class="muted">No maintenance events yet.</div>';
-  const autoRows = evAuto.length ? evAuto.map(e => {
-    const covers = (e.affects || "").split(",").filter(Boolean).map(nameOf).join(", ");
-    return `<div class="ann-item"><span class="chip sev-maintenance">Auto</span>
-       <div class="ann-meta"><div class="ann-item-title">${esc(covers || "—")}${e.enabled ? "" : ' <span class="muted">(disabled)</span>'}</div>
-         <div class="ann-when">${esc(e.summary)}</div></div>
-       ${evActions(e)}</div>`; }).join("")
-    : '<div class="muted">No automated windows yet. Add one to relabel a recurring backup dip as maintenance.</div>';
 
   const cf = (key, label) =>
     `<label class="color-fld">${label}<span class="color-pair">` +
@@ -416,17 +409,17 @@ function renderAdmin(d){
       <div class="ann-list">${annRows}</div>
     </div></details>
     <details class="acc"><summary>Maintenance schedule</summary><div class="acc-body">
+      <p class="muted acc-hint">Announcements for visitors (e.g. "Internet provider works on Tuesday"). To pause Boltarr's
+        alerts and show services as in maintenance, plan it in <strong>Boltarr → Services → 🗓 Maintenance</strong> —
+        it can repeat, and it shows here by itself.</p>
+      ${OLD_AUTO ? `<p class="old-auto-note" role="status">${OLD_AUTO} old automated-maintenance window${OLD_AUTO === 1 ? " is" : "s are"} no longer used.
+        Re-create ${OLD_AUTO === 1 ? "it" : "them"} in Boltarr → Services → 🗓 Maintenance.</p>` : ""}
       <div class="tz-row">Times in <strong>${esc(TZ)}</strong> · now ${esc(tzNowStr())}
         <button class="btn small" id="tzEdit">Change zone</button></div>
       <div class="ann-admin-actions"><button class="btn small" id="evNew">+ New event</button></div>
       <div class="ann-list">${evRows}</div>
     </div></details>
-    <details class="acc"><summary>Automated maintenance</summary><div class="acc-body">
-      <p class="muted acc-hint">Recurring expected downtime (e.g. a nightly backup). Never shown on the public calendar — while it's happening it just paints the covered services' dip <strong>amber</strong> instead of red. The downtime still counts toward uptime; only its reason is labelled. If it runs past the window, the overrun stays red.</p>
-      <div class="tz-row">Times in <strong>${esc(TZ)}</strong> · now ${esc(tzNowStr())}</div>
-      <div class="ann-admin-actions"><button class="btn small" id="autoNew">+ Add window</button></div>
-      <div class="ann-list">${autoRows}</div>
-      <div class="acc-sub">Past incidents</div>
+    <details class="acc"><summary>Past incidents</summary><div class="acc-body">
       <p class="muted acc-hint">Hides every resolved incident up to now (an ongoing one stays; new ones still appear). Boltarr keeps its own history — this only clears the page's list.</p>
       <div class="ann-admin-actions"><button class="btn small danger" id="incClear">Clear past incidents</button></div>
     </div></details>`;
@@ -438,7 +431,6 @@ function renderAdmin(d){
   $("allPrivate").addEventListener("click", () => setVisibility({ services:"private", hosts:"private", networking:"private" }));
   $("annNew").addEventListener("click", () => openAnnModal(null));
   $("evNew").addEventListener("click", () => openEventModal(null, false));
-  $("autoNew").addEventListener("click", () => openEventModal(null, true));
   $("incClear").addEventListener("click", clearIncidents);
   $("tzEdit").addEventListener("click", changeTimezone);
   $("brandSave").addEventListener("click", saveBranding);
@@ -591,7 +583,7 @@ function showRecFields(rec){
 }
 function openEventModal(id, auto){
   EV_EDIT = id; const e = (id != null) ? EV.find(x => x.id === id) : null;
-  EV_AUTO = (e != null) ? !e.on_calendar : !!auto;
+  EV_AUTO = false;
   $("evModalTitle").textContent = (e ? "Edit " : "New ") + (EV_AUTO ? "automated window" : "maintenance event");
   $("evErr").textContent = "";
   // Covers checklist (automated mode only) — target specific items by key.

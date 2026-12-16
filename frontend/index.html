@@ -438,6 +438,7 @@
           <div class="svc-subtabs">
             <button class="svc-subtab active" id="svcTabBtn-list" data-click="setSvcTab" data-args='["list"]'>List</button>
             <button class="svc-subtab" id="svcTabBtn-topology" data-lvl="i" data-click="setSvcTab" data-args='["topology"]'>Topology</button>
+            <button class="svc-subtab" id="svcTabBtn-maintenance" data-lvl="i" data-click="setSvcTab" data-args='["maintenance"]'>🗓 Maintenance</button>
           </div>
           <select id="svcHostFilter" class="search-input" style="max-width:170px;flex-shrink:0">
             <option value="">All hosts</option>
@@ -465,7 +466,6 @@
           </div>
           <div class="more-wrap"><button class="btn more-btn" data-click="toggleMoreMenu" title="More" aria-label="More">⋯</button><div class="col-menu"></div></div>
           <button class="btn btn-danger" id="svcDeleteBtn" style="font-size:11px;padding:5px 11px;flex-shrink:0;display:none" data-click="svcDeleteSelected">Delete selected</button>
-          <button class="btn" id="svcMaintBtn" data-lvl="i" style="font-size:11px;padding:5px 11px;flex-shrink:0" data-click="openMaintModal" title="Plan maintenance ahead: no alerts while it runs, shown on the status page">🗓 Maintenance</button>
           <button class="btn" data-lvl="i" style="font-size:11px;padding:5px 11px;flex-shrink:0" data-click="openBulkAddContainers">⊕ Bulk</button>
           <button class="btn btn-primary" style="font-size:11px;padding:5px 11px;flex-shrink:0" data-click="openAddService">+ Service</button>
         </div>
@@ -503,6 +503,16 @@
             </span>
           </div>
           <div id="svcTopoCanvas" style="flex:1;min-height:0"></div>
+        </div>
+        <!-- Bundle 3: Services → Maintenance (the planning form stays a pop-up) -->
+        <div id="svc-panel-maintenance" style="display:none">
+          <div class="maint-page-head">
+            <p class="maint-intro">Plan work ahead. While it runs, Boltarr pauses the services it covers (no alerts, no
+              downtime counted) and holds the devices' "went offline" alerts. Anything still down when it ends alerts as usual.
+              Public services and devices show it on the status page. Times in <b id="maintTz"></b>.</p>
+            <button class="btn btn-primary" data-click="maintNew">＋ Plan maintenance</button>
+          </div>
+          <div id="maintList"></div>
         </div>
       </div>
 
@@ -1800,6 +1810,12 @@
         </label>
       </div>
     </div>
+    <div class="form-row" id="svcQuietRow" data-lvl="i">
+      <label class="form-check">
+        <input type="checkbox" id="svcModalQuiet"> <span>🔕 Quiet — keep checking, but don't send instant alerts</span>
+      </label>
+      <div style="margin:2px 0 0 22px;font-size:11px;line-height:1.5;color:var(--text-2)">Uptime, Activity → Changes, the daily digest and the status page stay as they are. For a service that drops often and doesn't matter much.</div>
+    </div>
     <div class="form-row" id="svcModalPublicNameRow" style="display:none">
       <label>Public name <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
       <input type="text" id="svcModalPublicName" placeholder="Defaults to the service name">
@@ -1838,18 +1854,14 @@
 <!-- Planned maintenance (R-22) -->
 <div class="modal-overlay" id="maintModal">
   <div class="modal" style="width:640px">
-    <div class="modal-header"><span id="maintModalTitle">🗓 Planned maintenance</span>
-      <button class="icon-btn" data-click="closeMaintModal" title="Close">✕</button></div>
-    <div id="maintListView">
-      <p class="settings-hint" style="margin:0 0 12px">Plan work ahead. While it runs, Boltarr pauses the services it covers
-        (no alerts, no downtime counted) and holds the devices' "went offline" alerts. Anything still down when it ends
-        alerts as usual. Public services and devices show it on the status page. Times in <b id="maintTz"></b>.</p>
-      <div id="maintList"></div>
-      <div class="modal-actions">
-        <button class="btn btn-primary" data-click="maintNew">＋ Plan maintenance</button>
-      </div>
-    </div>
-    <div id="maintFormView" style="display:none">
+    <div class="modal-header"><span id="maintModalTitle" role="heading" aria-level="2">🗓 Plan maintenance</span>
+      <button class="icon-btn" data-click="closeMaintModal" title="Close" aria-label="Close">✕</button></div>
+    <div id="maintFormView">
+      <fieldset class="maint-scope" id="maintScope" hidden>
+        <legend>Change</legend>
+        <label><input type="radio" name="maintScope" value="one" checked> <span>This time only — <b id="maintScopeDate"></b></span></label>
+        <label><input type="radio" name="maintScope" value="all"> <span>Every time — <b id="maintScopeRule"></b></span></label>
+      </fieldset>
       <div class="form-row">
         <label>Title <span style="color:var(--text-3);font-weight:400;text-transform:none">(shown on the status page)</span></label>
         <input type="text" id="maintTitle" maxlength="100" placeholder="e.g. NAS disk upgrade">
@@ -1859,9 +1871,42 @@
         <textarea id="maintNote" maxlength="500" rows="2" placeholder="e.g. Files and photos are unavailable meanwhile"></textarea>
       </div>
       <div class="form-2col">
-        <div class="form-row"><label>Starts</label><input type="datetime-local" id="maintStarts"></div>
-        <div class="form-row"><label>Ends</label><input type="datetime-local" id="maintEnds"></div>
+        <div class="form-row"><label for="maintStarts">Starts</label><input type="datetime-local" id="maintStarts"></div>
+        <div class="form-row"><label for="maintEnds">Ends</label><input type="datetime-local" id="maintEnds"></div>
       </div>
+      <details class="maint-repeat" id="maintRepeatBox">
+        <summary>Repeats: <b id="maintRepeatSummary">never</b></summary>
+        <div class="form-row">
+          <label for="maintRepKind">Repeats</label>
+          <select id="maintRepKind" data-change="maintRepeatChanged">
+            <option value="">Never (just this once)</option>
+            <option value="weekly">Every week on…</option>
+            <option value="monthly_date">Every month on day…</option>
+            <option value="monthly_nth">Every month on the… (e.g. first Sunday)</option>
+          </select>
+        </div>
+        <fieldset class="maint-days" id="maintRepWeekly" hidden data-change="maintRepeatChanged">
+          <legend>Days</legend><label class="maint-day"><input type="checkbox" name="maintRepDay" value="0"> Mon</label><label class="maint-day"><input type="checkbox" name="maintRepDay" value="1"> Tue</label><label class="maint-day"><input type="checkbox" name="maintRepDay" value="2"> Wed</label><label class="maint-day"><input type="checkbox" name="maintRepDay" value="3"> Thu</label><label class="maint-day"><input type="checkbox" name="maintRepDay" value="4"> Fri</label><label class="maint-day"><input type="checkbox" name="maintRepDay" value="5"> Sat</label><label class="maint-day"><input type="checkbox" name="maintRepDay" value="6"> Sun</label>
+        </fieldset>
+        <div class="form-row" id="maintRepMonthDay" hidden>
+          <label for="maintRepDayNum">Day of the month</label>
+          <input type="number" id="maintRepDayNum" min="1" max="31" value="1" style="max-width:90px" data-input="maintRepeatChanged">
+          <span class="maint-dim">Past the month's end (e.g. 31 in February) = its last day</span>
+        </div>
+        <div class="form-2col" id="maintRepNth" hidden>
+          <div class="form-row"><label for="maintRepNthNum">Which</label>
+            <select id="maintRepNthNum" data-change="maintRepeatChanged"><option value="1">First</option><option value="2">Second</option>
+              <option value="3">Third</option><option value="4">Fourth</option><option value="-1">Last</option></select></div>
+          <div class="form-row"><label for="maintRepNthDay">Day</label>
+            <select id="maintRepNthDay" data-change="maintRepeatChanged"><option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option><option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option></select></div>
+        </div>
+        <div class="form-row" id="maintRepUntilRow" hidden>
+          <label for="maintRepUntil">Until <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional — leave empty to keep repeating)</span></label>
+          <input type="date" id="maintRepUntil" style="max-width:180px" data-change="maintRepeatChanged">
+        </div>
+        <p class="maint-dim" id="maintRepHint" hidden>The start sets the time of day and the first date; the end sets how long each run lasts.
+          Each run lasts exactly that long, even on the nights the clocks change.</p>
+      </details>
       <div class="form-2col maint-pickers">
         <div class="form-row">
           <label>Devices <span style="color:var(--text-3);font-weight:400;text-transform:none">(all their services)</span>
@@ -1878,7 +1923,7 @@
       <p class="settings-hint" id="maintActiveHint" style="display:none;margin:2px 0 10px">In progress: you can change the title,
         note and end. What it covers stays as it was when it started.</p>
       <div class="modal-actions">
-        <button class="btn" data-click="maintCancelForm">Back</button>
+        <button class="btn" data-click="maintCancelForm">Cancel</button>
         <button class="btn btn-primary" data-click="maintSave">Save</button>
       </div>
     </div>
@@ -2138,6 +2183,10 @@
         <span id="svcDetailMonitorText" style="font-size:11px;color:var(--text-3)">monitoring off</span>
       </div>
       <button class="btn-ghost btn-pause" id="svcDetailPauseBtn" data-click="svcDetailPause" hidden><span class="pause-ico"></span>Pause…</button>
+      <div class="alerts-off-line" id="svcDetailQuiet" hidden><span aria-hidden="true">🔕</span> Quiet — checked, but no instant alerts (change it in ✎ Edit)</div>
+      <div id="svcDetailMaintNext"></div>
+      <button class="btn maint-plan-btn" id="svcDetailMaintBtn" data-lvl="i" style="font-size:11px;padding:4px 10px;margin-top:6px"
+              data-click="maintPlanFor">🗓 Plan maintenance for this</button>
     </div>
     <div class="svc-detail-field" data-needs="sp">
       <label>Public status page</label>

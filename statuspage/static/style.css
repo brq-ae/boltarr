@@ -245,3 +245,5 @@ body.has-stripe .svc::before,body.has-stripe .agenda-item::before{
   .inc-tag{flex-basis:100%;padding-left:16px}
   .inc-meta{flex-basis:100%;padding-left:16px;white-space:normal}
 }
+
+.old-auto-note { margin: 8px 0; padding: 8px 10px; border-left: 3px solid var(--amber, #f0b429); font-size: 13px; }

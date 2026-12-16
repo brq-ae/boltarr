@@ -404,6 +404,31 @@ def init_db(path=None):
             )""",
             # the window that paused this service (cleared when you change it by hand)
             "ALTER TABLE services ADD COLUMN maint_window_id INTEGER",
+            "ALTER TABLE services ADD COLUMN alerts_quiet INTEGER NOT NULL DEFAULT 0",   # Bundle 3 (R-19) 🔕 quiet
+            # Bundle 3 (R-24): repeating maintenance. The rule lives here; tick() keeps real
+            # maintenance_windows rows for the next 35 days (series_id + occurrence_date).
+            """CREATE TABLE IF NOT EXISTS maintenance_series (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                title        TEXT NOT NULL,
+                note         TEXT NOT NULL DEFAULT '',
+                start_time   TEXT NOT NULL,                -- HH:MM, local wall clock (Settings timezone)
+                duration_min INTEGER NOT NULL,             -- end = start + this (safe across clock changes)
+                recurrence   TEXT NOT NULL,                -- weekly | monthly_date | monthly_nth
+                weekdays     TEXT NOT NULL DEFAULT '',     -- weekly: '0,6' (Mon=0)
+                month_day    INTEGER,                      -- monthly_date: 1-31 (past the month's end = its last day)
+                nth          INTEGER,                      -- monthly_nth: 1-4, -1 = last
+                nth_weekday  INTEGER,                      -- monthly_nth: 0-6 (Mon=0)
+                starts_on    TEXT NOT NULL,                -- first local date it may run
+                until_date   TEXT,                         -- last local date it may run (NULL = no end)
+                service_ids  TEXT NOT NULL DEFAULT '[]',
+                host_ids     TEXT NOT NULL DEFAULT '[]',
+                skips        TEXT NOT NULL DEFAULT '[]',   -- local dates skipped once (never re-created)
+                created_at   TEXT DEFAULT (datetime('now'))
+            )""",
+            "ALTER TABLE maintenance_windows ADD COLUMN series_id INTEGER",
+            "ALTER TABLE maintenance_windows ADD COLUMN occurrence_date TEXT",
+            "ALTER TABLE maintenance_windows ADD COLUMN detached INTEGER NOT NULL DEFAULT 0",   # changed "this time only"
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_maint_occurrence ON maintenance_windows(series_id, occurrence_date)",
             # S-35: SSH key installs that report back (ssh_deploy.py). Small settings of the
             # install itself (ssh_tag = the random mark on lines Boltarr writes).
             "CREATE TABLE IF NOT EXISTS app_meta (k TEXT PRIMARY KEY, v TEXT)",

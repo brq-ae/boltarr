@@ -675,3 +675,43 @@ def test_checks_keep_their_interval_when_a_round_is_slow(monkeypatch):
             t.join(5)
     gaps = [b - a for a, b in zip(swept, swept[1:])]
     assert len(swept) >= 3 and all(g < 2.6 for g in gaps), gaps
+
+
+# ── Bundle 3 (R-19): 🔕 quiet services ───────────────────────────────────────
+
+def _set_quiet(client, sid, on):
+    r = client.put(f"/api/services/{sid}", json={"alerts_quiet": on})
+    assert r.status_code == 200 and r.json()["alerts_quiet"] == (1 if on else 0), r.text
+
+
+def test_quiet_service_sends_nothing_and_queues_nothing(client, svc, monkeypatch, no_grace, quiet):
+    sent = fake_ntfy(monkeypatch)
+    sid = svc(ip="10.27.3.10")
+    _set_quiet(client, sid, True)
+    _run(sid, "down")
+    _run(sid, "up")
+    assert sent == []
+    with get_conn() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM alert_queue").fetchone()[0] == 0
+        assert [r[0] for r in conn.execute("SELECT status FROM monitor_events WHERE service_id=? ORDER BY id",
+                                           (sid,))][-2:] == ["down", "up"]          # history still recorded
+
+
+def test_quiet_turned_on_mid_outage_still_sends_its_back_up(client, svc, monkeypatch, no_grace, quiet):
+    sent = fake_ntfy(monkeypatch)
+    sid = svc(ip="10.27.3.11")
+    _run(sid, "down")                                          # "down" went out
+    _set_quiet(client, sid, True)
+    _run(sid, "up")
+    assert [m["title"] for m in sent] == ["Demo web is down", "Demo web recovered"]   # never a down without its up
+
+
+def test_quiet_turned_off_while_down_alerts_now(client, svc, monkeypatch, no_grace, quiet):
+    sent = fake_ntfy(monkeypatch)
+    sid = svc(ip="10.27.3.12")
+    _set_quiet(client, sid, True)
+    _run(sid, "down")
+    assert sent == []
+    _set_quiet(client, sid, False)
+    _run(sid, "down")
+    assert [m["title"] for m in sent] == ["Demo web is down"]

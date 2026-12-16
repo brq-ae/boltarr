@@ -383,6 +383,9 @@ async function resetAllUptime() {
 
 // The panel's monitor row from the service: tick box, dot + label, Pause button.
 function setSvcDetailMonState(s) {
+  document.getElementById("svcDetailQuiet").hidden = !s.alerts_quiet;
+  document.getElementById("svcDetailMaintNext").innerHTML = maintNextFor("svc", s.id);           // Bundle 3
+  document.getElementById("svcDetailMaintBtn").dataset.args = JSON.stringify(["svc", s.id]);
   document.getElementById("svcDetailMonitored").checked = !!s.monitored;
   document.getElementById("svcDetailPauseBtn").hidden = !s.monitored;
   const sw = document.getElementById("svcDetailMonSwitch");

@@ -69,9 +69,13 @@ function renderAlertsOffSummary() {
   const el = document.getElementById("alertsOffSummary");
   if (!el) return;
   const n = (typeof allHosts !== "undefined" ? allHosts : []).filter(h => alertsOff(h).length).length;
-  el.hidden = !n;
-  el.innerHTML = n ? `<span aria-hidden="true">🔕</span> ${n} device${n === 1 ? " has" : "s have"} some alerts turned off.
-    <button type="button" class="btn" data-click="showAlertsOffHosts">Show ${n === 1 ? "it" : "them"}</button>` : "";
+  const q = (typeof allServices !== "undefined" ? allServices : []).filter(s => s.alerts_quiet).length;   // Bundle 3
+  el.hidden = !n && !q;
+  const parts = [n ? `${n} device${n === 1 ? " has" : "s have"} some alerts turned off` : "",
+                 q ? `${q} service${q === 1 ? " is" : "s are"} quiet (no instant alerts)` : ""].filter(Boolean);
+  el.innerHTML = (n || q) ? `<span aria-hidden="true">🔕</span> ${parts.join("; ")}.
+    ${n ? `<button type="button" class="btn" data-click="showAlertsOffHosts">Show ${n === 1 ? "the device" : "the devices"}</button>` : ""}
+    ${q ? `<button type="button" class="btn" data-click="setTab" data-args='["services"]'>Show Services</button>` : ""}` : "";
 }
 function showAlertsOffHosts() {
   setTab("hosts");

@@ -387,6 +387,7 @@ function openEditService(id) {
   svcCheckTypeChanged();
   document.getElementById("svcModalMonitored").checked = !!s.monitored;
   svcModalMonitorToggled();
+  document.getElementById("svcModalQuiet").checked = !!s.alerts_quiet;
   document.getElementById("svcModalPublic").checked    = !!s.public;
   needsInUse(document.getElementById("svcModalPublic"), s.public);
   document.getElementById("svcModalPublicName").value  = s.public_name || "";
@@ -415,6 +416,7 @@ function openAddService(presetIp) {
   svcCheckTypeChanged();
   document.getElementById("svcModalMonitored").checked = false;
   svcModalMonitorToggled();
+  document.getElementById("svcModalQuiet").checked = false;
   document.getElementById("svcModalPublic").checked    = false;
   needsInUse(document.getElementById("svcModalPublic"), false);
   document.getElementById("svcModalPublicName").value  = "";
@@ -498,6 +500,7 @@ async function saveServiceModal() {
   const containerIp = document.getElementById("svcContainerIp").value.trim();
   const codes       = document.getElementById("svcCodes").value.trim();
   const monitored   = document.getElementById("svcModalMonitored").checked;
+  const quiet       = document.getElementById("svcModalQuiet").checked;
   const isPublic    = document.getElementById("svcModalPublic").checked;
   const publicName  = document.getElementById("svcModalPublicName").value.trim();
   if (!name) return formMsg("svcName", "Enter a name for the service.");
@@ -508,7 +511,7 @@ async function saveServiceModal() {
       const svc = await api("PUT", `/api/services/${editId}`, {
         name, description: desc, port, protocol: proto, status, url,
         check_type: checkType, container_ip: containerIp,   // "" clears the override
-        accepted_codes: codes || null,
+        accepted_codes: codes || null, alerts_quiet: quiet,
         host_ip: document.getElementById("svcHostIp").value // allow moving to another host
       });
       svcId = parseInt(editId);
@@ -520,6 +523,7 @@ async function saveServiceModal() {
         check_type: checkType, container_ip: containerIp || null, accepted_codes: codes || null
       });
       svcId = svc.id;
+      if (quiet) Object.assign(svc, await api("PUT", `/api/services/${svcId}`, { alerts_quiet: true }));
       allServices.push(svc);
       pickedContainerIp = null;
       localStorage.setItem("boltarr_last_svc_host", hostIp);
@@ -534,6 +538,7 @@ async function saveServiceModal() {
       await api("POST", `/api/services/${svcId}/public`, { enabled: isPublic, name: publicName });
       cur.public = isPublic ? 1 : 0; cur.public_name = publicName;
     }
+    levelInUse("quiet", allServices.some(s => s.alerts_quiet));
     renderServicesTable();
     closeServiceModal();
   } catch (e) { tell("Couldn't save the service", e.message); }
@@ -559,6 +564,7 @@ async function loadServicesData() {
   try { allServices = await api("GET", "/api/services"); } catch { allServices = []; }
   try { allDependencies = await api("GET", "/api/service-dependencies"); } catch { allDependencies = []; }
   levelInUse("deps", allDependencies.length > 0);
+  levelInUse("quiet", allServices.some(s => s.alerts_quiet));    // Bundle 3: a quiet service shows its switch at Basic
   populateSvcHostFilter();
   scheduleSvcResumeRefresh();
 }
@@ -630,7 +636,7 @@ function renderServicesTable() {
       <td class="td-check"><input type="checkbox" class="svc-checkbox" data-id="${s.id}" style="accent-color:var(--accent)" data-stop data-change="svcUpdateBulkBtn"></td>
       <td class="col-svc-icon" style="padding:6px 8px 6px 16px">${svcIconHTML(s.name, 28)}</td>
       <td>
-        <div style="font-size:12px;font-weight:500" class="svc-mon-cell">${monDotHTML(s)}<span class="svc-name-txt">${escHtml(s.name)}</span>${svcHostDownTag(s)}${svcEditPencil(s.id,'name')}</div>
+        <div style="font-size:12px;font-weight:500" class="svc-mon-cell">${monDotHTML(s)}<span class="svc-name-txt">${escHtml(s.name)}</span>${s.alerts_quiet ? `<span class="alert-off" aria-hidden="true" title="Quiet: no instant alerts"> 🔕</span><span class="sr-only">, quiet: no instant alerts</span>` : ""}${svcHostDownTag(s)}${svcEditPencil(s.id,'name')}</div>
         <div class="svc-desc-line">${s.description ? `<span class="svc-desc-txt">${escHtml(s.description)}</span>` : '<span class="note-add">＋ description</span>'}${svcEditPencil(s.id,'description')}</div>
       </td>
       <td class="svc-host-cell col-svc-host">
@@ -867,8 +873,15 @@ function setSvcTab(tab) {
   navNote();
   document.getElementById("svc-panel-list").style.display      = tab === "list"     ? ""     : "none";
   document.getElementById("svc-panel-topology").style.display  = tab === "topology" ? "flex" : "none";
+  document.getElementById("svc-panel-maintenance").style.display = tab === "maintenance" ? "" : "none";
   document.getElementById("serviceFilter").style.display       = tab === "list"     ? ""     : "none";
   document.getElementById("serviceCount").style.display        = tab === "list"     ? ""     : "none";
+  // Bundle 3: the list's own tools don't belong on the Maintenance tab
+  document.querySelectorAll("#panel-services .svc-toolbar > :not(.svc-subtabs)").forEach(el =>
+    el.classList.toggle("maint-hide", tab === "maintenance"));
+  if (tab === "maintenance") { stopMonitorPolling(); loadMaintTab(); }
+  else if (document.getElementById("panel-services").classList.contains("active")) startMonitorPolling();
+  renderMaintBanner?.();
   document.querySelectorAll("#panel-services .svc-subtab").forEach(b => b.classList.remove("active"));
   document.getElementById(`svcTabBtn-${tab}`)?.classList.add("active");
   levelVisit(document.getElementById(`svcTabBtn-${tab}`));

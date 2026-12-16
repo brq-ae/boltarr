@@ -47,7 +47,7 @@ const moreOf = (w, sel) => w.document.querySelector(sel).parentElement.querySele
   check(!hidden($("#connectBtn")) && !hidden($("#undoMoveBtn")), "Basic: ◎ Link and ↶ Undo show");
   check(hidden($("#multiConnBtn")) && hidden($("#vlanBtn")), "Basic: Multi-Link and VLANs hidden (no VLANs)");
   // Services
-  check(hidden($("#svcMaintBtn")) && hidden($('[data-click="openBulkAddContainers"]')), "Basic: Maintenance (none planned) and Bulk hidden");
+  check(hidden($("#svcTabBtn-maintenance")) && hidden($('[data-click="openBulkAddContainers"]')), "Basic: Maintenance (none planned) and Bulk hidden");
   check(!hidden($('[data-click="openAddService"]')) && !hidden($("#svcColMenuBtn")), "Basic: + Service and Columns show");
   // Scans
   check(hidden($("#scanPorts")) && hidden($("#scanSv")) && hidden($("#scanTiming")), "Basic: Run hides Ports, Options, Timing");
@@ -84,7 +84,7 @@ const moreOf = (w, sel) => w.document.querySelector(sel).parentElement.querySele
   check(hidden($('#scansWrap [data-click="deleteScanRun"]')), "Basic: Scan Log is view only (no ✕)");
   w.setViewLevel("intermediate");
   check(!hidden($('#scansWrap [data-click="deleteScanRun"]')) && hidden($(".scan-checkbox")), "Intermediate: ✕ per run shows; bulk select still hidden");
-  check(!hidden($('[data-click="clearChanges"]')) && !hidden($("#svcMaintBtn")) && !hidden($('[data-click="openBulkAddContainers"]')),
+  check(!hidden($('[data-click="clearChanges"]')) && !hidden($("#svcTabBtn-maintenance")) && !hidden($('[data-click="openBulkAddContainers"]')),
     "Intermediate: Clear all, Maintenance and Bulk show");
   check(hidden($("#multiConnBtn")) && hidden($("#vlanBtn")), "Intermediate: Multi-Link and VLANs still hidden");
   w.setViewLevel("advanced");
@@ -122,9 +122,9 @@ const moreOf = (w, sel) => w.document.querySelector(sel).parentElement.querySele
   // In use: VLANs and maintenance windows
   ({ w, d, D, hidden, $ } = await boot("basic", { vlans: [{ id: 1, tag: 10, name: "Demo", color: "#888" }], windows: [{ id: 1, state: "planned" }] }));
   check(!hidden($("#vlanBtn")) && $("#vlanBtn .lvl-tag")?.getAttribute("aria-label")?.startsWith("Advanced"), "Basic: VLANs shows once a VLAN exists, tagged");
-  check(!hidden($("#svcMaintBtn")) && $("#svcMaintBtn .lvl-tag")?.getAttribute("aria-label")?.startsWith("Intermediate"), "Basic: Maintenance shows while a window is planned, tagged");
+  check(!hidden($("#svcTabBtn-maintenance")) && $("#svcTabBtn-maintenance .lvl-tag")?.getAttribute("aria-label")?.startsWith("Intermediate"), "Basic: Maintenance shows while a window is planned, tagged");
   ({ w, d, D, hidden, $ } = await boot("basic", { windows: [{ id: 1, state: "done" }] }));
-  check(hidden($("#svcMaintBtn")), "Basic: only finished windows → Maintenance stays hidden");
+  check(hidden($("#svcTabBtn-maintenance")), "Basic: only finished windows → Maintenance stays hidden");
 
   // Advanced: no ⋯ anywhere, all rare buttons in place
   ({ w, d, D, hidden, $ } = await boot("advanced"));

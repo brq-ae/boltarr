@@ -133,7 +133,8 @@ const _IN_USE = {
   deps:      { sel: "#svcTabBtn-topology",                   from: "basic" },        // a dependency exists
   dhcp:      { sel: "#hostsTabBtn-iphistory, #setIphCard",   from: "intermediate" }, // a subnet has a DHCP range
   vlans:     { sel: "#vlanBtn",                              from: "basic" },        // a VLAN exists
-  maint:     { sel: "#svcMaintBtn",                          from: "basic" },        // a maintenance window is planned or running
+  maint:     { sel: "#svcTabBtn-maintenance",                from: "basic" },        // a maintenance window or series exists
+  quiet:     { sel: "#svcQuietRow",                          from: "basic" },        // a service is quiet (Bundle 3, R-19)
   proxy:     { sel: "#loginProxyPart",                       from: "basic" },        // a login service in front is trusted
   frames:    { sel: "#setSecuritySection",                   from: "basic" },        // a dashboard is allowed to frame Boltarr
   apikeys:   { sel: "#setApiKeysSection",                    from: "basic" },        // an API key exists (S-26)
@@ -174,7 +175,7 @@ function levelTag(own) {
 async function _loadLevelInUse() {
   try { levelInUse("sshkeys",   (await api("GET", "/api/ssh-keys")).length > 0); } catch (_) {}
   try { levelInUse("schedules", (await api("GET", "/api/scan-schedules")).length > 0); } catch (_) {}
-  try { levelInUse("maint", ((await api("GET", "/api/maintenance-windows")).windows || []).some(w => w.state !== "done")); } catch (_) {}
+  try { await loadMaintWindows(); } catch (_) {}            // also the panels' "Next maintenance" line
 }
 
 // Table columns per level. The level only sets defaults: a column you tick or untick
@@ -454,7 +455,7 @@ const LEVEL_FEATURES = [
   // Buttons and windows
   { name: "VLANs", words: "vlan network segments", at: "#vlanBtn", go: () => { setTab("topology"); openVlanPanel(); } },
   { name: "Multi-Link", words: "link several devices connections", at: "#multiConnBtn", go: () => setTab("topology"), show: true },
-  { name: "Planned maintenance", words: "maintenance window downtime", at: "#svcMaintBtn", go: () => { setTab("services"); setSvcTab("list"); openMaintModal(); } },
+  { name: "Planned maintenance", words: "maintenance window downtime", at: "#svcTabBtn-maintenance", go: () => openMaintModal() },
   { name: "Bulk add containers", words: "bulk import docker containers services", at: '[data-click="openBulkAddContainers"]', go: () => { setTab("services"); setSvcTab("list"); openBulkAddContainers(); } },
   { name: "Clear all changes", words: "delete changes history feed", at: '[data-click="clearChanges"]', go: () => { setTab("activity"); setActTab("changes"); }, show: true },
   { name: "Delete scans from the Scan Log", words: "scan log select remove", lvl: "i", go: () => { setTab("scans"); setScanTab("history"); _found(document.getElementById("scan-panel-history"), true); } },

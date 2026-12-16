@@ -668,7 +668,7 @@ function setTab(name) {
   if (name === "activity")  window.loadActivity?.();
 
   // Live monitor dots only need refreshing while the Services tab is open
-  if (name === "services") startMonitorPolling();
+  if (name === "services" && currentSvcTab !== "maintenance") startMonitorPolling();
   else stopMonitorPolling();
   navNote();
 }
@@ -681,7 +681,7 @@ function setTab(name) {
 const NAV = {
   topology: {}, hierarchy: {}, subnets: {}, sshkeys: {}, search: {},
   hosts:    { subs: { list: "List", iphistory: "IP History" }, cur: () => currentHostsTab, set: t => setHostsTab(t) },
-  services: { subs: { list: "List", topology: "Topology" }, cur: () => currentSvcTab, set: t => setSvcTab(t) },
+  services: { subs: { list: "List", topology: "Topology", maintenance: "Maintenance" }, cur: () => currentSvcTab, set: t => setSvcTab(t) },
   scans:    { subs: { run: "Run", schedules: "Schedules", history: "Scan Log" }, cur: () => currentScanTab, set: t => setScanTab(t) },
   activity: { subs: { changes: "Changes", problems: "Problems" }, cur: () => currentActTab, set: t => setActTab(t) },
   settings: { subs: { general: "General", alerts: "Alerts", monitoring: "Monitoring", statuspage: "Status page",
@@ -738,6 +738,14 @@ function navApply(hash) {
   _navTitle();
 }
 window.addEventListener("popstate", () => {
+  // Bundle 3: Back closes a pop-up window first (its own Cancel/close runs), page stays put
+  const openWin = [...document.querySelectorAll(".modal-overlay.open")].filter(m => m.id !== "askModal").pop();
+  if (openWin) {
+    try { history.pushState(null, "", navCurrent()); } catch (_) {}
+    (openWin.querySelector('[data-click^="close"]') || openWin.querySelector('[data-click*="Cancel"]'))?.click();
+    if (openWin.classList.contains("open")) dialogClose(openWin);
+    return;
+  }
   const p = navParse(location.hash) || { page: _NAV_DEFAULT };
   // Unsaved Settings: put the Settings step back at once (address = screen), then ask
   if (!_navLeaveOk && p.page !== "settings" && typeof settingsDirty !== "undefined" && settingsDirty

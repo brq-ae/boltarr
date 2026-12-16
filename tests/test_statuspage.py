@@ -258,3 +258,61 @@ def test_push_now_uses_the_posted_settings_without_saving(client, monkeypatch):
         assert r.status_code == 409                               # the saved token stays at its address
     finally:
         cfg = config.get_config(); cfg["statuspage"] = old; config.save_config(cfg)
+
+
+# ── Boltarr Bundle 3 (R-25): the old automated-maintenance windows are retired ──
+def _old_window(sp, key):
+    """An automated window as the old admin panel saved it (on_calendar=0, affects set) —
+    every day, all day, so it would cover 'now' if it were still used."""
+    with sp.mod._db() as c:
+        c.execute("INSERT INTO events (title, body, severity, recurrence, start_time, end_time, weekdays, "
+                  "affects, on_calendar, enabled) VALUES ('Automated maintenance','','maintenance','weekly',"
+                  "'00:00','23:59','0,1,2,3,4,5,6',?,0,1)", (key,))
+        c.commit()
+        return c.execute("SELECT MAX(id) FROM events").fetchone()[0]
+
+
+def test_old_automated_windows_are_kept_but_never_used(sp):
+    sp.mod.set_visibility({"services": "public"})
+    oid = _old_window(sp, "svc-41")
+    try:
+        _push(sp, {"services": [{"key": "svc-41", "name": "Demo backup", "status": "down",
+                                 "incidents": [{"key": "svc-41", "start": _hours(-0.5), "ongoing": True}]}]})
+        sp.post("/logout")
+        d = sp.get("/data").json()
+        item = d["services"][0]
+        assert not item.get("maintenance") and not item["incidents"][0].get("maintenance")   # no amber any more
+        month = datetime.now(timezone.utc).strftime("%Y-%m")
+        days = sp.get(f"/api/calendar?month={month}").json()["days"]
+        assert not any("Automated" in e["title"] for evs in days.values() for e in evs)     # never on the calendar
+        csrf = _admin(sp)
+        d = sp.get("/data").json()
+        assert d["old_automated"] >= 1 and all(e["id"] != oid for e in d["events_all"])     # listed as a note only
+        r = sp.put(f"/api/events/{oid}", json={"title": "Revived", "recurrence": "once", "once_date": "2027-01-01",
+                                               "start_time": "01:00", "end_time": "02:00"}, headers={"X-CSRF": csrf})
+        assert r.status_code == 404                                                          # can't be brought back
+        with sp.mod._db() as c:
+            assert c.execute("SELECT affects FROM events WHERE id=?", (oid,)).fetchone()[0] == "svc-41"   # kept (rollback)
+    finally:
+        with sp.mod._db() as c:
+            c.execute("DELETE FROM events WHERE id=?", (oid,))
+            c.commit()
+        sp.post("/logout")
+
+
+def test_new_events_can_no_longer_be_automated(sp):
+    csrf = _admin(sp)
+    r = sp.post("/api/events", json={"title": "", "affects": ["svc-1"], "on_calendar": False, "recurrence": "once",
+                                     "once_date": "2027-01-01", "start_time": "01:00", "end_time": "02:00"},
+                headers={"X-CSRF": csrf})
+    assert r.status_code == 400                                    # a title is needed: it's an announcement now
+    r = sp.post("/api/events", json={"title": "ISP works", "affects": ["svc-1"], "on_calendar": False,
+                                     "recurrence": "once", "once_date": "2027-01-01", "start_time": "01:00",
+                                     "end_time": "02:00"}, headers={"X-CSRF": csrf})
+    assert r.status_code == 200
+    with sp.mod._db() as c:
+        row = c.execute("SELECT affects, on_calendar FROM events WHERE title='ISP works'").fetchone()
+        assert tuple(row) == ("", 1)
+        c.execute("DELETE FROM events WHERE title='ISP works'")
+        c.commit()
+    sp.post("/logout")

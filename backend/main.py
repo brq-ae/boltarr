@@ -14,7 +14,7 @@ import copy
 import tempfile
 import math
 import sqlite3 as _sqlite3
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -2302,6 +2302,7 @@ class ServiceUpdate(BaseModel):
     check_type:   Optional[str] = None
     host_ip:      Optional[str] = None   # move the service to another host
     accepted_codes: Optional[str] = None
+    alerts_quiet: Optional[bool] = None  # Bundle 3 (R-19): 🔕 keep checking, no instant alerts
 
     _codes = field_validator("accepted_codes")(lambda v: _valid_codes(v))
 
@@ -2376,6 +2377,8 @@ def update_service(svc_id: int, data: ServiceUpdate):
             fields["container_ip"] = data.container_ip.strip() or None
         if "check_type" in sent and data.check_type is not None:
             fields["check_type"] = data.check_type.strip().lower() or None
+        if "alerts_quiet" in sent and data.alerts_quiet is not None:
+            fields["alerts_quiet"] = 1 if data.alerts_quiet else 0
         _update_row(conn, "services", "id", svc_id, fields)
         conn.commit()
         row = conn.execute("""
@@ -2460,6 +2463,15 @@ def monitor_health():
 
 # ── Planned maintenance (R-22) ────────────────────────────────────────────────
 
+class MaintRepeatIn(BaseModel):         # Bundle 3 (R-24)
+    kind:        str                 # weekly | monthly_date | monthly_nth
+    weekdays:    list[int] = []      # weekly, Mon=0
+    month_day:   Optional[int] = None
+    nth:         Optional[int] = None    # 1-4, -1 = last
+    nth_weekday: Optional[int] = None
+    until:       Optional[str] = None    # "YYYY-MM-DD" (last date it may run)
+
+
 class MaintWindowIn(BaseModel):
     title:       str
     note:        str = ""
@@ -2467,6 +2479,7 @@ class MaintWindowIn(BaseModel):
     ends:        str
     service_ids: list[int] = []
     host_ids:    list[int] = []
+    repeat:      Optional[MaintRepeatIn] = None
 
 
 def _local_to_utc(text: str, what: str) -> datetime:
@@ -2486,7 +2499,7 @@ def _utc_to_local(iso: str) -> str:
     return (dt.astimezone(tz) if tz else dt.astimezone()).strftime("%Y-%m-%dT%H:%M")
 
 
-def _check_window(data: MaintWindowIn, active: bool) -> tuple:
+def _check_window(data: MaintWindowIn, active: bool, repeating: bool = False) -> tuple:
     title = data.title.strip()
     if not title:
         raise HTTPException(400, "Give the maintenance a title")
@@ -2498,7 +2511,7 @@ def _check_window(data: MaintWindowIn, active: bool) -> tuple:
     starts, ends = _local_to_utc(data.starts, "start"), _local_to_utc(data.ends, "end")
     if not active and ends <= starts:
         raise HTTPException(400, "The end must be after the start")
-    if ends <= datetime.now(timezone.utc):
+    if ends <= datetime.now(timezone.utc) and not repeating:
         raise HTTPException(400, "The end is already in the past")
     svc, hosts = sorted(set(data.service_ids)), sorted(set(data.host_ids))
     if not active and not svc and not hosts:
@@ -2526,6 +2539,67 @@ def _windows_out() -> list[dict]:
     return out
 
 
+def _series_out() -> list[dict]:
+    out = planned.list_series()
+    for s in out:
+        s["next_local"] = _utc_to_local(s["next_at"]) if s["next_at"] else None
+    return out
+
+
+def _maint_out(**extra) -> dict:
+    return {"windows": _windows_out(), "series": _series_out(), **extra}
+
+
+def _check_repeat(data: MaintWindowIn, existing: dict | None = None) -> dict:
+    """A repeating window's rule from the form (Bundle 3, R-24). The form's start gives the time of
+    day (and the first date), its end the length."""
+    title, note, _, _, svc, hosts = _check_window(data, active=False, repeating=True)
+    rp = data.repeat
+    try:
+        s_local, e_local = datetime.fromisoformat(data.starts.strip()), datetime.fromisoformat(data.ends.strip())
+    except ValueError:
+        raise HTTPException(400, "The start or end isn't a date and time")
+    minutes = int((e_local - s_local).total_seconds() // 60)
+    if minutes < 1:
+        raise HTTPException(400, "The end must be after the start")
+    if minutes > 7 * 24 * 60:
+        raise HTTPException(400, "A repeating window can last up to 7 days")
+    if rp.kind not in planned.RECURRENCES:
+        raise HTTPException(400, "Pick how it repeats")
+    rule = {"title": title, "note": note, "start_time": s_local.strftime("%H:%M"), "duration_min": minutes,
+            "recurrence": rp.kind, "weekdays": "", "month_day": None, "nth": None, "nth_weekday": None,
+            "starts_on": existing["starts_on"] if existing else s_local.date().isoformat(),
+            "until_date": None, "service_ids": svc, "host_ids": hosts}
+    if rp.kind == "weekly":
+        days = sorted({d for d in rp.weekdays if 0 <= d <= 6})
+        if not days:
+            raise HTTPException(400, "Tick at least one day of the week")
+        rule["weekdays"] = ",".join(map(str, days))
+    elif rp.kind == "monthly_date":
+        if not rp.month_day or not 1 <= rp.month_day <= 31:
+            raise HTTPException(400, "Pick a day of the month (1–31)")
+        rule["month_day"] = rp.month_day
+    else:
+        if rp.nth not in (1, 2, 3, 4, -1) or rp.nth_weekday is None or not 0 <= rp.nth_weekday <= 6:
+            raise HTTPException(400, "Pick which week and day of the month")
+        rule["nth"], rule["nth_weekday"] = rp.nth, rp.nth_weekday
+    if rp.until:
+        try:
+            until = date.fromisoformat(rp.until.strip())
+        except ValueError:
+            raise HTTPException(400, "The 'until' date isn't a date")
+        if until.isoformat() < rule["starts_on"]:
+            raise HTTPException(400, "The 'until' date is before the first run")
+        rule["until_date"] = until.isoformat()
+    gap = planned.shortest_gap_min(rule)
+    if gap is not None and minutes > gap:
+        raise HTTPException(400, "Each run would still be going when the next one starts — make it shorter "
+                                 "or repeat less often")
+    if not planned.series_dates(rule, max(date.fromisoformat(rule["starts_on"]), planned._today_local()), 430):
+        raise HTTPException(400, "This never happens in the next year — check the days and the 'until' date")
+    return rule
+
+
 @app.get("/api/maintenance-windows")
 def list_maintenance_windows():
     try:
@@ -2534,16 +2608,65 @@ def list_maintenance_windows():
         problems.resolve("monitor", "planned")
     except Exception as e:
         problems.note("monitor", "planned", "Planned maintenance couldn't start or end", str(e))
-    return {"windows": _windows_out()}
+    return _maint_out()
 
 
 @app.post("/api/maintenance-windows", status_code=201)
 def add_maintenance_window(data: MaintWindowIn):
+    if data.repeat:                                   # Bundle 3: a repeating series
+        sid = planned.save_series(None, _check_repeat(data))
+        planned.tick()
+        _push_soon()
+        return _maint_out(series_id=sid)
     title, note, starts, ends, svc, hosts = _check_window(data, active=False)
     wid = planned.save(None, title, note, starts, ends, svc, hosts)
     planned.tick()                # a window that starts now starts straight away
     _push_soon()
-    return {"id": wid, "windows": _windows_out()}
+    return _maint_out(id=wid)
+
+
+@app.put("/api/maintenance-series/{sid}")
+def edit_maintenance_series(sid: int, data: MaintWindowIn):
+    """"Every time": change the whole series (future runs that haven't started)."""
+    with get_conn() as conn:
+        cur = planned.get_series(conn, sid)
+    if not cur:
+        raise HTTPException(404, "Repeating maintenance not found")
+    if not data.repeat:
+        raise HTTPException(400, "Pick how it repeats")
+    planned.save_series(sid, _check_repeat(data, existing=cur))
+    planned.tick()
+    _push_soon()
+    return _maint_out()
+
+
+@app.delete("/api/maintenance-series/{sid}")
+def delete_maintenance_series(sid: int):
+    if not planned.delete_series(sid):
+        raise HTTPException(404, "Repeating maintenance not found")
+    _push_soon()
+    return _maint_out()
+
+
+class MaintUnskipIn(BaseModel):
+    date: str
+
+
+@app.post("/api/maintenance-series/{sid}/unskip")
+def unskip_maintenance_run(sid: int, data: MaintUnskipIn):
+    if not planned.unskip(sid, data.date.strip()):
+        raise HTTPException(404, "That date isn't skipped")
+    _push_soon()
+    return _maint_out()
+
+
+@app.post("/api/maintenance-windows/{wid}/skip")
+def skip_maintenance_run(wid: int):
+    """Skip one planned run of a repeating window (it won't be created again)."""
+    if not planned.skip_run(wid):
+        raise HTTPException(400, "Only a planned run of a repeating window can be skipped")
+    _push_soon()
+    return _maint_out()
 
 
 @app.put("/api/maintenance-windows/{wid}")
@@ -2558,7 +2681,7 @@ def edit_maintenance_window(wid: int, data: MaintWindowIn):
     planned.save(wid, title, note, starts, ends, svc, hosts)
     planned.tick()
     _push_soon()
-    return {"windows": _windows_out()}
+    return _maint_out()
 
 
 @app.post("/api/maintenance-windows/{wid}/done")
@@ -2566,7 +2689,7 @@ def end_maintenance_window(wid: int):
     if not planned.end_now(wid):
         raise HTTPException(404, "Maintenance not found or already over")
     _push_soon()
-    return {"windows": _windows_out()}
+    return _maint_out()
 
 
 @app.delete("/api/maintenance-windows/{wid}")
@@ -2574,7 +2697,7 @@ def delete_maintenance_window(wid: int):
     if not planned.delete(wid):
         raise HTTPException(404, "Maintenance not found")
     _push_soon()
-    return {"windows": _windows_out()}
+    return _maint_out()
 
 
 class PublicToggleIn(BaseModel):

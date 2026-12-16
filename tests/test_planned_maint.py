@@ -176,3 +176,22 @@ def test_hosts_show_a_running_window_for_the_maintenance_mark(client):
             conn.execute("DELETE FROM maintenance_windows WHERE title IN ('Demo upgrade', 'Later')")
             conn.execute("DELETE FROM hosts WHERE ip='10.40.0.5'")
             conn.commit()
+
+
+def test_overlapping_windows_keep_a_service_paused_until_the_last_one_ends(client, lab):
+    """Bundle 3: window 1 03:00–04:00 and window 2 03:30–05:00 both cover a service. When
+    window 1 ends, window 2 must keep it paused (before, alerts came back at 04:00)."""
+    sid = lab["services"][0]
+    end1, end2 = _now() + timedelta(minutes=30), _now() + timedelta(hours=2)
+    w1 = _plan(client, _now() - timedelta(minutes=30), end1, title="Demo backup", service_ids=[sid]).json()["id"]
+    w2 = _plan(client, _now() - timedelta(minutes=5), end2, title="Demo update", service_ids=[sid]).json()["id"]
+    s = _svc(sid)
+    assert (s["monitored"], s["maint_window_id"]) == (0, w1)
+    assert s["monitor_resume_at"] == end2.isoformat(timespec="seconds")      # the automatic resume waits for window 2
+    assert client.post(f"/api/maintenance-windows/{w1}/done").status_code == 200   # window 1 ends
+    s = _svc(sid)
+    assert (s["monitored"], s["maint_window_id"], s["monitor_pause_reason"]) == (0, w2, "Demo update")
+    assert s["monitor_resume_at"] == end2.isoformat(timespec="seconds")
+    client.post(f"/api/maintenance-windows/{w2}/done")                        # the last one ends: back on
+    s = _svc(sid)
+    assert (s["monitored"], s["maint_window_id"]) == (1, None)

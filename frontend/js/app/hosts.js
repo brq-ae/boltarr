@@ -42,7 +42,7 @@ function textCell(h, field, raw) {
 function renderNoteCell(h) {
   const raw = h.notes || "";
   if (!raw) {
-    return `<span class="note-add" data-click="editFieldBtn" data-args="${dargs(h.ip, "notes")}">＋ note</span>`;
+    return `<button type="button" class="note-add" tabindex="-1" data-click="editFieldBtn" data-args="${dargs(h.ip, "notes")}">＋ note</button>`;
   }
   const full = escHtml(raw);
   const trunc = escHtml(raw.length > 42 ? raw.slice(0, 42) + "…" : raw);
@@ -752,7 +752,7 @@ function _ipOf(tr) { try { return JSON.parse(tr.dataset.args || "[]")[0]; } catc
 
 function _rowLabel(tr, h, ticked) {
   tr.setAttribute("aria-label", `${h.ip}${hostName(h) ? " " + hostName(h) : ""}${ticked ? ", ticked" : ""}. `
-    + "Enter to open, Space to tick, F2 to rename.");
+    + "Enter to open, Space to tick, F2 to edit the row.");
 }
 
 function hostsAnnounce(msg) {
@@ -817,12 +817,9 @@ document.addEventListener("keydown", e => {
     e.preventDefault();                                  // no page scroll
     _tick(tr);
   } else if (k === "F2" || ((k === "e" || k === "E") && !e.shiftKey)) {
-    const td = tr.querySelector("td.td-host");
-    if (!td || td.offsetParent === null) return;          // Name column hidden: nothing to rename here
+    if (String(ip).startsWith("node-")) return;
     e.preventDefault();
-    editField(ip, "hostname", td);
-    const inp = td.querySelector("input");
-    if (inp) inp.setAttribute("aria-label", `Name of ${ip}. Enter saves, Escape cancels.`);
+    startRowEdit(tr, ip);                                  // S-40: the whole row
   }
 });
 
@@ -899,4 +896,178 @@ document.addEventListener("keydown", e => {
       hostsAnnounce("Selection cleared");
     }
   }
+});
+
+
+// ── S-40 (Bundle 3): edit a whole Hosts row from the keyboard ─────────────────
+// F2 / E on a row: every VISIBLE field becomes a box, in order name → MAC → maker → type
+// (+ static/dynamic) → OS → notes. Tab / Shift+Tab move between them and never wait for the
+// server: the values are held on screen (a changed one shows •). ONE save for the row when you
+// press Enter, Tab past the last box / Shift+Tab before the first, or leave the row. Escape
+// puts the box you're in back; Escape on an unchanged box closes the row without saving.
+// A failed save keeps the row open with what you typed, the cursor on the problem field.
+// One "Saved N changes · Undo" puts the whole row back. Phones keep the ✎ pens.
+let _rowEdit = null;            // { ip, tr, before, fields: [{key, el, td}] }
+
+const _ROW_FIELDS = [            // [key, cell selector, label, column (Columns ▾)]
+  ["hostname", "td.td-host", "Name", "host"], ["mac", "td.col-mac", "MAC", "mac"], ["vendor", "td.col-vendor", "Maker", "vendor"],
+  ["device_type", "td.td-type", "Type", "type"], ["static_override", "td.td-type", "Static or dynamic", "type"],
+  ["os_guess", "td.col-os", "OS", "os"], ["notes", "td.col-notes", "Notes", "notes"],
+];
+const _MAC_RE = /^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$/;
+
+function _rowVal(h, key) {
+  if (key === "device_type") return h.device_type || "unknown";
+  if (key === "static_override") return h.static_override || "";
+  return h[key] || "";
+}
+
+function startRowEdit(tr, ip) {
+  if (_rowEdit || _hostEdit) return;
+  const h = allHosts.find(x => x.ip === ip);
+  if (!h) return;
+  const hidden = getHiddenCols();                   // only the columns you can see
+  const shown = _ROW_FIELDS.filter(([, sel, , col]) => tr.querySelector(sel) && !hidden.includes(col));
+  if (!shown.length) return;
+  _hostEdit = ip;                                   // the list doesn't redraw under the row
+  const before = Object.fromEntries(_ROW_FIELDS.map(([k]) => [k, _rowVal(h, k)]));
+  const fields = [];
+  const typeCells = new Set();
+  shown.forEach(([key, sel, label], i) => {
+    const td = tr.querySelector(sel);
+    let el;
+    if (key === "device_type" || key === "static_override") {
+      el = document.createElement("select");
+      el.className = "cell-select";
+      el.innerHTML = key === "device_type"
+        ? DEVICE_TYPES.map(t => `<option value="${t}">${t}</option>`).join("")
+        : '<option value="">Auto</option><option value="static">Static</option><option value="dynamic">Dynamic</option>';
+      if (!typeCells.has(td)) { td.innerHTML = '<div class="type-edit"></div>'; typeCells.add(td); }
+      td.firstElementChild.appendChild(el);
+    } else {
+      el = document.createElement("input");
+      el.type = "text"; el.className = "cell-input";
+      el.maxLength = key === "mac" ? 17 : 200;
+      if (key === "mac") el.placeholder = "aa:bb:cc:dd:ee:ff";
+      td.innerHTML = ""; td.appendChild(el);
+    }
+    el.value = before[key];
+    el.dataset.rowKey = key;
+    el.setAttribute("aria-label", `${label} of ${ip}, field ${i + 1} of ${shown.length}`);
+    el.addEventListener("click", e => e.stopPropagation());
+    el.addEventListener("input", () => _rowMark(el));
+    el.addEventListener("change", () => _rowMark(el));      // a dropdown never saves by itself
+    fields.push({ key, el, td });
+  });
+  _rowEdit = { ip, tr, before, fields };
+  tr.classList.add("row-editing");
+  tr.addEventListener("keydown", _rowKeys);
+  tr.addEventListener("focusout", _rowFocusOut);
+  fields[0].el.focus(); fields[0].el.select?.();
+  hostsAnnounce(`Editing ${hostName(h) || ip}. Tab moves, Enter saves, Escape cancels.`);
+}
+
+function _rowMark(el) {
+  const r = _rowEdit; if (!r) return;
+  const changed = el.value.trim() !== String(r.before[el.dataset.rowKey]);
+  el.classList.toggle("row-changed", changed);
+  const td = el.closest("td");                          // • on the cell while it holds an unsaved change
+  td?.classList.toggle("row-changed-cell", [...td.querySelectorAll("[data-row-key]")].some(x => x.classList.contains("row-changed")));
+  el.classList.remove("invalid"); el.removeAttribute("aria-invalid");
+}
+
+function _rowKeys(e) {
+  const r = _rowEdit; if (!r) return;
+  const els = r.fields.map(f => f.el), i = els.indexOf(e.target);
+  if (i < 0) return;
+  e.stopPropagation();                                  // the list's own keys (↑↓, Space…) stay out
+  if (e.key === "Enter") { e.preventDefault(); _rowSave(); }
+  else if (e.key === "Tab" && ((!e.shiftKey && i === els.length - 1) || (e.shiftKey && i === 0))) {
+    e.preventDefault(); _rowSave();                     // past the end: save and back to the row (never the next device)
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    const el = e.target, orig = String(r.before[el.dataset.rowKey]);
+    if (el.value !== orig) { el.value = orig; _rowMark(el); hostsAnnounce("Field put back"); }
+    else _rowClose(false);
+  }
+}
+
+function _rowFocusOut(e) {
+  const r = _rowEdit; if (!r) return;
+  setTimeout(() => {                                    // where did focus go?
+    if (!_rowEdit || _rowEdit !== r) return;
+    const a = document.activeElement;
+    if (r.tr.contains(a) || a?.closest?.(".modal-overlay.open, .toast")) return;
+    _rowSave(true);                                     // left the row: save, don't throw it away
+  }, 0);
+}
+
+function _rowChanges() {
+  const r = _rowEdit, out = {};
+  for (const f of r.fields) {
+    const v = f.el.value.trim();
+    if (v !== String(r.before[f.key])) out[f.key] = v;
+  }
+  return out;
+}
+
+async function _rowSave(leftRow = false) {
+  const r = _rowEdit; if (!r || r.saving) return;
+  const ch = _rowChanges();
+  if (!Object.keys(ch).length) return _rowClose(false, leftRow);
+  if ("mac" in ch && ch.mac && !_MAC_RE.test(ch.mac)) {
+    const f = r.fields.find(x => x.key === "mac");
+    f.el.classList.add("invalid"); f.el.setAttribute("aria-invalid", "true");
+    hostsAnnounce("MAC not valid. Format aa:bb:cc:dd:ee:ff");
+    if (!leftRow) { f.el.focus(); return; }
+    showToast("Not saved: the MAC isn't valid (aa:bb:cc:dd:ee:ff)", 8000);
+    f.el.focus(); return;
+  }
+  const payload = {};
+  for (const k of ["hostname", "vendor", "os_guess", "notes"]) if (k in ch) payload[k] = ch[k];
+  if ("mac" in ch) payload.mac = ch.mac.toLowerCase();
+  if ("device_type" in ch) payload.device_type = ch.device_type;
+  if ("static_override" in ch) { payload.set_static_override = true; payload.static_override = ch.static_override || null; }
+  const h = allHosts.find(x => x.ip === r.ip);
+  const undo = {};
+  for (const k of ["hostname", "vendor", "os_guess", "notes", "mac"]) if (k in payload) undo[k] = _undoValue(h, k);
+  if ("device_type" in payload) undo.device_type = r.before.device_type;
+  if ("set_static_override" in payload) { undo.set_static_override = true; undo.static_override = r.before.static_override || null; }
+  r.saving = true;
+  try {
+    await api("PUT", `/api/hosts/${r.ip}`, payload);
+  } catch (e) {
+    r.saving = false;
+    const first = r.fields.find(f => f.key in ch);
+    first?.el.focus();
+    hostsAnnounce(`Not saved: ${e.message}`);
+    showToast(`Not saved: ${e.message}`, 10000);
+    return;                                             // the row stays open with what you typed
+  }
+  const n = Object.keys(ch).length;
+  _rowClose(true, leftRow);
+  await loadHosts(); renderHostsTable();
+  if ("hostname" in ch) { const hh = allHosts.find(x => x.ip === r.ip); if (hh) refreshDetailName(hh); }
+  hostsAnnounce(`Saved ${n} change${n === 1 ? "" : "s"}`);
+  showToast(`Saved ${n} change${n === 1 ? "" : "s"}`, 8000, { label: "Undo", run: async () => {
+    try { await api("PUT", `/api/hosts/${r.ip}`, undo); } catch (e) { return tell("Not undone", e.message); }
+    await loadHosts(); renderHostsTable(); hostsAnnounce("Undone");
+  } });
+}
+
+function _rowClose(saved, leftRow = false) {
+  const r = _rowEdit; if (!r) return;
+  r.tr.removeEventListener("keydown", _rowKeys);
+  r.tr.removeEventListener("focusout", _rowFocusOut);
+  r.tr.classList.remove("row-editing");
+  _rowEdit = null; _hostEdit = null;
+  _hostRowFocusIp = r.ip;
+  if (!leftRow) _hostKbActive = true;                   // back on the row
+  renderHostsTable();
+  if (!saved) hostsAnnounce("Cancelled");
+}
+
+// Closing the tab with a row half-edited: the browser asks first
+window.addEventListener("beforeunload", e => {
+  if (_rowEdit && Object.keys(_rowChanges()).length) { e.preventDefault(); e.returnValue = ""; }
 });
