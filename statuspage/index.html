@@ -1,143 +1,55 @@
 <!DOCTYPE html>
 <html lang="en"><head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>Service Status</title>
 <link rel="icon" id="favicon" href="/static/boltarr-logo.svg">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v={{v}}">
 </head><body>
+<div id="stripeTop" class="stripe-top" hidden></div>
 <div class="wrap">
-  <div class="topbar">
-    <div class="brand">
-      <img id="brandLogo" class="brand-logo" src="/static/boltarr-logo.svg" alt="">
-      <div>
-        <h1 id="title">Service Status</h1>
-        <div class="tagline" id="tagline"></div>
-        <div class="updated" id="updated"></div>
-      </div>
+  <header class="brand">
+    <span id="logoTile" class="logo-tile" aria-hidden="true"></span>
+    <img id="logoImg" class="logo-img" alt="" hidden>
+    <div class="brand-text">
+      <h1 id="title">Service Status</h1>
+      <div id="tagline" class="tagline" hidden></div>
     </div>
-    <div id="authbox"><button id="loginBtn" class="btn">Login</button></div>
-  </div>
+  </header>
 
-  <div id="legend" class="legend"></div>
-  <div id="adminPanel" class="admin hidden"></div>
-  <div id="announce"></div>
-  <div id="stale" class="hidden"></div>
-  <div id="banner" class="hidden"></div>
-  <div id="list"></div>
-  <div id="maintenance"></div>
-  <div id="incidents"></div>
+  <main id="main">
+    <section id="health" class="health health-empty" aria-labelledby="healthTitle">
+      <div class="health-line"><span id="healthShape" class="shape lg" aria-hidden="true"></span><h2 id="healthTitle" class="health-title">Loading…</h2></div>
+      <div id="healthSub" class="health-sub"></div>
+    </section>
+    <div id="live" class="sr-only" role="status" aria-live="polite"></div>
+    <div id="refreshNote" class="refresh-note" role="status" hidden></div>
 
-  <div class="foot" id="foot">Powered by Boltarr</div>
+    <section id="happening" class="block" aria-labelledby="happeningTitle" hidden>
+      <h2 id="happeningTitle" class="block-title">Happening now</h2>
+      <ul id="happeningList" class="card list"></ul>
+    </section>
+
+    <section id="notices" class="block" aria-label="Notices" hidden></section>
+
+    <div id="groups"></div>
+
+    <section id="upcoming" class="block" aria-labelledby="upcomingTitle" hidden>
+      <h2 id="upcomingTitle" class="block-title">Upcoming maintenance</h2>
+      <ul id="upcomingList" class="card list"></ul>
+    </section>
+
+    <section id="past" class="block" aria-labelledby="pastTitle">
+      <h2 id="pastTitle" class="block-title">Past incidents</h2>
+      <ul id="pastList" class="card list"></ul>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div id="footText">Powered by Boltarr</div>
+    <div id="footTz" class="foot-tz"></div>
+    <div id="footUpdate" class="foot-tz" hidden>This page is managed from Boltarr — update Boltarr to see your look and notices here.</div>
+  </footer>
 </div>
-
-<div id="loginModal" class="modal hidden">
-  <div class="modal-card">
-    <h2>Admin login</h2>
-    <div class="err" id="loginErr"></div>
-    <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
-    <div class="modal-actions">
-      <button class="btn" id="loginCancel">Cancel</button>
-      <button class="btn primary" id="loginSubmit">Log in</button>
-    </div>
-  </div>
-</div>
-
-<div id="annModal" class="modal hidden">
-  <div class="modal-card wide">
-    <h2 id="annModalTitle">New announcement</h2>
-    <div class="err" id="annErr"></div>
-    <label class="fld">Severity
-      <select id="annSeverity">
-        <option value="info">Info</option>
-        <option value="maintenance">Maintenance</option>
-        <option value="critical">Critical</option>
-      </select>
-    </label>
-    <label class="fld">Title
-      <input id="annTitle" type="text" maxlength="120" placeholder="Scheduled maintenance">
-    </label>
-    <label class="fld">Details (optional)
-      <textarea id="annBody" rows="3" maxlength="500" placeholder="What's happening, and when."></textarea>
-    </label>
-    <div class="fld-row">
-      <label class="fld">Starts (optional)<input id="annStarts" type="datetime-local"></label>
-      <label class="fld">Ends (optional)<input id="annEnds" type="datetime-local"></label>
-    </div>
-    <label class="chk"><input id="annEnabled" type="checkbox" checked> Enabled</label>
-    <div class="modal-actions">
-      <button class="btn" id="annCancel">Cancel</button>
-      <button class="btn primary" id="annSave">Save</button>
-    </div>
-  </div>
-</div>
-
-<div id="evModal" class="modal hidden">
-  <div class="modal-card wide">
-    <h2 id="evModalTitle">New maintenance event</h2>
-    <div class="err" id="evErr"></div>
-    <div id="evCoversWrap" class="fld hidden">Covers services
-      <div class="wd-row" id="evCovers"></div>
-    </div>
-    <div id="evAnnounceOnly">
-      <label class="fld">Title<input id="evTitle" type="text" maxlength="120" placeholder="Nightly parity check"></label>
-      <label class="fld">Severity
-        <select id="evSeverity">
-          <option value="maintenance">Maintenance</option>
-          <option value="info">Info</option>
-          <option value="critical">Critical</option>
-        </select>
-      </label>
-      <label class="fld">Details (optional)<textarea id="evBody" rows="2" maxlength="500" placeholder="What visitors should know."></textarea></label>
-    </div>
-    <label class="fld">Repeats
-      <select id="evRec">
-        <option value="once">Once</option>
-        <option value="daily">Daily</option>
-        <option value="weekly">Weekly</option>
-        <option value="monthly_date">Monthly (by date)</option>
-        <option value="monthly_nth">Monthly (Nth weekday)</option>
-      </select>
-    </label>
-    <div id="recOnce" class="rec-fields">
-      <label class="fld">Date<input id="evOnceDate" type="date"></label>
-    </div>
-    <div id="recWeekly" class="rec-fields hidden">
-      <div class="fld">Weekdays<div class="wd-row" id="evWeekdays"></div></div>
-    </div>
-    <div id="recMonthDate" class="rec-fields hidden">
-      <label class="fld">Days of month (comma-separated)<input id="evMonthDays" type="text" placeholder="1, 15"></label>
-    </div>
-    <div id="recMonthNth" class="rec-fields hidden">
-      <div class="fld-row">
-        <label class="fld">Which
-          <select id="evNth">
-            <option value="1">First</option><option value="2">Second</option>
-            <option value="3">Third</option><option value="4">Fourth</option>
-            <option value="-1">Last</option>
-          </select>
-        </label>
-        <label class="fld">Weekday
-          <select id="evNthWeekday">
-            <option value="0">Monday</option><option value="1">Tuesday</option>
-            <option value="2">Wednesday</option><option value="3">Thursday</option>
-            <option value="4">Friday</option><option value="5">Saturday</option>
-            <option value="6">Sunday</option>
-          </select>
-        </label>
-      </div>
-    </div>
-    <div class="fld-row">
-      <label class="fld">Starts<input id="evStart" type="time"></label>
-      <label class="fld">Ends<input id="evEnd" type="time"></label>
-    </div>
-    <label class="fld">Until (optional)<input id="evUntil" type="date"></label>
-    <label class="chk"><input id="evEnabled" type="checkbox" checked> Enabled</label>
-    <div class="modal-actions">
-      <button class="btn" id="evCancel">Cancel</button>
-      <button class="btn primary" id="evSave">Save</button>
-    </div>
-  </div>
-</div>
-
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v={{v}}"></script>
 </body></html>

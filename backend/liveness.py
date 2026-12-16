@@ -104,6 +104,8 @@ def sweep_once() -> None:
                     _host_event(conn, h["id"], "up")
                 if was == 0:                      # offline -> back online
                     changes.record(conn, ip, "host_online")
+                    from . import statuslook
+                    statuslook.clear_note_when_back(conn, f"host-{h['id']}")   # its "We're on it" note is done
                     conn.commit()
                     changes.alert_transition(conn, ip, "host_online")
             elif not _covered(ip, swept):         # outside every swept subnet: leave it (F-19)

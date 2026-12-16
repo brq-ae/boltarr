@@ -142,6 +142,7 @@ async function showHostDetail(ip) {
           <div id="hostMaintNext">${host.maintenance ? "" : maintNextFor("host", host.id)}</div>
           <button class="btn maint-plan-btn" data-lvl="i" style="font-size:11px;padding:4px 10px;margin-top:6px"
                   data-click="maintPlanFor" data-args="${dargs("host", host.id)}">🗓 Plan maintenance for this</button>
+          ${typeof spNoteHtml === "function" ? spNoteHtml(`host-${host.id}`, !!host.public) : ""}
           <div id="hostUptime-${ip.replace(/\./g,'_')}"><span style="font-size:11px;color:var(--text-3)">Loading…</span></div>
         </div>`}
         ${(host.aliases||[]).length ? `
@@ -225,6 +226,7 @@ async function showHostDetail(ip) {
   initSheetDrag();
   makeDesktopResizable(panel, "host");
   if (!host.ip.startsWith("node-")) loadHostUptime(ip);
+  if (host.public && typeof spFillItemNote === "function") spFillItemNote(`host-${host.id}`);
   if (!host.ip.startsWith("node-")) api("GET", `/api/hosts/${ip}/ssh-access`).then(a => markSshTabInUse(ip, a.length > 0)).catch(() => {});
   // Open on the tab last picked (until the page reloads), so switching hosts
   // keeps you on e.g. Analysis. SSH and Changes load their content on demand.

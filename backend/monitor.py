@@ -417,6 +417,9 @@ def _save_result(conn, svc: dict, new: str):
     r = evaluate(prev, new, svc.get("monitor_fail_since"),
                  svc.get("monitor_alerted") or 0, _grace_seconds(), now_dt, quiet=quiet, hold=hold)
 
+    if new != prev and new == "up":         # back up: the status page "We're on it" note is done
+        from . import statuslook
+        statuslook.clear_note_when_back(conn, f"svc-{svc['id']}")
     if new != prev:
         conn.execute(
             "UPDATE services SET monitor_status=?, status=?, monitor_last_check=?, monitor_last_change=?, "
@@ -996,7 +999,23 @@ def build_status_payload() -> dict:
         (networking if sect == "networking" else hosts).append(item)
         incidents.extend(own)
     incidents.sort(key=lambda x: x["start"], reverse=True)
-    return {"updated_at": _iso(_now_dt()), "title": "Service Status",
+    # Status page bundle: everything visitors see is managed here. `format` tells the status page
+    # which payload this is (a newer page uses it; an older page ignores fields it doesn't know).
+    from . import statuslook
+    from .config import get_config as _gc
+    notes = statuslook.notes_by_key()
+    for item in services + hosts + networking:
+        n = notes.get(item["key"])
+        if n and item["status"] != "up":
+            item["owner_note"] = n
+    for inc in incidents:
+        n = notes.get(inc.get("key"))
+        if n and inc.get("ongoing"):
+            inc["owner_note"] = n
+    look = statuslook.get_look()
+    return {"format": 2, "updated_at": _iso(_now_dt()), "title": look.get("name") or "Service Status",
+            "look": look, "notices": statuslook.notices_for_push(),
+            "timezone": ((_gc().get("general") or {}).get("timezone") or ""),
             "services": services, "hosts": hosts, "networking": networking,
             "incidents": incidents[:25], "announcements": [],
             # R-22: planned maintenance (upcoming + in progress), public items only
@@ -1024,6 +1043,27 @@ def push_health() -> dict:
         return dict(_push_health)
 
 
+def _sync_assets(c, url: str, headers: dict, look: dict, reply: dict) -> None:
+    """Status page bundle: the logo and tab icon travel only when they change. A status page that
+    doesn't answer with a `format` is an older image: say so on the Problems page."""
+    from . import problems, statuslook
+    if not isinstance(reply, dict) or not reply.get("format"):
+        problems.note("statuspage", "version", "Your status page is an older version — update its image",
+                      "Update brqae/boltarr-statuspage to see the look, notices and notes set in Boltarr.", log=False)
+        return
+    problems.resolve("statuspage", "version")
+    have = reply.get("have") or {}
+    for kind in ("logo", "favicon"):
+        want = look.get(f"{kind}_hash")
+        if want and have.get(kind) != want:
+            a = statuslook.get_asset(kind)
+            if a:
+                c.post(f"{url}/asset/{kind}", content=a["data"],
+                       headers={**headers, "Content-Type": a["mime"]}).raise_for_status()
+        elif not want and have.get(kind):
+            c.delete(f"{url}/asset/{kind}", headers=headers)
+
+
 def push_status(cfg: dict | None = None) -> tuple[bool, str]:
     """Push the status to the status app. `cfg` tries other settings than the saved
     ones (Settings → 🌐 Push now pushes with what's on screen without saving it)."""
@@ -1037,8 +1077,15 @@ def push_status(cfg: dict | None = None) -> tuple[bool, str]:
         headers["Authorization"] = f"Bearer {cfg['token']}"
     try:
         with httpx.Client(timeout=8) as c:
-            r = c.post(url, json=build_status_payload(), headers=headers)
+            payload = build_status_payload()
+            r = c.post(url, json=payload, headers=headers)
             r.raise_for_status()
+            reply = {}
+            try:
+                reply = r.json() if r.content else {}
+            except ValueError:
+                pass
+            _sync_assets(c, url, headers, payload.get("look") or {}, reply)
     except Exception as e:
         err = (str(e) or type(e).__name__)[:300]
         if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 413:

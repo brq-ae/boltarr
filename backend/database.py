@@ -428,6 +428,15 @@ def init_db(path=None):
             "ALTER TABLE maintenance_windows ADD COLUMN series_id INTEGER",
             "ALTER TABLE maintenance_windows ADD COLUMN occurrence_date TEXT",
             "ALTER TABLE maintenance_windows ADD COLUMN detached INTEGER NOT NULL DEFAULT 0",   # changed "this time only"
+            # Status page bundle: the status page is managed from Boltarr (statuslook.py)
+            "CREATE TABLE IF NOT EXISTS status_look (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
+            """CREATE TABLE IF NOT EXISTS status_assets (
+                kind TEXT PRIMARY KEY, mime TEXT NOT NULL, data BLOB NOT NULL, hash TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS status_notices (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+                kind TEXT NOT NULL DEFAULT 'info', starts_at TEXT, ends_at TEXT, created_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS status_notes (
+                item_key TEXT PRIMARY KEY, text TEXT NOT NULL, updated_at TEXT NOT NULL)""",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_maint_occurrence ON maintenance_windows(series_id, occurrence_date)",
             # S-35: SSH key installs that report back (ssh_deploy.py). Small settings of the
             # install itself (ssh_tag = the random mark on lines Boltarr writes).

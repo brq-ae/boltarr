@@ -843,7 +843,7 @@
               The same token must be set in the status app's <code>.env</code> (<code>STATUS_TOKEN</code>).
             </p>
             <div class="form-row">
-              <label>Show "may be out of date" after</label>
+              <label>Show "Status unknown" after</label>
               <div style="display:flex;align-items:center;gap:6px">
                 <input id="setSpStale" type="number" min="1" max="1440" style="width:80px"> <span class="text-3" style="font-size:11px">minutes without an update from Boltarr</span>
               </div>
@@ -853,6 +853,91 @@
               <div id="setSpTestResult" class="settings-test-result" style="display:none;margin:0;flex:1"></div>
             </div>
             <p id="setSpHealth" class="health-line" hidden></p>
+          </section>
+
+          <!-- Status page bundle: everything visitors see is set here (the status page has no admin panel) -->
+          <section class="set-card" id="spLookCard" data-nosave>
+            <h3 class="set-card-title">🎨 Look</h3>
+            <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">How your status page looks to visitors. Pick a theme, then change any colour if you like — your page, your colours.</p>
+            <div class="sp-look">
+              <div class="sp-look-form">
+                <div class="sp-themes" id="spThemes" role="radiogroup" aria-label="Theme"></div>
+                <div id="spColours"></div>
+                <div class="sp-row2">
+                  <label>Page name <input id="spName" type="text" maxlength="60" data-input="spLookEdited"></label>
+                  <label><span>Tagline <span class="text-3">(optional)</span></span> <input id="spTagline" type="text" maxlength="120" data-input="spLookEdited"></label>
+                </div>
+                <div class="sp-row2">
+                  <label>Font
+                    <select id="spFont" data-change="spLookEdited">
+                      <option value="system">System — each device's own (Apple's on iPhones)</option>
+                      <option value="inter">Inter — the same on every device</option>
+                      <option value="cairo">Cairo — for Arabic text</option>
+                    </select></label>
+                  <label>Light or dark
+                    <select id="spAppearance" data-change="spLookEdited">
+                      <option value="auto">Follow each visitor's phone</option>
+                      <option value="light">Always light</option>
+                      <option value="dark">Always dark</option>
+                    </select></label>
+                </div>
+                <div class="sp-row2">
+                  <label>Footer <input id="spFooter" type="text" maxlength="200" data-input="spLookEdited"></label>
+                  <label>History bars show
+                    <select id="spBars" data-change="spLookEdited">
+                      <option value="30d">30 days (one bar per day)</option>
+                      <option value="7d">7 days (one bar per day)</option>
+                      <option value="24h">24 hours (one bar per hour)</option>
+                      <option value="1h">The last hour (one bar per check)</option>
+                    </select></label>
+                </div>
+                <div class="sp-assets" id="spAssets"></div>
+                <div class="sp-actions">
+                  <button class="btn btn-primary" data-click="spSaveLook" id="spSaveLookBtn">Save look</button>
+                  <span id="spLookState" class="text-3" style="font-size:11px" role="status"></span>
+                  <span style="flex:1"></span>
+                  <button class="btn-ghost" data-click="spResetLook">Back to the default look</button>
+                </div>
+              </div>
+              <div class="sp-preview-col">
+                <div class="sp-preview-head"><b>Live preview</b>
+                  <span class="sp-seg" role="group" aria-label="Preview state">
+                    <button class="btn" data-click="spPreviewState" data-args='["down"]' aria-pressed="true">Down</button>
+                    <button class="btn" data-click="spPreviewState" data-args='["ok"]' aria-pressed="false">Working</button>
+                    <button class="btn" data-click="spPreviewState" data-args='["unknown"]' aria-pressed="false">Unknown</button>
+                  </span></div>
+                <div id="spPreview" aria-hidden="true"></div>
+                <p class="text-3" style="font-size:11px;line-height:1.5;margin:6px 0 0">Changes show here straight away. <b>Save look</b> sends them to your status page; visitors see them within a minute.</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="set-card" id="spNoticesCard" data-nosave>
+            <h3 class="set-card-title">📣 Notices</h3>
+            <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">Messages for visitors, e.g. "New router on Friday — short drops 09:00–10:00". Planned work that pauses your services goes in <a href="#" data-click="openMaintModal">Services → 🗓 Maintenance</a> instead; it shows on the status page by itself.</p>
+            <div id="spNotices"></div>
+            <div class="sp-notice-form" id="spNoticeForm">
+              <div class="sp-row2">
+                <label>Title <input id="spNoticeTitle" type="text" maxlength="120" placeholder="New router on Friday"></label>
+                <label>Kind
+                  <select id="spNoticeKind"><option value="info">Info</option><option value="maintenance">Maintenance</option><option value="critical">Important</option></select></label>
+              </div>
+              <label><span>Text <span class="text-3">(optional)</span></span> <textarea id="spNoticeBody" rows="2" maxlength="600" placeholder="Short drops are possible between 09:00 and 10:00."></textarea></label>
+              <div class="sp-row2">
+                <label><span>Show from <span class="text-3">(optional)</span></span> <input id="spNoticeStarts" type="datetime-local"></label>
+                <label><span>Until <span class="text-3">(optional — empty keeps it up)</span></span> <input id="spNoticeEnds" type="datetime-local"></label>
+              </div>
+              <div class="sp-actions">
+                <button class="btn btn-primary" data-click="spSaveNotice" id="spNoticeSaveBtn">Add notice</button>
+                <button class="btn-ghost" data-click="spCancelNotice" id="spNoticeCancel" hidden>Cancel</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="set-card" id="spVisitorsCard" data-nosave>
+            <h3 class="set-card-title">👁 What visitors see</h3>
+            <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">Only what's ticked here is ever sent to your status page — the rest never leaves your home. To check private things when you're away, open Boltarr itself through a VPN (for example Tailscale) rather than opening Boltarr to the internet.</p>
+            <div id="spVisitors"></div>
           </section>
         </div>
 
@@ -2185,6 +2270,7 @@
       <button class="btn-ghost btn-pause" id="svcDetailPauseBtn" data-click="svcDetailPause" hidden><span class="pause-ico"></span>Pause…</button>
       <div class="alerts-off-line" id="svcDetailQuiet" hidden><span aria-hidden="true">🔕</span> Quiet — checked, but no instant alerts (change it in ✎ Edit)</div>
       <div id="svcDetailMaintNext"></div>
+      <div id="svcDetailSpNote"></div>
       <button class="btn maint-plan-btn" id="svcDetailMaintBtn" data-lvl="i" style="font-size:11px;padding:4px 10px;margin-top:6px"
               data-click="maintPlanFor">🗓 Plan maintenance for this</button>
     </div>
@@ -2335,6 +2421,7 @@
 <script src="/js/app/topology.js"></script>
 <script src="/js/app/subnets.js"></script>
 <script src="/js/app/settings.js"></script>
+<script src="/js/app/statuspage.js"></script>
 <script src="/js/app/ssh.js"></script>
 <script src="/js/app/welcome.js"></script>
 <script src="/js/app/boot.js"></script>

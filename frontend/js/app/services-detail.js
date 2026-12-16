@@ -386,6 +386,12 @@ function setSvcDetailMonState(s) {
   document.getElementById("svcDetailQuiet").hidden = !s.alerts_quiet;
   document.getElementById("svcDetailMaintNext").innerHTML = maintNextFor("svc", s.id);           // Bundle 3
   document.getElementById("svcDetailMaintBtn").dataset.args = JSON.stringify(["svc", s.id]);
+  const spn = document.getElementById("svcDetailSpNote");          // status page bundle: "We're on it"
+  if (spn && spn.dataset.for !== String(s.id) + ":" + (s.public ? 1 : 0)) {
+    spn.dataset.for = String(s.id) + ":" + (s.public ? 1 : 0);
+    spn.innerHTML = window.spNoteHtml ? spNoteHtml(`svc-${s.id}`, !!s.public) : "";
+    if (s.public) spFillItemNote(`svc-${s.id}`);
+  }
   document.getElementById("svcDetailMonitored").checked = !!s.monitored;
   document.getElementById("svcDetailPauseBtn").hidden = !s.monitored;
   const sw = document.getElementById("svcDetailMonSwitch");

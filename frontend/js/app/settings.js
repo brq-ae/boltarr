@@ -56,6 +56,7 @@ function openSettings() { setTab("settings"); }
 
 function setSettingsTab(tab) {
   currentSettingsTab = tab;
+  if (tab === "statuspage") window.loadStatusPageSettings?.();     // status page bundle: Look, Notices, Visitors
   navNote();
   document.querySelectorAll("#panel-settings .set-pane").forEach(p => { p.hidden = p.id !== "set-pane-" + tab; });
   document.querySelectorAll("#panel-settings .svc-subtab").forEach(b => b.classList.remove("active"));

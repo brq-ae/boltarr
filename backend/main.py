@@ -46,6 +46,7 @@ from . import proxies
 from . import macs
 from . import hostcheck
 from . import problems
+from . import statuslook
 from . import explain
 from . import ai_history
 from . import maintenance
@@ -88,6 +89,8 @@ def startup():
     hostcheck.start_grace()           # v0.35.0: one release of grace for proxies in Docker on this machine
     with get_conn() as conn:
         macs.seed_from_history(conn)  # v0.34.0: devices whose MAC flipped (Unraid vhost0) go quiet at once
+        statuslook.untick_devices_once(conn)   # status page bundle: devices off the status page once
+        conn.commit()
     security.drop_stale_reports()
     if fresh:
         with get_conn() as conn:
@@ -2700,6 +2703,157 @@ def delete_maintenance_window(wid: int):
     return _maint_out()
 
 
+# ── Status page, managed from Boltarr (status page bundle) ───────────────────
+
+class LookIn(BaseModel):
+    look: dict
+
+
+class AssetIn(BaseModel):
+    mime: str
+    data: str            # base64
+
+
+class NoticeIn(BaseModel):
+    title: str
+    body: str = ""
+    kind: str = "info"
+    starts: Optional[str] = None     # "YYYY-MM-DDTHH:MM" in Boltarr's timezone
+    ends: Optional[str] = None
+
+
+class NoteIn(BaseModel):
+    text: str = ""
+
+
+class VisitorGroupIn(BaseModel):
+    group: str
+    public: bool
+
+
+@app.get("/api/statuspage/look")
+def statuspage_look():
+    return {"look": statuslook.get_look(), "presets": statuslook.PRESETS}
+
+
+@app.put("/api/statuspage/look")
+def statuspage_look_save(data: LookIn):
+    try:
+        look = statuslook.save_look(statuslook.clean_look(data.look))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _push_soon()
+    return {"look": look}
+
+
+@app.get("/api/statuspage/asset/{kind}")
+def statuspage_asset(kind: str):
+    a = statuslook.get_asset(kind)
+    if not a:
+        raise HTTPException(404, "No image")
+    return Response(a["data"], media_type=a["mime"], headers={"Cache-Control": "no-store",
+                                                              "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"})
+
+
+@app.post("/api/statuspage/asset/{kind}")
+def statuspage_asset_save(kind: str, data: AssetIn):
+    import base64, binascii
+    try:
+        raw = base64.b64decode(data.data, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(400, "That file couldn't be read")
+    try:
+        h = statuslook.save_asset(kind, data.mime, raw)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _push_soon()
+    return {"hash": h}
+
+
+@app.delete("/api/statuspage/asset/{kind}")
+def statuspage_asset_delete(kind: str):
+    statuslook.delete_asset(kind)
+    _push_soon()
+    return {"ok": True}
+
+
+def _notice_out(n: dict) -> dict:
+    return {**n, "starts_local": _utc_to_local(n["starts_at"]) if n.get("starts_at") else "",
+            "ends_local": _utc_to_local(n["ends_at"]) if n.get("ends_at") else ""}
+
+
+def _notice_in(data: NoticeIn) -> dict:
+    try:
+        n = statuslook.clean_notice(data.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    n["starts_at"] = _local_to_utc(data.starts, "start").isoformat(timespec="seconds") if data.starts else None
+    n["ends_at"] = _local_to_utc(data.ends, "end").isoformat(timespec="seconds") if data.ends else None
+    if n["starts_at"] and n["ends_at"] and n["ends_at"] <= n["starts_at"]:
+        raise HTTPException(400, "The end must be after the start")
+    return n
+
+
+@app.get("/api/statuspage/notices")
+def statuspage_notices():
+    return {"notices": [_notice_out(n) for n in statuslook.list_notices()]}
+
+
+@app.post("/api/statuspage/notices", status_code=201)
+def statuspage_notice_add(data: NoticeIn):
+    nid = statuslook.save_notice(None, _notice_in(data))
+    _push_soon()
+    return {"id": nid, "notices": [_notice_out(n) for n in statuslook.list_notices()]}
+
+
+@app.put("/api/statuspage/notices/{nid}")
+def statuspage_notice_edit(nid: int, data: NoticeIn):
+    try:
+        statuslook.save_notice(nid, _notice_in(data))
+    except KeyError:
+        raise HTTPException(404, "Notice not found")
+    _push_soon()
+    return {"notices": [_notice_out(n) for n in statuslook.list_notices()]}
+
+
+@app.delete("/api/statuspage/notices/{nid}")
+def statuspage_notice_delete(nid: int):
+    if not statuslook.delete_notice(nid):
+        raise HTTPException(404, "Notice not found")
+    _push_soon()
+    return {"notices": [_notice_out(n) for n in statuslook.list_notices()]}
+
+
+@app.get("/api/statuspage/notes/{key}")
+def statuspage_note(key: str):
+    return {"note": statuslook.get_note(key)}
+
+
+@app.put("/api/statuspage/notes/{key}")
+def statuspage_note_save(key: str, data: NoteIn):
+    try:
+        note = statuslook.set_note(key, data.text)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _push_soon()
+    return {"note": note}
+
+
+@app.get("/api/statuspage/visitors")
+def statuspage_visitors():
+    return statuslook.visitors()
+
+
+@app.post("/api/statuspage/visitors")
+def statuspage_visitors_group(data: VisitorGroupIn):
+    try:
+        n = statuslook.set_group_public(data.group, data.public)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _push_soon()
+    return {"changed": n, **statuslook.visitors()}
+
+
 class PublicToggleIn(BaseModel):
     enabled: bool
     name:    Optional[str] = None   # public label; None leaves it unchanged
@@ -4547,6 +4701,8 @@ def _apply_restore(db_bytes: bytes, cfg_bytes: Optional[bytes], login: str = "wi
         proxies.migrate_from_config()       # an older backup still has the login-service list in config.yaml
         with get_conn() as conn:
             macs.seed_from_history(conn)    # an older backup: learn its flipping MACs too
+            statuslook.untick_devices_once(conn)   # an older backup: its devices come off the status page too
+            conn.commit()
         return result
 
 

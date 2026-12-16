@@ -282,7 +282,7 @@ def prune() -> None:
 # ── Reading (never writes) ────────────────────────────────────────────────────
 
 _PLACE = {("alerts", "ntfy"): "alerts.ntfy", ("alerts", "telegram"): "alerts.telegram", ("alerts", "held"): "alerts",
-          ("statuspage", "push"): "statuspage", ("ai", "ai"): "ai", ("digest", "digest"): "alerts",
+          ("statuspage", "push"): "statuspage", ("statuspage", "version"): "statuspage", ("ai", "ai"): "ai", ("digest", "digest"): "alerts",
           ("restore", "restore"): "data", ("monitor", "round"): "services", ("monitor", "save"): "services",
           ("monitor", "planned"): "services", ("monitor", "keys"): "security", ("app", "app"): "security",
           ("liveness", "sweep"): "subnet", ("liveness", "arpscan"): "subnet", ("scan", "scan"): "scanlog"}
