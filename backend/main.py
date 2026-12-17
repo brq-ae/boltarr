@@ -1188,6 +1188,32 @@ def delete_scan_profile(pid: int):
 
 # ── Change-tracking log ───────────────────────────────────────────────────────
 
+def _pair_outages(svc: list) -> list:
+    """Polish bundle: a service's "went down" and the "back up" that ended it become ONE row,
+    "was down 12 min (14:02–14:14)", placed at the time it came back. A down that hasn't
+    ended (or whose up is outside the list) stays as it is."""
+    out, open_down = [], {}
+    for e in sorted(svc, key=lambda e: str(e["ts"])):
+        sid = e.pop("service_id", None)
+        if e["type"] == "service_down":
+            open_down[sid] = e
+            out.append(e)
+        elif e["type"] == "service_up" and sid in open_down:
+            d = open_down.pop(sid)
+            out.remove(d)
+            try:
+                secs = int((datetime.fromisoformat(str(e["ts"]).replace("Z", "+00:00"))
+                            - datetime.fromisoformat(str(d["ts"]).replace("Z", "+00:00"))).total_seconds())
+            except ValueError:
+                secs = None
+            out.append({**e, "type": "service_outage", "old_value": d["ts"], "seconds": secs})
+        else:
+            out.append(e)
+    for d in open_down.values():
+        d["ongoing"] = True                      # its latest change: still down now
+    return out
+
+
 @app.get("/api/change-events")
 def list_change_events(ip: Optional[str] = None, limit: int = 200, kind: str = ""):
     """Changes, plus (Bundle 2) when a monitored service went down / came back up — read from
@@ -1212,14 +1238,14 @@ def list_change_events(ip: Optional[str] = None, limit: int = 200, kind: str = "
                     SELECT m.id, m.ts, m.status, m.service_id,
                            LAG(m.status) OVER (PARTITION BY m.service_id ORDER BY m.ts, m.id) AS prev
                     FROM monitor_events m WHERE m.status IN ('up', 'down'))
-                SELECT 'svc' || t.id AS id, t.ts, h.ip AS ip,
+                SELECT 'svc' || t.id AS id, t.ts, h.ip AS ip, t.service_id,
                        CASE t.status WHEN 'down' THEN 'service_down' ELSE 'service_up' END AS type,
                        s.port, NULL AS old_value, s.name AS new_value, NULL AS run_id
                 FROM t JOIN services s ON s.id = t.service_id LEFT JOIN hosts h ON h.id = s.host_id
                 WHERE t.prev IS NOT NULL AND t.prev != t.status AND t.ts > ? {"AND h.ip=?" if ip else ""}
                 ORDER BY t.ts DESC LIMIT ?""",
                 (cleared["v"] if cleared else "", *([ip] if ip else []), limit)).fetchall()
-    out = [dict(r) for r in rows] + [dict(r) for r in svc]
+    out = [dict(r) for r in rows] + _pair_outages([dict(r) for r in svc])
     out.sort(key=lambda e: str(e.get("ts") or "")[:19], reverse=True)
     return out[:limit]
 
@@ -1470,8 +1496,19 @@ def problems_undismiss(pid: int):
     return {"ok": True}
 
 
-_IP_RX = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b")
-_MAC_RX = re.compile(r"\b[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}\b")
+_IP_RX = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+# IPv6 in any form (short "::" forms, a zone like %eth0, a trailing IPv4); each candidate is
+# confirmed with ipaddress, so clock times like 14:02:33 are left alone.
+_IP6_RX = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[0-9A-Fa-f]{0,4})(?:%[\w.-]+)?(?![\w:]|\.\d)")
+_MAC_RX = re.compile(r"\b[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}\b|\b[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\b")
+
+
+def _is_ip6(s: str) -> bool:
+    import ipaddress
+    try:
+        return isinstance(ipaddress.ip_address(s.split("%")[0]), ipaddress.IPv6Address)
+    except ValueError:
+        return False
 
 
 def _placeholders(text: str, names: list) -> str:
@@ -1484,6 +1521,7 @@ def _placeholders(text: str, names: list) -> str:
             seen[k] = f"{kind}-{sum(1 for x in seen if x[0] == kind) + 1}"
         return seen[k]
     text = _MAC_RX.sub(lambda m: stand("MAC", m.group(0)), text)
+    text = _IP6_RX.sub(lambda m: stand("IP", m.group(0)) if _is_ip6(m.group(0)) else m.group(0), text)
     text = _IP_RX.sub(lambda m: stand("IP", m.group(0)), text)
     for n in sorted({n for n in names if n and len(n) >= 3}, key=len, reverse=True):
         text = re.sub(re.escape(n), lambda m: stand("host", m.group(0)), text, flags=re.I)

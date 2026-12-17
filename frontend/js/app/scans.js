@@ -40,7 +40,9 @@ const _CHANGE_META = {
   ip_conflict:      { icon: "⚠", cls: "chg-closed", text: e => `Possible IP conflict: two network cards answer at once (${escHtml(e.new_value||"?")})` },
   mac_shared:       { icon: "⚠", cls: "chg-closed", text: e => `Answered with the network card of ${escHtml(e.old_value||"?")} (${escHtml(e.new_value||"?")}) — something may be pretending to be this router` },
   hostname_changed: { icon: "⇄", cls: "chg-id",     text: e => `Hostname: ${escHtml(e.old_value||"?")} → ${escHtml(e.new_value||"?")}` },
-  service_down:     { icon: "●", cls: "chg-closed", text: e => `Service ${escHtml(e.new_value||"?")} went down${e.port ? ` (port ${escHtml(e.port)})` : ""}` },
+  service_down:     { icon: "●", cls: "chg-closed", text: e => `Service ${escHtml(e.new_value||"?")} went down${e.port ? ` (port ${escHtml(e.port)})` : ""}${e.ongoing ? " — still down" : ""}` },
+  service_outage:   { icon: "◐", cls: "chg-id",     text: e => `Service ${escHtml(e.new_value||"?")} was down ${e.seconds != null ? fmtDur(e.seconds) : ""}` +
+    ` (${escHtml(_hm(e.old_value))}–${escHtml(_hm(e.ts))})` },
   service_up:       { icon: "●", cls: "chg-new",    text: e => `Service ${escHtml(e.new_value||"?")} is back up` },
   host_offline:     { icon: "●", cls: "chg-closed", text: () => "Went offline" },
   host_online:      { icon: "●", cls: "chg-new",    text: () => "Back online" },
@@ -366,6 +368,12 @@ function fmtLocal(ts) {
     month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
     timeZone: APP_TZ || undefined,
   });
+}
+
+// Just the clock time "14:02" in the same timezone (polish bundle: outage rows in Changes)
+function _hm(ts) {
+  const d = _toDate(ts);
+  return d && !isNaN(d) ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: APP_TZ || undefined }) : "";
 }
 
 // Full stamp "2026-11-14 18:05" in the same timezone (sortable look, for Last/First seen)

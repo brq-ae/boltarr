@@ -15,7 +15,7 @@
   /* Text — cool white */
   --text:   oklch(92% 0.006 240);
   --text-2: oklch(68% 0.007 240);
-  --text-3: oklch(46% 0.007 240);
+  --text-3: oklch(61% 0.007 240);   /* polish bundle: was 46% (2.8:1); now ≥ 4.5:1 on every background (WCAG AA) */
 
   /* Yellow accent */
   --accent:      oklch(82% 0.17 85);
@@ -2842,3 +2842,7 @@ select:focus-visible, .modal input:focus-visible, .modal select:focus-visible, .
 #set-pane-statuspage .text-3 a { color: var(--accent); }
 .sp-itemnote label { text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 11px; color: var(--text-2); }
 .sp-itemnote label .text-3 { font-weight: 400; }
+
+/* Polish bundle (S-41): top lines and pop-up messages can be swiped away on touch screens,
+   so the browser mustn't treat that drag as scrolling */
+@media (pointer: coarse) { #bannerStack .restored-banner, .toast { touch-action: none; } }

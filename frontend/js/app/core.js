@@ -213,6 +213,60 @@ function bannerStack() {
   return s;
 }
 
+// ── Polish bundle (S-41): swipe a top line or a pop-up message away on a phone ──
+// Right or up, like iPhone notifications: it follows the finger, goes past ~1/3 of its width
+// (or a short flick up) and does exactly what its own button does (× = hidden for an hour,
+// Not now = 30 days, Got it). A line without a dismiss button can't be swiped away. Touch only;
+// the buttons stay for mouse, keyboard and screen readers. Reduce Motion: no sliding.
+const _SWIPE_BTN = '[data-click="hideAlertsBanner"], [data-click="snoozeNoPwBanner"], [data-click="dismissLevelNote"], [data-click="dismissParent"]';
+function _swipeTarget(el) {
+  const toast = el.closest?.("#_toast.toast-show");
+  if (toast) return { el: toast, done: () => { clearTimeout(toast._hide); toast.classList.remove("toast-show"); } };
+  const bar = el.closest?.("#bannerStack .restored-banner");
+  const btn = bar?.querySelector(_SWIPE_BTN);
+  return btn ? { el: bar, done: () => btn.click() } : null;
+}
+document.addEventListener("pointerdown", e => {
+  if (e.pointerType !== "touch") return;
+  const t = _swipeTarget(e.target);
+  if (!t) return;
+  const el = t.el, x0 = e.clientX, y0 = e.clientY, w = el.offsetWidth || 300;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let dx = 0, dy = 0, dir = null;
+  const move = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    dx = ev.clientX - x0; dy = ev.clientY - y0;
+    if (!dir && Math.hypot(dx, dy) > 10) dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : null) : (dy < 0 ? "up" : null);
+    if (!dir || calm) return;
+    const d = dir === "right" ? Math.max(0, dx) : Math.max(0, -dy);
+    el.style.transition = "none";
+    el.style.transform = dir === "right" ? `translateX(${d}px)` : `translateY(${-d}px)`;
+    el.style.opacity = String(Math.max(0.2, 1 - d / w));
+  };
+  const end = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", end); document.removeEventListener("pointercancel", end);
+    const gone = ev.type === "pointerup" && (dir === "right" ? dx > w / 3 : dir === "up" ? -dy > 40 : false);
+    if (dir) {                                     // a swipe isn't a tap (only the click that ends it)
+      const until = Date.now() + 400;
+      document.addEventListener("click", c => { if (c.isTrusted && Date.now() < until) { c.stopPropagation(); c.preventDefault(); } }, { capture: true, once: true });
+    }
+    const reset = () => { el.style.transition = el.style.transform = el.style.opacity = ""; };
+    if (!gone) {
+      if (calm) return reset();
+      el.style.transition = "transform .25s cubic-bezier(.2,.9,.3,1.2), opacity .25s";
+      el.style.transform = ""; el.style.opacity = "";
+      return setTimeout(reset, 260);
+    }
+    if (calm) { reset(); return t.done(); }
+    el.style.transition = "transform .18s ease-out, opacity .18s";
+    el.style.transform = dir === "right" ? `translateX(${w}px)` : "translateY(-120%)";
+    el.style.opacity = "0";
+    setTimeout(() => { t.done(); reset(); }, 180);
+  };
+  document.addEventListener("pointermove", move); document.addEventListener("pointerup", end); document.addEventListener("pointercancel", end);
+}, { passive: true });
+
 // ── Bundle 2: what happened just before a failure, and failures only the browser sees ──
 // The last 10 messages that popped up are kept (in memory) and sent with a recorded failure,
 // so a bug report shows the steps that led to it. Success messages are never stored on their own.
@@ -761,7 +815,42 @@ window.addEventListener("popstate", () => {
   if (leaving) { _setDirty(false); loadSettings(); }
   navApply(location.hash);
   document.getElementById("topbarTitle")?.focus({ preventScroll: true });   // say where you landed
+  _navScrollBack(location.hash);
 });
+
+// Polish bundle: Back/Forward bring you back to where you were on that page. Each page step
+// keeps the scroll of whatever scrolled inside it (this browser tab only). A list that is still
+// loading gets a few more tries over ~1 s; the moment you scroll or press a key, it stops.
+const _navScroll = {};
+function _navScrollKey(el) {
+  if (el.id) return "#" + el.id;
+  const host = el.parentElement?.closest("[id]");
+  const cls = [...el.classList].find(c => /^[a-z][\w-]*$/i.test(c));
+  return host && cls ? `#${host.id} .${cls}` : null;
+}
+document.addEventListener("scroll", e => {
+  const el = e.target === document ? document.scrollingElement : e.target;
+  if (!el || !(el === document.scrollingElement || el.closest?.(".tab-panel.active"))) return;
+  const key = el === document.scrollingElement ? "@page" : _navScrollKey(el);
+  if (!key) return;
+  const step = location.hash || "#" + _NAV_DEFAULT;
+  (_navScroll[step] = _navScroll[step] || {})[key] = el.scrollTop;
+}, { capture: true, passive: true });
+function _navScrollBack(step) {
+  const saved = _navScroll[step || "#" + _NAV_DEFAULT];
+  if (!saved) return;
+  let stop = false;
+  const quit = () => { stop = true; };
+  ["wheel", "touchstart", "keydown", "mousedown"].forEach(t => window.addEventListener(t, quit, { once: true, capture: true }));
+  const put = () => {
+    if (stop) return;
+    for (const [key, top] of Object.entries(saved)) {
+      const el = key === "@page" ? document.scrollingElement : document.querySelector(key);
+      if (el && Math.abs(el.scrollTop - top) > 2) el.scrollTop = top;
+    }
+  };
+  [0, 120, 400, 1000].forEach(ms => setTimeout(put, ms));
+}
 // Start-up: open the page in the address (a bookmark / refresh), never adding a step
 function navStart() {
   if (location.hash && location.hash !== "#" + _NAV_DEFAULT) navApply(location.hash);

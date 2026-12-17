@@ -191,15 +191,17 @@ def test_service_up_down_shows_in_changes_and_clear_hides_it(client, clean):
         from datetime import datetime, timedelta, timezone
         from backend.monitor import _iso
         t0 = datetime.now(timezone.utc) - timedelta(hours=1)
-        for mins, st in ((-5, "up"), (0, "down"), (2, "unknown"), (3, "down"), (6, "up"), (7, "up")):
+        for mins, st in ((-5, "up"), (0, "down"), (2, "unknown"), (3, "down"), (6, "up"), (7, "up"), (10, "down")):
             conn.execute("INSERT INTO monitor_events (service_id, status, ts) VALUES (?, ?, ?)",
                          (sid, st, _iso(t0 + timedelta(minutes=mins))))   # first row, unknown, repeats: not changes
         conn.commit()
     try:
         ev = [e for e in client.get("/api/change-events").json() if e["ip"] == "10.32.0.5"]
-        assert [e["type"] for e in ev] == ["service_up", "service_down"] and ev[0]["new_value"] == "Demo Plex 32"
-        assert [e["type"] for e in client.get("/api/change-events?ip=10.32.0.5").json()][:2] == ["service_up", "service_down"]
-        assert [e["type"] for e in client.get("/api/change-events?kind=services").json() if e["ip"] == "10.32.0.5"] == ["service_up", "service_down"]
+        # polish bundle: the down + back-up pair is ONE row ("was down 6m"); the newest down is still going
+        assert [e["type"] for e in ev] == ["service_down", "service_outage"] and ev[1]["new_value"] == "Demo Plex 32"
+        assert ev[1]["seconds"] == 360 and ev[0].get("ongoing") is True and "service_id" not in ev[0]
+        assert [e["type"] for e in client.get("/api/change-events?ip=10.32.0.5").json()][:2] == ["service_down", "service_outage"]
+        assert [e["type"] for e in client.get("/api/change-events?kind=services").json() if e["ip"] == "10.32.0.5"] == ["service_down", "service_outage"]
         assert not [e for e in client.get("/api/change-events?kind=devices").json() if e["type"].startswith("service_")]
         assert client.delete("/api/change-events").status_code == 200
         assert not [e for e in client.get("/api/change-events").json() if e["ip"] == "10.32.0.5"]
@@ -249,3 +251,15 @@ def test_every_problem_kind_can_close():
     for source, kind in kinds:
         ok = kind in problems.ONE_OFF or (source, kind) in resolved or (source, "") in resolved
         assert ok, f"{source}:{kind} never closes"
+
+
+def test_report_hides_every_address_form():
+    """Polish bundle: short IPv6 (::), zones, IPv4-in-IPv6 and Cisco-style MACs were
+    left in copied reports; clock times, versions and code stay as they are."""
+    from backend.main import _placeholders
+    t = _placeholders("fe80::1c2b:3aff:fe4d:5e6f%eth0 · [2001:db8::5]:443 · ::ffff:10.0.0.9 · ::1. · 10.1.2.3 · "
+                      "00-11-22-33-44-55 · 0011.2233.4455 · 2001:db8::5 · at 14:02:33 · v1.2.3 · std::string", [])
+    for real in ("fe80", "2001:db8", "ffff", "10.0.0.9", "::1", "10.1.2.3", "00-11", "0011.2233"):
+        assert real not in t, real
+    assert t.count("IP-2") == 2                      # the same address keeps its stand-in
+    assert "14:02:33" in t and "v1.2.3" in t and "std::string" in t

@@ -813,9 +813,20 @@ function _healthText(h, okWord) {
   if (!h) return null;
   const failed = h.last_error && (!h.last_ok || h.last_error_at > h.last_ok);
   if (failed) return { bad: true, text: `Last ${okWord} failed ${fmtLocal(h.last_error_at)}: ${h.last_error}` };
-  if (h.last_ok) return { bad: false, text: `Last ${okWord} OK ${fmtLocal(h.last_ok)}` };
+  if (h.last_ok) return { bad: false, text: `Last ${okWord} OK ${fmtLocal(h.last_ok)}${_agoNote(h.last_ok)}` };
   return null;
 }
+// Polish bundle (F-47): "(3 min ago)" so a stuck push shows at a glance
+function _agoNote(ts) {
+  const m = (Date.now() - Date.parse(ts)) / 60000;
+  return Number.isFinite(m) && m >= 0 && m < 1440 ? ` (${_ago(ts)})` : "";
+}
+// …and the line keeps itself current while Settings → Status page is open (it used to show the
+// time from when you opened Settings, so working pushes looked stuck).
+setInterval(() => {
+  if (!document.hidden && currentSettingsTab === "statuspage"
+      && document.getElementById("panel-settings")?.classList.contains("active")) loadMonitorHealth();
+}, 30000);
 async function loadMonitorHealth() {
   let d;
   try { d = await api("GET", "/api/monitor/health"); } catch { return; }

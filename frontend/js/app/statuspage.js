@@ -357,12 +357,18 @@ function renderSpVisitors() {
   if (!el || !spVis) return;
   const c = spVis.counts;
   const nm = x => x.public_name || x.name || x.hostname || x.ip;
-  const group = (key, title, items, kind) => `<details class="sp-vgroup"><summary><b>${title}</b> <span class="text-3">${c[key]} of ${items.length} shown</span></summary>
+  // Polish bundle: a redraw (after each tick) keeps open groups open, their scroll and your place
+  const was = {};
+  el.querySelectorAll("details[data-group]").forEach(d => { was[d.dataset.group] = { open: d.open, top: d.querySelector(".sp-vlist")?.scrollTop || 0 }; });
+  const focused = el.contains(document.activeElement) ? document.activeElement.getAttribute("data-args") : null;
+  const group = (key, title, items, kind) => `<details class="sp-vgroup" data-group="${key}"${was[key]?.open ? " open" : ""}><summary><b>${title}</b> <span class="text-3">${c[key]} of ${items.length} shown</span></summary>
       <div class="sp-vbtns"><button class="btn" data-click="spGroupPublic" data-args="${dargs(key, true)}">Show all</button>
         <button class="btn" data-click="spGroupPublic" data-args="${dargs(key, false)}">Hide all</button></div>
       <div class="sp-vlist">${items.map(x => `<label><input type="checkbox" ${x.public ? "checked" : ""} data-change="spItemPublic" data-args="${dargs(kind, kind === "svc" ? x.id : x.ip)}"> ${escHtml(nm(x))}</label>`).join("") || '<span class="text-3">None yet.</span>'}</div></details>`;
   el.innerHTML = `<p class="sp-visline">Visitors see: <b>${c.services}</b> service${c.services === 1 ? "" : "s"}, <b>${c.devices}</b> device${c.devices === 1 ? "" : "s"}, <b>${c.network}</b> network device${c.network === 1 ? "" : "s"}.</p>
     ${group("services", "Services", spVis.services, "svc")}${group("devices", "Devices", spVis.devices, "host")}${group("network", "Network equipment", spVis.network, "host")}`;
+  el.querySelectorAll("details[data-group]").forEach(d => { const l = d.querySelector(".sp-vlist"); if (l && was[d.dataset.group]) l.scrollTop = was[d.dataset.group].top; });
+  if (focused) [...el.querySelectorAll("[data-args]")].find(x => x.getAttribute("data-args") === focused)?.focus({ preventScroll: true });
 }
 async function spGroupPublic(group, on) {
   if (on && !await askConfirm(`Show every item in ${group === "network" ? "Network equipment" : group === "devices" ? "Devices" : "Services"} on your public status page?`,
