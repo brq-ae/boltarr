@@ -901,6 +901,27 @@ function onBackupProtectChange() {
   document.getElementById("backupNoPwWarn").hidden = on;
 }
 
+// S-31: everything as readable spreadsheets (no secrets), separate from Backup
+async function exportEverything() {
+  const btn = document.getElementById("exportAllBtn"), err = document.getElementById("exportAllErr");
+  err.textContent = ""; btn.disabled = true; btn.textContent = "Preparing…";
+  try {
+    const r = await fetch("/api/export/all");
+    if (!r.ok) throw new Error(apiErrorText(await r.text()));
+    const name = (r.headers.get("content-disposition") || "").match(/filename=([^;]+)/)?.[1] || "boltarr-export.zip";
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showToast("Export downloaded");
+  } catch (e) {
+    err.textContent = "Export failed: " + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = "📄 Download export";
+  }
+}
+
 async function doBackup(e) {
   e?.preventDefault();
   const $ = id => document.getElementById(id);
@@ -912,7 +933,7 @@ async function doBackup(e) {
   }
   $("backupGoBtn").disabled = true;
   try {
-    const r = await fetch("/api/backup", { method: "POST", headers: { "Content-Type": "application/json" },
+    const r = await fetchConfirmed("/api/backup", { method: "POST", headers: { "Content-Type": "application/json" },
                                            body: JSON.stringify({ password: protect ? pw : null }) });
     if (!r.ok) throw new Error(apiErrorText(await r.text()));
     const name = (r.headers.get("content-disposition") || "").match(/filename=([^;]+)/)?.[1] || "boltarr-backup.zip";
@@ -1152,7 +1173,7 @@ registerActions({
   aiHistoryChanged, askCleanAiHistory, cancelCleanAiHistory, cleanAiHistory,
   onSettingsProviderChange, testLLMConnection, onQuietToggle, testNotification, testTelegram, findTelegramChat, showCtxInfo,
   generateStatusToken, testStatusPush, secretMoveCheck,
-  onResetConfirmInput, doFactoryReset, focusBackup,
+  onResetConfirmInput, doFactoryReset, focusBackup, exportEverything,
   onBackupProtectChange, cancelRestore, applyRestore, closeRestoreOverlay,
   pickRestoreFile:    () => document.getElementById("restoreInput").click(),
   restoreBackupInput: function () { restoreBackup(this); },

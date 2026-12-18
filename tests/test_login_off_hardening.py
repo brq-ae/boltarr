@@ -49,6 +49,7 @@ def tidy(client):
 def _login(c):
     r = c.post("/api/auth/setup", json={"username": "admin", "password": PW})
     assert r.status_code == 200, r.text
+    assert c.post("/api/auth/confirm", json={"password": PW}).status_code == 200      # S-42: restore etc. unlocked
 
 
 # ── The name check ────────────────────────────────────────────────────────────
@@ -182,6 +183,7 @@ def test_restore_keeps_todays_login_proxies_and_ssh_keys(tidy):
     _key("new-laptop")
     hostcheck.remove("in-backup.example")
     hostcheck.allow("today.example")
+    assert me.post("/api/auth/confirm", json={"password": "newer-horse-2"}).status_code == 200   # S-42: re-ask for Restore
     chk = me.post("/api/restore/check", files={"file": ("b.zip", backup, "application/zip")}).json()
     assert chk["login"] == {"mode": "kept"} and chk["ssh"]["today"] == 1
     r = me.post(f"/api/restore/{chk['token']}", json={})

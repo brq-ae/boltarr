@@ -39,7 +39,7 @@ function showNoPasswordBanner() {
   const bar = document.createElement("div");
   bar.className = "restored-banner nopw-banner";
   bar.setAttribute("role", "status");
-  bar.innerHTML = `<span>🔓 Login is off — anyone on your network can see and change everything in Boltarr, including your saved tokens.</span>
+  bar.innerHTML = `<span>🔓 Login is off — any device on your Wi-Fi, including a kid's laptop, can see and change everything in Boltarr, including your saved tokens.</span>
     <button class="btn" style="font-size:12px" data-click="openLoginSettings">Set a password</button>
     <button class="btn-ghost" style="font-size:12px" data-click="snoozeNoPwBanner">Not now</button>`;
   bannerStack().prepend(bar);

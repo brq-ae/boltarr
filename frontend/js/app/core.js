@@ -128,6 +128,8 @@ function _askOpen(title, { text = "", button = "OK", danger = false, input = nul
   $("askCancel").hidden = !cancel;
   const box = $("askInput"), ok = $("askOk");
   box.hidden = !input; box.value = (input && input.value) || ""; box.placeholder = (input && input.placeholder) || "";
+  box.type = (input && input.type) || "text";                         // S-42: "password" for the re-ask
+  box.autocomplete = box.type === "password" ? "current-password" : "off";
   ok.textContent = button;
   ok.className = "btn " + (danger ? "btn-danger" : "btn-primary");
   return new Promise(resolve => {
@@ -298,6 +300,37 @@ window.addEventListener("unhandledrejection", e => {
   reportProblem("A part of the page failed", m);
 });
 
+// S-42: Boltarr asks for your password again before the few things you can't undo (Restore,
+// factory reset, a backup without a password, reverse proxies / login service, new API keys).
+// One re-typed password unlocks them for 5 minutes. Signed in through a login service, you
+// type CONFIRM instead (Boltarr never sees that password). Resolves to extra headers, or null.
+async function confirmRisky(kind) {
+  if (kind === "word") {
+    const w = await askText("Type CONFIRM to go ahead", { text: "This can't be undone, so Boltarr checks it's really you.",
+      button: "Go ahead", input: { placeholder: "CONFIRM" } });
+    return w && w.trim().toUpperCase() === "CONFIRM" ? { "X-Boltarr-Confirm": "CONFIRM" } : null;
+  }
+  let note = "";
+  for (;;) {
+    const pw = await askText("Type your password again", {
+      text: (note ? note + "\n\n" : "") + "This can't be undone, so Boltarr checks it's really you. You won't be asked again for 5 minutes.",
+      button: "Continue", input: { type: "password", placeholder: "Your Boltarr password" } });
+    if (pw === null) return null;
+    const r = await fetch("/api/auth/confirm", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                 body: JSON.stringify({ password: pw }) });
+    if (r.ok) return {};
+    note = "⚠ " + apiErrorText(await r.text());
+  }
+}
+// fetch() that answers Boltarr's "type your password again" (428) once, then tries again
+async function fetchConfirmed(path, opts = {}) {
+  const r = await fetch(path, opts);
+  if (r.status !== 428) return r;
+  const extra = await confirmRisky(r.headers.get("x-boltarr-confirm"));
+  if (!extra) throw Object.assign(new Error("Cancelled — nothing was changed"), { cancelled: true });
+  return fetch(path, { ...opts, headers: { ...(opts.headers || {}), ...extra } });
+}
+
 async function api(method, path, body) {
   const opts = { method, headers: {} };
   if (body !== undefined) {
@@ -305,9 +338,9 @@ async function api(method, path, body) {
     opts.body = JSON.stringify(body);
   }
   let r;
-  try { r = await fetch(path, opts); }
-  catch (e) {                                   // no answer at all
-    if (!String(path).startsWith("/api/problems")) reportProblem("Boltarr didn't answer", `${method} ${String(path).split("?")[0]}: ${e.message}`);
+  try { r = await fetchConfirmed(path, opts); }
+  catch (e) {                                   // no answer at all (a cancelled re-ask isn't a failure)
+    if (!e.cancelled && !String(path).startsWith("/api/problems")) reportProblem("Boltarr didn't answer", `${method} ${String(path).split("?")[0]}: ${e.message}`);
     throw e;
   }
   if (r.status >= 500 && !String(path).startsWith("/api/problems"))   // Boltarr failed (not your typing)

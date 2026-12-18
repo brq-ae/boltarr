@@ -83,15 +83,29 @@ def _sign(secret: str, payload: str) -> str:
     return _b64(hmac.new(secret.encode(), payload.encode(), hashlib.sha256).digest())
 
 
-def make_session(a: dict) -> str:
-    payload = _b64(json.dumps({"u": a.get("username") or "admin",
-                               "exp": int(time.time()) + int(a.get("session_days") or 30) * 86400,
-                               "pv": _pw_fingerprint(a)}).encode())
+# S-42 (Bundle 4): "Remember this device" = 60 days counted from your LAST VISIT — the cookie is
+# renewed (at most once a day) while you use Boltarr, so a device in daily use never asks again
+# and one left unused for 60 days (an old tablet, a lost phone) logs itself out. Not remembered:
+# the cookie ends with the browser, and the server gives up on it after a day without use.
+SESSION_DAYS = 60
+SHORT_SESSION = 86400
+RENEW_AFTER = 86400
+CONFIRM_SECONDS = 300          # a re-typed password unlocks the risky actions for 5 minutes
+
+
+def make_session(a: dict, remember: bool = True, confirmed_until: int = 0, first: Optional[int] = None) -> str:
+    """`first` = when this login first happened (kept across renewals; hostcheck reads it)."""
+    now = int(time.time())
+    data = {"u": a.get("username") or "admin", "iat": now, "org": int(first or now), "rm": 1 if remember else 0,
+            "exp": now + (SESSION_DAYS * 86400 if remember else SHORT_SESSION), "pv": _pw_fingerprint(a)}
+    if confirmed_until > now:
+        data["su"] = int(confirmed_until)
+    payload = _b64(json.dumps(data).encode())
     return f"{payload}.{_sign(a['secret'], payload)}"
 
 
-def read_session(a: dict, token: Optional[str]) -> Optional[str]:
-    """Username from a valid session cookie, else None."""
+def session_data(a: dict, token: Optional[str]) -> Optional[dict]:
+    """The checked contents of a valid session cookie, else None."""
     if not token or "." not in token or not a.get("secret"):
         return None
     payload, sig = token.rsplit(".", 1)
@@ -103,7 +117,22 @@ def read_session(a: dict, token: Optional[str]) -> Optional[str]:
         return None
     if data.get("exp", 0) < time.time() or data.get("pv") != _pw_fingerprint(a):
         return None
-    return data.get("u")
+    return data
+
+
+def read_session(a: dict, token: Optional[str]) -> Optional[str]:
+    """Username from a valid session cookie, else None."""
+    d = session_data(a, token)
+    return d.get("u") if d else None
+
+
+def needs_renewal(data: dict) -> bool:
+    """Renew a cookie that's more than a day old (keeps the 60 days running from the last visit)."""
+    return int(time.time()) - int(data.get("iat") or 0) > RENEW_AFTER
+
+
+def confirmed_recently(data: Optional[dict]) -> bool:
+    return bool(data) and int(data.get("su") or 0) > time.time()
 
 
 # ── Trusted proxy ─────────────────────────────────────────────────────────────

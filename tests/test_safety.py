@@ -217,6 +217,7 @@ def test_trusted_proxy_range_warns(client, monkeypatch):
     from backend.main import app
     me = TestClient(app, headers={"X-Boltarr": "1"})
     assert me.post("/api/auth/setup", json={"username": "admin", "password": "demo-pass-79"}).status_code == 200
+    assert me.post("/api/auth/confirm", json={"password": "demo-pass-79"}).status_code == 200   # S-42
     try:
         r = me.put("/api/auth/settings", json={"trusted_proxies": "172.18.0.0/16"})
         assert r.status_code == 200 and "whole ranges" in r.json()["warning"]

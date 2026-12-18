@@ -1046,7 +1046,7 @@
             <!-- login on -->
             <div id="loginOn" hidden>
               <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 10px">
-                Login is <strong style="color:var(--green)">on</strong> for <span id="loginUserName" class="mono" style="color:var(--text-2)"></span>. Browsers stay logged in for 30 days.
+                Login is <strong style="color:var(--green)">on</strong> for <span id="loginUserName" class="mono" style="color:var(--text-2)"></span>. A browser stays logged in until 60 days without a visit (or until the browser closes, if you untick “Keep me logged in”). Restore, factory reset and a few security settings ask for your password again.
                 Forgot it? Run <code>reset-password</code> in the container console.
               </p>
               <div class="set-group" data-nosave>
@@ -1201,6 +1201,18 @@
             <div class="login-error" id="backupErr" role="alert"></div>
             <button class="btn btn-primary" type="submit" id="backupGoBtn" style="align-self:flex-start">⬇ Download backup</button>
           </form>
+
+          <section class="set-card" id="exportAllCard">
+            <h3 class="set-card-title">📄 Export everything</h3>
+            <p class="set-hint" style="margin:0">All your data as spreadsheets you can open without Boltarr (Excel, Numbers, LibreOffice):
+              devices, ports, links, services, history, schedules, SSH access and settings — with a README that explains each file.
+              Your passwords, tokens and keys are never included. It's for reading and keeping, not for restoring (use Backup for that).</p>
+            <p class="set-hint" style="margin:0">It still holds your network map (addresses, names, notes), so keep it somewhere private.</p>
+            <div style="display:flex;align-items:center;gap:10px">
+              <button class="btn btn-primary" id="exportAllBtn" data-click="exportEverything" style="align-self:flex-start">📄 Download export</button>
+              <span class="login-error" id="exportAllErr" role="alert"></span>
+            </div>
+          </section>
 
           <section id="setRestoreCard" class="set-card">
             <h3 class="set-card-title">⬆ Restore</h3>

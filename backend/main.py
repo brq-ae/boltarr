@@ -250,6 +250,14 @@ async def login_gate(request: Request, call_next):
             if path.startswith("/api/"):
                 return JSONResponse({"detail": "Login required"}, status_code=401)
             return RedirectResponse("/login.html", status_code=303)
+        # S-42: keep the 60 days running from the last visit (a cookie over a day old is renewed)
+        sess = auth.session_data(a, request.cookies.get(auth.COOKIE))
+        if sess and auth.needs_renewal(sess) and request.method in ("GET", "HEAD") and (
+                path == "/" or path.startswith("/api/")):
+            resp = await call_next(request)
+            _set_session_cookie(resp, request, a, remember=bool(sess.get("rm", 1)),
+                                confirmed_until=int(sess.get("su") or 0), first=sess.get("org") or sess.get("iat"))
+            return resp
     # Forged cross-site requests: changes must come from Boltarr's own pages,
     # with or without login (F-15) — another site can't add this header without
     # a CORS preflight, which Boltarr never allows. The browser's own security
@@ -363,20 +371,31 @@ def _peer(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
-def _set_session_cookie(resp, request: Request, a: dict):
+def _set_session_cookie(resp, request: Request, a: dict, remember: bool = True, confirmed_until: int = 0,
+                        first: Optional[int] = None):
+    """S-42: remembered = 60 days from the last visit (renewed in login_gate); not remembered = ends
+    with the browser. `confirmed_until` carries a re-typed password (5 min) for the risky actions."""
     secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "") == "https"
-    resp.set_cookie(auth.COOKIE, auth.make_session(a), max_age=int(a.get("session_days") or 30) * 86400,
+    resp.set_cookie(auth.COOKIE, auth.make_session(a, remember, confirmed_until, first),
+                    max_age=auth.SESSION_DAYS * 86400 if remember else None,
                     httponly=True, samesite="lax", secure=secure, path="/")
 
 
 class LoginIn(BaseModel):
     username: str = ""
     password: str
+    remember: bool = True
 
 
 class SetupIn(BaseModel):
     username: str = "admin"
     password: str
+    remember: bool = True
+
+
+class ConfirmIn(BaseModel):
+    password: str = ""
+    word: str = ""
 
 
 class PasswordChangeIn(BaseModel):
@@ -424,7 +443,51 @@ def auth_login(data: LoginIn, request: Request):
         raise HTTPException(401, "Wrong username or password")
     auth.record_success(ip)
     resp = JSONResponse({"ok": True, "username": a.get("username")})
-    _set_session_cookie(resp, request, a)
+    _set_session_cookie(resp, request, a, remember=data.remember)
+    return resp
+
+
+# ── S-42: type your password again before the few things you can't undo ──────────
+# Restore, factory reset, a backup without a password, adding/trusting reverse proxies, the
+# login-service settings, creating API keys. (Turning login off and changing the password already
+# ask for the current password.) A re-typed password unlocks these for 5 minutes in this browser's
+# signed cookie. Signed in through a login service (Authelia…) Boltarr never sees a password, so
+# you type the word CONFIRM instead (sent with that one request). Login off: no re-ask.
+CONFIRM_WORD = "CONFIRM"
+
+
+def _require_confirm(request: Request) -> None:
+    a = auth.auth_config()
+    if not (a.get("enabled") and a.get("password_hash")):
+        return
+    if auth.proxy_user(a, _peer(request), request.headers):
+        if (request.headers.get("x-boltarr-confirm") or "").strip().upper() == CONFIRM_WORD:
+            return
+        raise HTTPException(428, f"Type {CONFIRM_WORD} to do this", headers={"X-Boltarr-Confirm": "word"})
+    if auth.confirmed_recently(auth.session_data(a, request.cookies.get(auth.COOKIE))):
+        return
+    raise HTTPException(428, "Type your password again to do this", headers={"X-Boltarr-Confirm": "password"})
+
+
+@app.post("/api/auth/confirm")
+def auth_confirm(data: ConfirmIn, request: Request):
+    """Re-type the password: the risky actions are unlocked for 5 minutes in this browser."""
+    a = auth.auth_config()
+    if not (a.get("enabled") and a.get("password_hash")):
+        return {"ok": True}
+    ip = _client_ip(request)
+    wait = auth.retry_after(ip)
+    if wait:
+        raise HTTPException(429, f"Too many wrong tries — wait {wait} seconds", headers={"Retry-After": str(wait)})
+    if not auth.verify_password(data.password, a["password_hash"]):
+        auth.record_failure(ip)
+        raise HTTPException(401, "That password is wrong")
+    auth.record_success(ip)
+    sess = auth.session_data(a, request.cookies.get(auth.COOKIE)) or {}
+    until = int(time.time()) + auth.CONFIRM_SECONDS
+    resp = JSONResponse({"ok": True, "until": until})
+    _set_session_cookie(resp, request, a, remember=bool(sess.get("rm", 1)), confirmed_until=until,
+                        first=sess.get("org") or sess.get("iat"))
     return resp
 
 
@@ -443,7 +506,7 @@ def auth_setup(data: SetupIn, request: Request):
     _check_new_password(data.password)
     a = auth.set_password(data.username, data.password)
     resp = JSONResponse({"ok": True, "username": a["username"]})
-    _set_session_cookie(resp, request, a)
+    _set_session_cookie(resp, request, a, remember=data.remember)
     return resp
 
 
@@ -517,9 +580,10 @@ def api_keys_list(request: Request):
 
 
 @app.post("/api/api-keys", status_code=201)
-def api_keys_create(data: ApiKeyIn):
+def api_keys_create(data: ApiKeyIn, request: Request):
     if not _login_on():   # with login off anyone on the network could plant a key (debate D1)
         raise HTTPException(409, "Turn on login first: keys only protect Boltarr while login is on")
+    _require_confirm(request)
     given = data.allowed if data.allowed is not None else data.ip
     allowed = api_keys.default_allowed() if given is None else _allowed_or_422(given)
     if data.expires_days is not None and not 0 <= data.expires_days <= 3650:
@@ -558,9 +622,10 @@ def proxies_list(request: Request):
 
 
 @app.post("/api/proxies", status_code=201)
-def proxies_add(data: ProxyIn):
+def proxies_add(data: ProxyIn, request: Request):
     if not _login_on():
         raise HTTPException(409, "Turn on login first")
+    _require_confirm(request)
     try:
         item = proxies.add(data.network, data.may_set_user)
     except ValueError:
@@ -569,9 +634,11 @@ def proxies_add(data: ProxyIn):
 
 
 @app.patch("/api/proxies/{pid}")
-def proxies_flag(pid: int, data: ProxyFlagIn):
+def proxies_flag(pid: int, data: ProxyFlagIn, request: Request):
     if not _login_on():
         raise HTTPException(409, "Turn on login first")
+    if data.may_set_user:                       # letting it say who is logged in (untick never asks)
+        _require_confirm(request)
     if not proxies.set_may_user(pid, data.may_set_user):
         raise HTTPException(404, "No such proxy")
     a = auth.auth_config()
@@ -696,7 +763,8 @@ def auth_settings_get():
 
 
 @app.put("/api/auth/settings")
-def auth_settings_put(data: AuthSettingsIn):
+def auth_settings_put(data: AuthSettingsIn, request: Request):
+    _require_confirm(request)
     cfg = get_config()
     a = cfg["auth"]
     if data.proxy_header is not None:
@@ -4560,9 +4628,19 @@ def _backup_response(data: bytes, protected: bool):
                              headers={"Content-Disposition": f"attachment; filename={name}"})
 
 
+@app.get("/api/export/all")
+def export_everything():
+    """S-31: all your data as readable spreadsheets in one zip (no secrets). Not for restoring."""
+    from . import export_all
+    name = f"boltarr-export-{datetime.now().strftime('%Y-%m-%d')}.zip"
+    return StreamingResponse(io.BytesIO(export_all.build_zip(APP_VERSION)), media_type="application/zip",
+                             headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
 @app.get("/api/backup")
-def backup():
+def backup(request: Request):
     """Unprotected backup (scripts and older clients)."""
+    _require_confirm(request)
     return _backup_response(_build_backup(), False)
 
 
@@ -4571,8 +4649,10 @@ class BackupIn(BaseModel):
 
 
 @app.post("/api/backup")
-def backup_with_options(data: BackupIn):
+def backup_with_options(data: BackupIn, request: Request):
     pw = data.password or None
+    if not pw:
+        _require_confirm(request)               # S-42: a backup anyone could open holds your tokens
     if pw and len(pw) < _BACKUP_MIN_PASSWORD:
         raise HTTPException(422, f"Backup password must be at least {_BACKUP_MIN_PASSWORD} characters")
     return _backup_response(_build_backup(pw), bool(pw))
@@ -4829,6 +4909,7 @@ def _check_backup_login(cfg_bytes: Optional[bytes], password: str) -> None:
 @app.post("/api/restore/{token}")
 def restore_apply(token: str, request: Request, data: Optional[RestoreApplyIn] = None):
     """Step 2: apply a backup parked by /api/restore/check."""
+    _require_confirm(request)
     st = _staged.get(token)
     if not st or st["expires"] < datetime.now(timezone.utc):
         _staged.pop(token, None)
@@ -4855,10 +4936,11 @@ def restore_apply(token: str, request: Request, data: Optional[RestoreApplyIn] =
 
 
 @app.post("/api/restore")
-async def restore(file: UploadFile = File(...), password: Optional[str] = Form(None),
+async def restore(request: Request, file: UploadFile = File(...), password: Optional[str] = Form(None),
                   login_password: Optional[str] = Form(None)):
     """One-shot restore (check + apply) for scripts and older clients. On a Boltarr
     without a password, the backup's login comes back only with `login_password`."""
+    _require_confirm(request)
     summary, db_bytes, cfg_bytes = _inspect_backup(await _read_upload(file), password)
     if _scan_running():
         raise HTTPException(409, "A scan is running — wait for it to finish (or cancel it), then restore")
@@ -4879,9 +4961,10 @@ class FactoryResetIn(BaseModel):
 
 
 @app.post("/api/factory-reset")
-def factory_reset(data: FactoryResetIn):
+def factory_reset(data: FactoryResetIn, request: Request):
     """Wipe all network data. Row-deletes (no file swap) so no restart needed.
     keep_settings=False also resets config.yaml to defaults."""
+    _require_confirm(request)
     if _scan_running():
         raise HTTPException(409, "A scan is running — wait for it to finish (or cancel it), then reset")
     try:

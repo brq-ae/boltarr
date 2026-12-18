@@ -29,7 +29,7 @@
     $("lgErr").textContent = "";
     $("lgBtn").disabled = true;
     try {
-      await post("/api/auth/login", { username: $("lgUser").value, password: $("lgPw").value });
+      await post("/api/auth/login", { username: $("lgUser").value, password: $("lgPw").value, remember: $("lgRemember").checked });
       home();
     } catch (err) {
       $("lgErr").textContent = err.message;
@@ -39,13 +39,42 @@
     }
   });
 
+  // S-42: one field, username already filled in, "Suggest one", the reset command with Copy
+  const copy = async (text, btn) => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (_) {
+      const t = document.createElement("textarea");              // plain http: no clipboard API
+      t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+      document.body.appendChild(t); t.select();
+      try { ok = document.execCommand("copy"); } catch (_) {}
+      t.remove();
+    }
+    const was = btn.textContent;
+    btn.textContent = ok ? "Copied" : "Select it and copy";
+    setTimeout(() => { btn.textContent = was; }, 2000);
+  };
+  $("suUserChange").addEventListener("click", () => {
+    $("suUserRow").hidden = false; $("suUserChange").parentElement.hidden = true; $("suUser").select();
+  });
+  $("suSuggest").addEventListener("click", () => {
+    const abc = "abcdefghjkmnpqrstuvwxyz23456789", n = new Uint32Array(16);
+    crypto.getRandomValues(n);
+    const pw = [0, 4, 8, 12].map(i => [...n.slice(i, i + 4)].map(x => abc[x % abc.length]).join("")).join("-");
+    $("suPw").value = pw;
+    $("suSuggestedText").textContent = pw;
+    $("suSuggested").hidden = false;
+  });
+  $("suCopyPw").addEventListener("click", () => copy($("suSuggestedText").textContent, $("suCopyPw")));
+  $("suCopyReset").addEventListener("click", () => copy($("suResetCmd").textContent, $("suCopyReset")));
+
   $("setupForm").addEventListener("submit", async e => {
     e.preventDefault();
     $("suErr").textContent = "";
-    if ($("suPw").value !== $("suPw2").value) { $("suErr").textContent = "The two passwords don't match."; return; }
+    if ($("suPw").value.length < 8) { $("suErr").textContent = "The password needs at least 8 characters."; $("suPw").focus(); return; }
     $("suBtn").disabled = true;
     try {
-      await post("/api/auth/setup", { username: $("suUser").value.trim() || "admin", password: $("suPw").value });
+      await post("/api/auth/setup", { username: $("suUser").value.trim() || "admin", password: $("suPw").value,
+                                      remember: $("suRemember").checked });
       home();
     } catch (err) {
       $("suErr").textContent = err.message;

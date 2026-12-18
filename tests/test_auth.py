@@ -23,6 +23,7 @@ def login_on(client):
     me = _anon()
     r = me.post("/api/auth/setup", json={"username": "admin", "password": PW}, headers=H)
     assert r.status_code == 200, r.text
+    assert me.post("/api/auth/confirm", json={"password": PW}, headers=H).status_code == 200   # S-42
     try:
         yield me
     finally:
@@ -59,7 +60,7 @@ def test_login_and_cookie_flags(login_on):
     r = anon.post("/api/auth/login", json={"username": "admin", "password": PW}, headers=H)
     assert r.status_code == 200
     sc = r.headers["set-cookie"].lower()
-    assert "httponly" in sc and "samesite=lax" in sc and "max-age=2592000" in sc
+    assert "httponly" in sc and "samesite=lax" in sc and "max-age=5184000" in sc       # S-42: 60 days
     assert anon.get("/api/hosts").status_code == 200
     assert anon.get("/api/auth/status").json() == {"enabled": True, "setup_pending": False,
                                                    "logged_in": True, "username": "admin", "via_proxy": False}
@@ -101,8 +102,12 @@ def test_tampered_or_expired_cookie_rejected(login_on):
     payload, sig = good.rsplit(".", 1)
     assert auth.read_session(a, good) == "admin"
     assert auth.read_session(a, payload + "." + sig[:-2] + "AA") is None
-    a2 = dict(a, session_days=-1)
-    assert auth.read_session(a, auth.make_session(a2)) is None
+    old = auth.SESSION_DAYS
+    auth.SESSION_DAYS = -1                                            # S-42: the length is fixed in code now
+    try:
+        assert auth.read_session(a, auth.make_session(a)) is None
+    finally:
+        auth.SESSION_DAYS = old
 
 
 def test_trusted_proxy_only_from_listed_ips():
@@ -208,3 +213,65 @@ def test_deploy_link_works_once_without_login(login_on, monkeypatch):
     finally:
         me.delete("/api/hosts/10.31.0.7", headers=H)
         me.delete(f"/api/ssh-keys/{kid}", headers=H)
+
+
+# ── S-42 (Bundle 4): easier, safer login ──────────────────────────────────────
+
+def test_risky_actions_ask_for_the_password_again(client):
+    """Logged in isn't enough for the few things you can't undo: type the password again (5 minutes)."""
+    auth._fails.clear()
+    me = _anon()
+    assert me.post("/api/auth/setup", json={"username": "admin", "password": PW}, headers=H).status_code == 200
+    try:
+        for method, path, body in (("post", "/api/backup", {"password": None}), ("get", "/api/backup", None),
+                                   ("post", "/api/api-keys", {"name": "demo"}), ("post", "/api/proxies", {"network": "10.9.9.9"}),
+                                   ("put", "/api/auth/settings", {"proxy_header": "Remote-User"}),
+                                   ("post", "/api/factory-reset", {"confirm": "DELETE"})):
+            r = getattr(me, method)(path, json=body, headers=H) if body is not None else getattr(me, method)(path, headers=H)
+            assert r.status_code == 428 and r.headers["x-boltarr-confirm"] == "password", (path, r.status_code)
+        assert me.post("/api/backup", json={"password": "demo-backup-pw-1"}, headers=H).status_code == 200   # protected: no re-ask
+        assert me.get("/api/hosts", headers=H).status_code == 200                                         # normal use: no re-ask
+        assert me.post("/api/auth/confirm", json={"password": "wrong-pass-1"}, headers=H).status_code == 401
+        assert me.post("/api/auth/confirm", json={"password": PW}, headers=H).status_code == 200
+        assert me.get("/api/backup", headers=H).status_code == 200                                         # unlocked now
+        # …for 5 minutes only
+        data = auth.session_data(auth.auth_config(), me.cookies.get(auth.COOKIE))
+        assert 0 < data["su"] - time.time() <= auth.CONFIRM_SECONDS
+    finally:
+        auth.clear_password()
+        auth._fails.clear()
+
+
+def test_login_off_never_reasks():
+    assert _anon().get("/api/backup", headers=H).status_code == 200
+
+
+def test_remember_this_device_and_renewal(client):
+    """Remembered = 60 days from the LAST visit (renewed once a day); not remembered = a browser-session cookie."""
+    auth._fails.clear()
+    me = _anon()
+    assert me.post("/api/auth/setup", json={"username": "admin", "password": PW}, headers=H).status_code == 200
+    try:
+        other = _anon()
+        r = other.post("/api/auth/login", json={"password": PW, "remember": False}, headers=H)
+        sc = r.headers["set-cookie"].lower()
+        assert r.status_code == 200 and "max-age" not in sc                      # ends with the browser
+        a = auth.auth_config()
+        assert auth.session_data(a, other.cookies.get(auth.COOKIE))["exp"] - time.time() <= auth.SHORT_SESSION
+        # a two-day-old remembered cookie is renewed on the next visit, keeping when it first logged in
+        old = time.time
+        try:
+            time.time = lambda: old() - 2 * 86400
+            stale = auth.make_session(a, True)
+        finally:
+            time.time = old
+        first = auth.session_data(a, stale)["org"]
+        fresh = TestClient(app)
+        fresh.cookies.set(auth.COOKIE, stale)
+        r = fresh.get("/api/hosts", headers=H)
+        assert r.status_code == 200 and "max-age=5184000" in r.headers.get("set-cookie", "").lower()
+        new = auth.session_data(a, r.headers["set-cookie"].split(";")[0].split("=", 1)[1])
+        assert new["iat"] > first + 86400 and new["org"] == first and new["exp"] - time.time() > 59 * 86400
+    finally:
+        auth.clear_password()
+        auth._fails.clear()

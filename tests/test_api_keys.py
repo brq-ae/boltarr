@@ -40,6 +40,7 @@ def admin(client):
     me = _anon()
     r = me.post("/api/auth/setup", json={"username": "admin", "password": PW}, headers=H)
     assert r.status_code == 200, r.text
+    assert me.post("/api/auth/confirm", json={"password": PW}, headers=H).status_code == 200   # S-42: risky actions unlocked
     try:
         yield me
     finally:

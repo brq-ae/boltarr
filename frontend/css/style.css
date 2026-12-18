@@ -2179,6 +2179,20 @@ table.fit-cols .port-list, table.fit-cols .svc-port-status { flex-wrap: nowrap; 
 .login-error { font-size: 12px; color: var(--red); min-height: 1.3em; margin: 4px 0 6px; }
 .login-skip { display: block; text-align: center; margin-top: 14px; font-size: 12px; color: var(--text-3); background: none; border: 0; cursor: pointer; width: 100%; }
 .login-skip:hover { color: var(--text-2); text-decoration: underline; }
+/* S-42: the simpler first-run screen */
+.login-user { font-size: 13px; color: var(--text-2); margin: 0 0 12px; }
+.login-link { background: none; border: 0; padding: 0 0 0 6px; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+.login-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 12px; font-size: 12px; }
+.login-suggest code { font-size: 13px; padding: 3px 6px; border-radius: 4px; background: var(--surface2); user-select: all; }
+.login-suggest #suSuggested { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.login-note { font-size: 11px; color: var(--text-3); }
+.login-remember { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); margin: 0 0 12px; cursor: pointer; }
+.login-remember input { accent-color: var(--accent); width: 15px; height: 15px; }
+.login-forgot { margin-top: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; color: var(--text-2); line-height: 1.5; }
+.login-forgot p { margin: 0 0 6px; }
+.login-forgot p:last-child { margin: 0; }
+.login-forgot code { font-size: 12px; }
+.login-skip { color: var(--text-2); }
 .login-help { margin-top: 18px; font-size: 11px; color: var(--text-3); line-height: 1.55; }
 .login-help summary { cursor: pointer; width: fit-content; }
 .login-help summary:hover { color: var(--text-2); }

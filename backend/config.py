@@ -137,7 +137,7 @@ _DEFAULTS: dict = {
         "username": "admin",
         "password_hash": "",
         "secret": "",              # signs session cookies; rotating it logs everyone out
-        "session_days": 30,
+        "session_days": 60,        # S-42: no longer read; auth.SESSION_DAYS (60 days from the last visit) rules
         "setup_pending": False,    # fresh install: show "create password" first
         "trust_proxy": False,      # an auth proxy in front (Authelia/Authentik) logs users in
         "proxy_header": "Remote-User",

@@ -232,7 +232,8 @@ def _issued_before_check(a: dict, request) -> bool:
     try:
         payload = tok.rsplit(".", 1)[0]
         data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-        issued = datetime.fromtimestamp(data["exp"] - int(a.get("session_days") or 30) * 86400, tz=timezone.utc)
+        first = data.get("org") or data.get("iat") or data["exp"] - 30 * 86400      # S-42: renewals keep "org"
+        issued = datetime.fromtimestamp(first, tz=timezone.utc)
         with get_conn() as conn:
             since = conn.execute("SELECT v FROM app_meta WHERE k='host_check_since'").fetchone()
         return bool(since) and issued.isoformat(timespec="seconds") < since["v"]
