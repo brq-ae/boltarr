@@ -96,7 +96,7 @@ def build(conn, feed, now: datetime | None = None) -> dict:
             continue
         status, days = ip_status(h["online"], h["last_seen"], now, stale, gone)
         row = {"kind": "device", "ip": h["ip"], "name": h["name"] or h["vendor"] or h["ip"], "days": days,
-               "last_seen": h["last_seen"]}
+               "last_seen": h["last_seen"], "type": h["device_type"] or "unknown"}
         (quiet if status in ("stale", "gone") else offline).append(row)
     down += sorted(offline, key=lambda r: r["last_seen"] or "", reverse=True)
     quiet.sort(key=lambda r: -(r["days"] or 0))

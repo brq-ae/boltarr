@@ -81,12 +81,17 @@ function _homeRow(shape, title, sub, click, args, extra = "", when = "") {
     ${when ? `<span class="home-when">${when}</span>` : ""}${extra}</div>`;
 }
 
+// Why Boltarr expects it home: its type ("A NAS is expected to be on all the time"), or, untyped, its fixed address
+function _homeWhy(a) {
+  return (a.type || "unknown") === "unknown" ? "It has a fixed address, so Boltarr expects it to be home"
+    : `${escHtml(deviceTypeLabel(a.type).replace(/ \(.*\)$/, ""))} is a type that should always be on`;
+}
 function _homeAttention(d) {
   const rows = d.attention.map(a => a.kind === "service"
     ? _homeRow("down", `${escHtml(a.name)} is down${_homeIp(a.ip)}`, "Not answering", "homeOpenService", [a.id], "", a.since ? _homeSince(a.since) : "")
-    : _homeRow("down", `${escHtml(a.name)} is offline${_homeIp(a.ip)}`, "It has a fixed address, so Boltarr expects it to be home", "homeOpenDevice", [a.ip], "", a.last_seen ? _homeSince(a.last_seen) : ""));
+    : _homeRow("down", `${escHtml(a.name)} is offline${_homeIp(a.ip)}`, _homeWhy(a), "homeOpenDevice", [a.ip], "", a.last_seen ? _homeSince(a.last_seen) : ""));
   const quiet = d.quiet.map(q => _homeRow("gone", `${escHtml(q.name)} hasn't been seen for ${q.days} days${_homeIp(q.ip)}`,
-    "It has a fixed address, so Boltarr expected it. Not important? Open it and choose “Don't tell me when this device is away”.",
+    `${_homeWhy(q)}. Not important? Open it and choose “Don't tell me when this device is away”.`,
     "homeOpenDevice", [q.ip]));
   const more = d.attention_total + d.quiet_total > rows.length + quiet.length
     ? _homeMore(`All ${d.attention_total + d.quiet_total} →`, "setTab", ["hosts"]) : "";
