@@ -63,7 +63,8 @@ FILES = {
                      WHERE cv.connection_id = c.id) AS vlan_list
         FROM connections c ORDER BY c.src_ip, c.dst_ip""",
         [("src_ip", "From"), ("dst_ip", "To"), ("type", "Kind"), ("label", "Label"), ("port_mode", "Port mode"), ("speed", "Speed"),
-         ("tagged_only", "Tagged only (1 = yes)"), ("vlan_list", "VLANs"), ("created_at", "Added (UTC)")]),
+         ("tagged_only", "Tagged only (1 = yes)"), ("runs_on", "'To' runs on 'From' (1 = yes)"), ("vlan_list", "VLANs"),
+         ("created_at", "Added (UTC)")]),
     "vlans.csv": ("SELECT * FROM vlans ORDER BY tag", [("tag", "VLAN tag"), ("name", "Name"), ("color", "Colour")]),
     "subnets.csv": ("SELECT * FROM subnets ORDER BY cidr",
         [("name", "Name"), ("cidr", "Network"), ("description", "Description"), ("dhcp_start", "DHCP pool start"),

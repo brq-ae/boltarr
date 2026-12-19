@@ -37,6 +37,9 @@ function buildParentMap(hosts, edges, tiers) {
       .sort((a, b) => cmpIp(a.ip, b.ip))[0];
     if (up) parentOf[h.ip] = up;
   });
+  // S-44: a container/VM always sits under the machine it runs on
+  edges.forEach(e => { if (e.data.runs_on && tiers[e.data.source] !== undefined && tiers[e.data.target] !== undefined)
+    parentOf[e.data.target] = { ip: e.data.source, edge: e.data }; });
   return parentOf;
 }
 

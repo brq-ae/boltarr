@@ -129,6 +129,7 @@ async function showHostDetail(ip) {
           <div class="info-field"><label>OS / Firmware</label><span>${escHtml(host.os_guess||"—")}</span></div>
           <div class="info-field"><label>Device Type</label><span id="detailTypeField">${escHtml(deviceTypeLabel(host.device_type||"unknown"))}</span>
             <span class="type-hint">${escHtml(deviceTypeHint(host.device_type))}</span></div>
+          <div id="runsOnFields" style="display:contents">${runsOnFieldHtml(host)}</div>
           <div class="info-field"><label>First Seen</label><span class="mono">${escHtml(fmtLocalStamp(host.first_seen) || "—")}</span></div>
           <div class="info-field"><label>Last Seen</label><span class="mono">${escHtml(fmtLocalStamp(host.last_seen) || "—")}</span></div>
         </div>
@@ -346,6 +347,12 @@ function markSshTabInUse(ip, on) {
   if (on) t.appendChild(levelTag("a"));
   if (!on && t.classList.contains("active") && isLevelHidden(t)) t.classList.add("lvl-visit");   // removed the last one while on it: stay
 }
+
+// S-44: the machine's address under "Runs on" shows at Advanced only — redraw when the level changes
+onLevelChange(() => {
+  const box = document.getElementById("runsOnFields");
+  if (box && _runsOnHost && document.getElementById("hostDetail")?.dataset.ip === _runsOnHost.ip) box.innerHTML = runsOnFieldHtml(_runsOnHost);
+});
 
 // On the SSH tab when the level hides it: back to Info
 onLevelChange(() => {
@@ -570,6 +577,135 @@ function onEditPublicToggle() {
   document.getElementById("editPublicNameRow").style.display =
     document.getElementById("editPublic").checked ? "" : "none";
 }
+// ── S-44: which machine a container or VM runs on ─────────────────────────────
+// One stored thing (a Virtual link marked "runs on"); shown here next to Device type. The host's name
+// opens its panel; its address shows at Advanced only (same rule as Home).
+const _CONTAINER_HELP = "A container is an app running inside another machine, like Plex on your NAS. A VM is a whole computer running inside another one.";
+function _daysOff(h) { const d = _toDate(h.last_seen); return d ? Math.floor((Date.now() - d.getTime()) / 86400000) : null; }
+let _runsOnHost = null;                   // the open panel's device, to redraw these fields on a level change
+function runsOnFieldHtml(host) {
+  _runsOnHost = host;
+  const adv = viewLevel() === "advanced", out = [];
+  if (host.can_run_on) {
+    const r = host.runs_on, typeWord = (host.device_type === "vm" ? "VM" : "container");
+    out.push(`<div class="info-field runs-on-field"><label>Runs on <button type="button" class="hint-q" title="${escHtml(_CONTAINER_HELP)}"
+        aria-label="What's a container or VM?" data-click="runsOnHelp">?</button></label>${r
+      ? `<span>${livenessDot(r.online, false)}<button type="button" class="link-btn" data-click="showHostDetail" data-args="${dargs(r.ip)}">${escHtml(r.name)} →</button>
+          <button type="button" class="link-btn run-change" data-click="openRunsOn" data-args="${dargs(host.ip)}">Change</button></span>
+         ${adv ? `<span class="mono run-ip">${escHtml(r.ip)}</span>` : ""}
+         ${r.online === 0 && host.online === 0 ? `<span class="type-hint">${escHtml(r.name)} is offline, so this ${typeWord} is too.</span>` : ""}`
+      : `<span>? <button type="button" class="link-btn" data-click="openRunsOn" data-args="${dargs(host.ip)}">Which machine is this on?</button></span>`}
+      ${host.online === 0 && (_daysOff(host) ?? 0) >= 7 ? `<span class="type-hint">Offline ${_daysOff(host)} days. Gone for good?
+        <button type="button" class="link-btn run-forget" data-click="deleteHost" data-args="${dargs(host.ip)}">Forget it</button></span>` : ""}</div>`);
+  }
+  const kids = host.runs_here || [];
+  const canHost = (host.device_type || "unknown") !== "container" && !host.ip.startsWith("node-");
+  const addBtn = canHost ? `<button type="button" class="link-btn run-change" data-click="openRunsHere" data-args="${dargs(host.ip)}">Add what runs here…</button>` : "";
+  if (!kids.length && canHost && ["server", "nas", "vm"].includes(host.device_type)) {
+    out.push(`<div class="info-field runs-on-field"><label>Running on this machine</label><span>Nothing yet ${addBtn}</span></div>`);
+  }
+  if (kids.length) {
+    const c = kids.filter(k => k.device_type !== "vm").length, v = kids.length - c, off = kids.filter(k => k.online === 0).length;
+    const words = [c ? `${c} container${c === 1 ? "" : "s"}` : "", v ? `${v} VM${v === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
+    out.push(`<div class="info-field runs-on-field"><label>Running on this machine</label>
+      <span><button type="button" class="link-btn" data-click="toggleRunsHere" aria-expanded="false">${words} →</button>${addBtn}</span>
+      ${off ? `<span class="type-hint">${off} of them ${off === 1 ? "is" : "are"} offline.</span>` : ""}
+      <div class="runs-here-list" id="runsHereList" hidden>${kids.map(k => `<div class="runs-here-row">
+        <span>${livenessDot(k.online, false)}<button type="button" class="link-btn" data-click="showHostDetail" data-args="${dargs(k.ip)}">${escHtml(k.name)}</button>
+        ${adv ? `<span class="mono run-ip">${escHtml(k.ip)}</span>` : ""}</span>
+        ${k.online === 0 ? `<button type="button" class="link-btn run-forget" data-click="deleteHost" data-args="${dargs(k.ip)}">Forget</button>` : ""}</div>`).join("")}</div></div>`);
+  }
+  return out.join("");
+}
+function runsOnHelp() { tell("Containers and VMs", _CONTAINER_HELP + " Containers that share their machine's own address aren't separate devices in Boltarr: they show as ports and services on that machine."); }
+function toggleRunsHere() {
+  const l = document.getElementById("runsHereList"); if (!l) return;
+  l.hidden = !l.hidden; this.setAttribute?.("aria-expanded", String(!l.hidden));
+}
+
+// "Which machine is this on?" — ONE list, never a guess, nothing pre-picked (S-44 debate, owner chose E).
+// Relevant machines come first with a plain fact ("Plex here checks this address", "runs 6 in this network").
+let _runsOnFor = null, _runsOnChoices = [];
+async function openRunsOn(ip) {
+  _runsOnFor = ip;
+  let d;
+  try { d = await api("GET", `/api/runs-on/choices?child=${encodeURIComponent(ip)}`); } catch (e) { return tell("Couldn't load the machines", e.message); }
+  _runsOnChoices = d.choices || [];
+  const h = (allHosts.find(x => x.ip === ip) || {});
+  document.getElementById("runsOnTitle").textContent = `Which machine is ${hostName(h) || ip} on?`;
+  document.getElementById("runsOnSearch").value = "";
+  _renderRunsOnList("");
+  dialogOpen(document.getElementById("runsOnModal"), document.getElementById("runsOnSearch"));
+}
+function _renderRunsOnList(q) {
+  q = (q || "").toLowerCase();
+  const rows = _runsOnChoices.filter(c => !q || c.name.toLowerCase().includes(q) || c.ip.includes(q)).slice(0, 60);
+  document.getElementById("runsOnList").innerHTML = rows.map(c => `<button type="button" class="runs-on-choice" data-click="runsOnPick" data-args="${dargs(c.ip)}">
+      ${livenessDot(c.online, false)}<span class="run-name">${escHtml(c.name)}${c.note ? `<span class="run-note">${escHtml(c.note)}</span>` : ""}</span>
+      <span class="mono run-ip">${escHtml(c.ip)}</span><span class="run-type">${escHtml(deviceTypeLabel(c.device_type))}</span></button>`).join("") || `<p class="text-3" style="margin:6px 2px">No machine matches.</p>`;
+}
+function runsOnSearchTyped() { _renderRunsOnList(this.value); }
+async function runsOnPick(hostIp) {
+  const child = _runsOnFor;
+  let before = null;                       // what was there, so Undo puts exactly that back
+  try { before = (await api("GET", `/api/hosts/${child}`)).runs_on?.ip || null; } catch (_) {}
+  try { await api("PUT", "/api/runs-on", { child, host: hostIp }); }
+  catch (e) { return tell("Couldn't set it", e.message); }
+  closeRunsOn();
+  const name = hostName(allHosts.find(x => x.ip === hostIp)) || hostIp;
+  showToast(`Runs on ${name} — shown on the map too`, 20000, [{ label: "Undo", run: async () => {
+    try {
+      if (before) await api("PUT", "/api/runs-on", { child, host: before });
+      else await api("DELETE", `/api/runs-on/${encodeURIComponent(child)}`);
+    } catch (e) { return tell("Couldn't undo it", e.message); }
+    showHostDetail(child);
+    if (document.getElementById("panel-topology")?.classList.contains("active")) loadGraph();
+    window.loadHome?.(true);
+  } }, { label: `Set more on ${name}…`, run: () => openRunsHere(hostIp) }]);   // S-44: setting many, for the machine just chosen
+  showHostDetail(child);
+  if (document.getElementById("panel-topology")?.classList.contains("active")) loadGraph();
+  window.loadHome?.(true);
+}
+function closeRunsOn() { dialogClose(document.getElementById("runsOnModal")); }
+
+// "Add what runs here…": tick many containers/VMs at once (S-44, instead of one panel each)
+let _runsHereFor = null;
+async function openRunsHere(hostIp) {
+  _runsHereFor = hostIp;
+  let map = {};
+  try { map = await api("GET", "/api/runs-on/map"); } catch (e) { return tell("Couldn't load", e.message); }
+  const name = ip => hostName(allHosts.find(x => x.ip === ip)) || ip;
+  const rows = allHosts.filter(h => ["container", "vm"].includes(h.device_type) && h.ip !== hostIp)
+    .sort((a, b) => (map[a.ip] ? 1 : 0) - (map[b.ip] ? 1 : 0) || name(a.ip).localeCompare(name(b.ip)));
+  document.getElementById("runsHereTitle").textContent = `What runs on ${name(hostIp)}?`;
+  document.getElementById("runsHereRows").innerHTML = rows.length ? rows.map(h => `<label class="runs-here-pick">
+      <input type="checkbox" value="${escHtml(h.ip)}" ${map[h.ip] === hostIp ? "checked disabled" : ""}>
+      ${livenessDot(h.online, false)}<span>${escHtml(name(h.ip))}</span><span class="mono run-ip">${escHtml(h.ip)}</span>
+      <span class="run-type">${map[h.ip] === hostIp ? "already here" : map[h.ip] ? "now on " + escHtml(name(map[h.ip])) : h.device_type === "vm" ? "VM" : "container"}</span></label>`).join("")
+    : `<p class="text-3">No devices have the type Container or VM yet. Give them that type in their Edit window first.</p>`;
+  document.getElementById("runsHereSearch").value = "";
+  dialogOpen(document.getElementById("runsHereModal"), document.getElementById("runsHereSearch"));
+}
+// Search hides rows that don't match; ticks on hidden rows are kept (they're still saved)
+function runsHereSearchTyped() {
+  const q = this.value.trim().toLowerCase();
+  document.querySelectorAll("#runsHereRows label").forEach(l => { l.hidden = !!q && !l.textContent.toLowerCase().includes(q); });
+}
+async function saveRunsHere() {
+  const ips = [...document.querySelectorAll("#runsHereRows input:checked:not([disabled])")].map(i => i.value);
+  if (!ips.length) return closeRunsHere();
+  let r;
+  try { r = await api("POST", "/api/runs-on/bulk", { children: ips, host: _runsHereFor }); } catch (e) { return tell("Couldn't save", e.message); }
+  closeRunsHere();
+  const n = r.done.length;
+  showToast(`${n} set to run on ${hostName(allHosts.find(x => x.ip === _runsHereFor)) || _runsHereFor}` + (r.skipped.length ? ` · ${r.skipped.length} skipped` : ""), 6000);
+  if (r.skipped.length) tell("Some weren't set", r.skipped.map(x => `${x.ip}: ${x.why}`).join("\n"));
+  showHostDetail(_runsHereFor);
+  if (document.getElementById("panel-topology")?.classList.contains("active")) loadGraph();
+  window.loadHome?.(true);
+}
+function closeRunsHere() { dialogClose(document.getElementById("runsHereModal")); }
+
 async function deleteHost(ip) {
   const label = ip.startsWith("node-") ? "this device" : ip;
   if (!await askConfirm(`Delete ${label} and all its connections?`, { button: "Delete", danger: true })) return;
@@ -787,10 +923,34 @@ async function runNetworkAnalysis() {
 // ── Graph ─────────────────────────────────────────────────────────────────────
 
 async function loadGraph() {
-  const [{ nodes, edges }] = await Promise.all([api("GET", "/api/graph"), ensureCytoscape()]);
+  const [{ nodes, edges, fold }] = await Promise.all([api("GET", "/api/graph"), ensureCytoscape()]);
   graphEdges = edges || [];
-  if (typeof renderGraph === "function") renderGraph(nodes, edges);
+  if (typeof renderGraph === "function") renderGraph(nodes, edges, fold);
+  if (!_runsOnOffered && (edges || []).some(e => e.data.type === "virtual" && !e.data.runs_on)) { _runsOnOffered = true; offerOldLinks(false); }
 }
+
+// S-44: Virtual links drawn before "runs on" existed are never changed silently. Offered once
+// (a ticked list); "Not now" never asks again. The map's right-click menu offers it again.
+let _runsOnOffered = false, _oldLinkItems = [];
+async function offerOldLinks(always = true) {
+  let d;
+  try { d = await api("GET", "/api/runs-on/candidates"); } catch (_) { return; }
+  if (!d.items.length) { if (always) showToast("No old Virtual links look like a container or VM on its machine."); return; }
+  if (d.offer_done && !always) return;
+  _oldLinkItems = d.items;
+  document.getElementById("oldLinksRows").innerHTML = d.items.map(i => `<label class="runs-here-pick">
+      <input type="checkbox" value="${i.id}" checked><span><b>${escHtml(i.child_name)}</b> runs on <b>${escHtml(i.host_name)}</b></span></label>`).join("");
+  dialogOpen(document.getElementById("oldLinksModal"), document.querySelector("#oldLinksModal .btn-primary"));
+}
+async function saveOldLinks(use) {
+  const ids = use ? [...document.querySelectorAll("#oldLinksRows input:checked")].map(i => +i.value) : [];
+  try { const r = await api("POST", "/api/runs-on/adopt", { ids }); if (r.adopted) showToast(`${r.adopted} now drawn inside their machine`); }
+  catch (e) { return tell("Couldn't save", e.message); }
+  dialogClose(document.getElementById("oldLinksModal"));
+  if (use) loadGraph();
+}
+function useOldLinks() { saveOldLinks(true); }
+function skipOldLinks() { saveOldLinks(false); }
 
 
 // Types debate: the hint under Device type says which group the chosen type is in
@@ -804,6 +964,7 @@ function editDhcpToggled() {
 registerActions({
   conflictAck, conflictUnack,
   turnAlertBackOn, setAwayQuiet, editTypeChanged,
+  openRunsOn, toggleRunsHere, runsOnHelp, openRunsHere, saveRunsHere, closeRunsHere, runsHereSearchTyped, useOldLinks, skipOldLinks, runsOnSearchTyped, runsOnPick, closeRunsOn,
   toggleNetNameWhy: function () { const w = this.nextElementSibling; if (w) w.hidden = !w.hidden; },   // phones: tap for the explainer
   openNetworkAnalysis, runNetworkAnalysis, closeNetworkAnalysis,
   showHostDetail, hideHostDetail, analyzeHost, openEditHost, openMergeHost, probeHost, deleteHost,

@@ -20,6 +20,7 @@ A self-hosted network dashboard for mapping, monitoring, and analyzing your loca
 - **DHCP-aware classification** — a per-subnet DHCP range classifies hosts as static or dynamic, and **DHCP warnings** flag a static host inside the pool, an important device on a pool address, or a nearly full pool
 - **IP History** — every static-range IP as in use, recent, stale, gone or never seen, so you know which addresses are free
 - **Topology view** — interactive Cytoscape.js graph with drag-and-drop layout, VLAN coloring, connection types (wired/wifi/fiber/DAC/virtual), plus a tiered Hierarchy view
+- **Containers and VMs** — say which machine each runs on (relevant machines listed first, nothing guessed). The machine is drawn as a foldable box with them inside, their panel says where they live, and when the machine is offline Home shows one line for it, not one per container
 - **Device management** — add/edit/delete hosts, merge multi-homed devices, annotate with notes. Names you set are never overwritten by a scan (the name the network reports is kept separately)
 - **Global search and export** — find any host or service by IP, MAC, name, vendor, notes, port or URL (`/` or `Ctrl+K`); export Hosts, Services or IP History as CSV or JSON
 - **VLAN management** — define VLANs, assign them to connections, visualize on topology

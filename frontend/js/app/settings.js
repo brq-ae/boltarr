@@ -852,7 +852,7 @@ async function loadMonitorHealth() {
 }
 
 // ms: how long it stays; give errors longer so they can be read (F-44)
-function showToast(msg, ms = 4000, action = null) {   // at the top middle (S-34); action = {label, run} (e.g. Undo)
+function showToast(msg, ms = 4000, action = null) {   // at the top middle (S-34); action = {label, run} (e.g. Undo), or a list of them
   if (typeof crumb === "function") crumb(msg);          // Bundle 2: kept for "what happened just before"
   let t = document.getElementById("_toast");
   if (!t) {
@@ -870,13 +870,16 @@ function showToast(msg, ms = 4000, action = null) {   // at the top middle (S-34
     document.body.appendChild(t);
   }
   t.textContent = msg;
-  if (action) {
+  for (const a of (Array.isArray(action) ? action : action ? [action] : [])) {
     const b = document.createElement("button");
-    b.type = "button"; b.className = "toast-action"; b.textContent = action.label;
-    b.addEventListener("click", () => { t.classList.remove("toast-show"); action.run(); });
+    b.type = "button"; b.className = "toast-action"; b.textContent = a.label;
+    b.addEventListener("click", () => { t.classList.remove("toast-show"); a.run(); });
     t.append(" ", b);
   }
   t.classList.add("toast-show");
+  // a message you can undo glows for 2 s, so it's noticed (S-44); not with "reduce motion"
+  t.classList.remove("toast-glow");
+  if (action) { void t.offsetWidth; t.classList.add("toast-glow"); }
   clearTimeout(t._hide);
   if (!t._hover) t._hide = setTimeout(() => t.classList.remove("toast-show"), ms);
 }

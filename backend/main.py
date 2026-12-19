@@ -31,6 +31,7 @@ from .database import init_db, get_conn, MigrationError
 from .scanner import start_scan, scan_jobs, cancel_scan, start_probe, build_command, check_opts, check_target, ScanOptionError, ScanBusy
 from .config import get_config, get_llm_config, get_notifications_config, get_telegram_config, save_config, invalidate_config_cache, get_timezone
 from . import config as _config_mod
+from . import runs_on
 from . import notify
 from . import monitor
 from . import liveness
@@ -2049,7 +2050,115 @@ def get_host(ip: str):
         host["other_macs"] = macs.other_macs(conn, [host["id"]]).get(host["id"], [])     # S-38
         host["ip_conflict"] = macs.conflict_of(host)
         host["maintenance"] = planned.host_maintenance(conn).get(host["id"])
+        _add_runs_on(conn, host)                                                         # S-44
         return host
+
+
+# ── S-44: which machine a container or VM runs on (backend/runs_on.py) ──────────────
+def _host_brief(conn, ip):
+    r = conn.execute("SELECT ip, hostname, hostname_set, device_type, online, last_seen FROM hosts WHERE ip=?", (ip,)).fetchone()
+    if not r:
+        return None
+    d = dict(r)
+    d["name"] = host_fields.display_name(d["hostname"], d["hostname_set"]) or d["ip"]
+    return d
+
+
+def _add_runs_on(conn, host: dict) -> None:
+    parent = runs_on.runs_on_map(conn).get(host["ip"])
+    host["runs_on"] = _host_brief(conn, parent) if parent else None
+    host["can_run_on"] = runs_on.is_child_type(host.get("device_type"))
+    kids = [k for k in (_host_brief(conn, ip) for ip in runs_on.children_map(conn).get(host["ip"], [])) if k]
+    kids.sort(key=lambda k: (k["online"] != 0, k["name"].lower()))           # offline first
+    host["runs_here"] = kids
+
+
+class RunsOnIn(BaseModel):
+    child: str
+    host:  str
+
+
+class RunsOnBulkIn(BaseModel):
+    children: list[str] = Field(max_length=500)
+    host:     str
+
+
+@app.put("/api/runs-on")
+def put_runs_on(data: RunsOnIn):
+    with get_conn() as conn:
+        try:
+            runs_on.set_runs_on(conn, data.child, data.host)
+        except runs_on.RunsOnError as e:
+            raise HTTPException(422, str(e))
+        conn.commit()
+        return {"ok": True, "runs_on": _host_brief(conn, data.host)}
+
+
+@app.delete("/api/runs-on/{child:path}")
+def delete_runs_on(child: str):
+    with get_conn() as conn:
+        gone = runs_on.clear(conn, child)
+        conn.commit()
+    return {"ok": True, "removed": gone}
+
+
+@app.get("/api/runs-on/choices")
+def runs_on_choices(child: str):
+    with get_conn() as conn:
+        if not conn.execute("SELECT 1 FROM hosts WHERE ip=?", (child,)).fetchone():
+            raise HTTPException(404, "Host not found")
+        rows = runs_on.host_choices(conn, child)
+        host_fields.add_display_names(rows)
+        return {"choices": [{"ip": r["ip"], "name": r["name"] or r["ip"], "device_type": r["device_type"] or "unknown",
+                             "online": r["online"], "note": r["note"]} for r in rows]}
+
+
+@app.post("/api/runs-on/bulk")
+def runs_on_bulk(data: RunsOnBulkIn):
+    """Set many at once (from the Hosts table). Each child is checked on its own; one bad row doesn't stop the rest."""
+    done, skipped = [], []
+    with get_conn() as conn:
+        for child in data.children:
+            try:
+                runs_on.set_runs_on(conn, child, data.host)
+                done.append(child)
+            except runs_on.RunsOnError as e:
+                skipped.append({"ip": child, "why": str(e)})
+        conn.commit()
+    return {"ok": True, "done": done, "skipped": skipped}
+
+
+@app.get("/api/runs-on/map")
+def runs_on_all():
+    """{child ip: host ip} — for "Add what runs here…" on a machine's panel."""
+    with get_conn() as conn:
+        return runs_on.runs_on_map(conn)
+
+
+@app.get("/api/runs-on/candidates")
+def runs_on_candidates():
+    """Old Virtual links that look like a container/VM on its host (the one-time offer)."""
+    with get_conn() as conn:
+        done = conn.execute("SELECT v FROM app_meta WHERE k='runs_on_offer_done'").fetchone()
+        items = []
+        for c in runs_on.candidates(conn):
+            ch, h = _host_brief(conn, c["child"]), _host_brief(conn, c["host"])
+            items.append({**c, "child_name": ch["name"] if ch else c["child"], "host_name": h["name"] if h else c["host"]})
+        return {"offer_done": bool(done), "items": items}
+
+
+class AdoptIn(BaseModel):
+    ids: list[int] = Field(default_factory=list, max_length=2000)
+
+
+@app.post("/api/runs-on/adopt")
+def runs_on_adopt(data: AdoptIn):
+    with get_conn() as conn:
+        n = runs_on.adopt(conn, data.ids)
+        conn.execute("INSERT OR REPLACE INTO app_meta (k, v) VALUES ('runs_on_offer_done', ?)",
+                     (datetime.now(timezone.utc).isoformat(timespec="seconds"),))
+        conn.commit()
+    return {"ok": True, "adopted": n}
 
 
 class HostCreate(BaseModel):
@@ -2154,6 +2263,8 @@ def update_host(ip: str, data: HostUpdate):
             if f in sent and getattr(data, f) is not None:
                 fields[f] = _flag(getattr(data, f))
         _update_row(conn, "hosts", "ip", ip, fields)
+        if "device_type" in fields:
+            runs_on.type_changed(conn, ip)                           # S-44
         if data.set_tier:
             conn.execute("UPDATE hosts SET tier=? WHERE ip=?", (data.tier, ip))
         if data.set_dhcp:
@@ -2280,6 +2391,7 @@ def merge_host(ip: str, data: MergeReq):
         """, (ip, merge_ip, merge_ip, ip))
 
         # 2. Rewrite connections referencing merge_ip → ip, drop duplicates
+        runs_on.before_merge(conn, ip, merge_ip)                     # S-44: one host each
         for col, other in [("src_ip", "dst_ip"), ("dst_ip", "src_ip")]:
             dupes = conn.execute(f"""
                 SELECT v.id FROM connections v
@@ -3178,6 +3290,7 @@ def create_connection(data: ConnectionIn):
                  int(bool(data.tagged_only)) if data.tagged_only is not None else 0),
             )
             conn_id = conn.execute("SELECT last_insert_rowid() as id").fetchone()["id"]
+            runs_on.note_link(conn, conn_id)          # S-44: a Virtual link to a container/VM = its "runs on"
             if data.vlan_ids:
                 for vid in data.vlan_ids:
                     try:
@@ -3222,6 +3335,7 @@ def update_connection(conn_id: int, data: ConnectionUpdate):
         if "tagged_only" in sent and data.tagged_only is not None:
             fields["tagged_only"] = _flag(data.tagged_only)
         _update_row(conn, "connections", "id", conn_id, fields)
+        runs_on.note_link(conn, conn_id)              # S-44: became/stopped being Virtual
         if data.set_vlans:
             conn.execute("DELETE FROM connection_vlans WHERE connection_id=?", (conn_id,))
             if data.vlan_ids:
@@ -4536,6 +4650,7 @@ def get_graph():
         nodes = []
         open_by = _rows_by_host(conn, "SELECT host_id, port, service FROM ports WHERE state='open'")
         host_fields.add_display_names(hosts, out="display_name")
+        parent_of = runs_on.runs_on_map(conn)
         for h in hosts:
             ports = open_by.get(h["id"], [])
             synthetic = h["ip"].startswith("node-")
@@ -4562,6 +4677,8 @@ def get_graph():
                     "is_dhcp": bool(h.get("is_dhcp")),
                     "dhcp_pool": h.get("dhcp_pool") or "",
                     "aliases": node_alias_map.get(h["id"], []),
+                    "online": h.get("online"),
+                    "runs_on": parent_of.get(h["ip"]),       # S-44: drawn inside this host's box
                 }
             })
 
@@ -4578,13 +4695,43 @@ def get_graph():
                     "tagged_only": bool(c.get("tagged_only")),
                     "vlans": cv_map.get(c["id"], []),
                     "connection_id": c["id"],
+                    "runs_on": bool(c.get("runs_on")),          # S-44: "target runs on source"
                 }
             }
             for c in conns
             if c["src_ip"] in host_ips and c["dst_ip"] in host_ips
         ]
+        fold = _map_fold(conn)
 
-    return JSONResponse({"nodes": nodes, "edges": edges})   # plain data: fast path
+    return JSONResponse({"nodes": nodes, "edges": edges, "fold": fold})   # plain data: fast path
+
+
+# S-44: which boxes on the map are folded (host ip → true/false). Not listed = Boltarr decides
+# (folded above 5 containers/VMs). Kept in the database with the layout, so every browser agrees.
+def _map_fold(conn) -> dict:
+    r = conn.execute("SELECT v FROM app_meta WHERE k='map_fold'").fetchone()
+    try:
+        d = json.loads(r["v"]) if r else {}
+        return {k: bool(v) for k, v in d.items()} if isinstance(d, dict) else {}
+    except ValueError:
+        return {}
+
+
+class FoldIn(BaseModel):
+    ip:     str = Field(max_length=200)
+    folded: bool
+
+
+@app.put("/api/layout/fold")
+def save_fold(data: FoldIn):
+    with get_conn() as conn:
+        d = _map_fold(conn)
+        d[data.ip] = data.folded
+        live = {h["ip"] for h in conn.execute("SELECT ip FROM hosts")}
+        d = {k: v for k, v in d.items() if k in live}            # forget deleted hosts
+        conn.execute("INSERT OR REPLACE INTO app_meta (k, v) VALUES ('map_fold', ?)", (json.dumps(d),))
+        conn.commit()
+    return {"ok": True}
 
 
 # ── SSH Key Management ────────────────────────────────────────────────────────

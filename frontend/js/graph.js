@@ -118,6 +118,23 @@ function initGraph() {
       { selector: "edge[type='virtual']", style: { "line-style": "dotted", "line-opacity": 0.55, width: 1.5 } },
       { selector: "edge[port_mode='trunk']",  style: { width: 3   } },
       { selector: "edge[port_mode='access']", style: { width: 1.5 } },
+      // S-44: a host drawn as a box with its containers/VMs inside (compound node, no ip)
+      {
+        selector: "node[?box]",
+        style: {
+          shape: "round-rectangle", "corner-radius": 14,
+          "background-color": "#4a8fd6", "background-opacity": 0.07,
+          "border-width": 1.5, "border-color": "#4a8fd6", "border-opacity": 0.8,
+          label: "data(label)", "text-valign": "top", "text-halign": "center", "text-margin-y": -6,
+          "font-family": "Inter, -apple-system, sans-serif", "font-size": "11px", "font-weight": 600,
+          color: "#e8e3de", "text-outline-width": "2px", "text-outline-color": "#1a1714",
+          padding: "18px", "shadow-opacity": 0, "shadow-blur": 0,
+          "text-events": "yes",                      // tapping the title folds/unfolds too
+        },
+      },
+      { selector: "node[?box].box-folded", style: { "border-style": "solid", "background-opacity": 0.12 } },
+      { selector: "node[?box].box-off", style: { "border-color": "#d9534f", "border-style": "dashed", "background-color": "#3a3a40", "background-opacity": 0.25 } },
+      { selector: "node.run-off", style: { opacity: 0.45 } },
       // Overlay edges (pure visual, no label needed)
       { selector: "edge[overlay_conn]",   style: { label: "", "text-events": "no" } },
     ],
@@ -146,6 +163,7 @@ function initGraph() {
 
   cy.on("tap", "node", (evt) => {
     hideCtxMenu();
+    if (evt.target.data("box")) { if (!connectMode && !multiConnectMode) toggleBox(evt.target.data("host")); return; }
     if (multiConnectMode)    handleMultiConnectTap(evt.target);
     else if (connectMode)    handleConnectTap(evt.target);
     else                     window.showHostDetail(evt.target.data("ip"));
@@ -161,6 +179,7 @@ function initGraph() {
   cy.on("cxttap", "node", (evt) => {
     if (connectMode || multiConnectMode) return;
     const node = evt.target;
+    if (node.data("box")) return _boxMenu(node, evt.renderedPosition);
     const ip   = node.data("ip");
     const rp   = evt.renderedPosition;
     const sid  = nodeSubnetId(ip);
@@ -187,6 +206,7 @@ function initGraph() {
     }));
     showCtxMenu(rp.x, rp.y, [
       { action: "unassigned", label: "◎  Select unassigned hosts", fn: selectUnassignedNodes },
+      { action: "oldlinks", label: "▣  Containers/VMs from Virtual links…", fn: () => window.offerOldLinks?.(true) },
       ...subnetItems,
       "---",
       ...(hasSel ? [{ action: "grid", label: "⊞  Arrange selected in grid", fn: arrangeSelectedInGrid }] : []),
@@ -517,32 +537,37 @@ function nodeSubnetId(nodeIp) {
 
 // ── Subnet visibility ─────────────────────────────────────────────────────────
 
+// Who shows: a device in a hidden subnet doesn't, nor a container/VM inside a folded box (S-44).
+// A box shows while anything in it does. Edges show only when both ends do.
 function applySubnetVisibility() {
   if (!cy) return;
-  cy.nodes().forEach(n => {
-    const ip = n.data("ip") || "";
-    if (ip.startsWith("node-")) { n.show(); return; }
-    const sid = nodeSubnetId(ip);
-    // Node is in a hidden subnet → hide; also hide its non-overlay edges
-    if (sid != null && hiddenSubnets.has(sid)) {
-      n.hide();
-      n.connectedEdges().not("[overlay_conn]").hide();
-    } else {
-      n.show();
-      // Only show edges whose BOTH endpoints are visible
-      n.connectedEdges().not("[overlay_conn]").forEach(e => {
-        const src = cy.getElementById(e.data("source"));
-        const tgt = cy.getElementById(e.data("target"));
-        if (!src.hidden() && !tgt.hidden()) e.show();
-      });
-    }
+  const shown = new Set();
+  cy.batch(() => {
+    cy.nodes("[ip]").forEach(n => {
+      const ip = n.data("ip") || "";
+      const sid = ip.startsWith("node-") ? null : nodeSubnetId(ip);
+      const on = !(sid != null && hiddenSubnets.has(sid)) && !_foldHidden(n);
+      const was = n.scratch("_vis") !== false;          // only touch what changes (Pi speed); reading styles is slow
+      if (on) { shown.add(n.id()); if (!was) n.show(); } else if (was) n.hide();
+      n.scratch("_vis", on);
+    });
+    cy.nodes("[?box]").forEach(b => {
+      const on = b.descendants("[ip]").some(d => shown.has(d.id())), was = b.scratch("_vis") !== false;
+      if (on && !was) b.show(); else if (!on && was) b.hide();
+      b.scratch("_vis", on);
+    });
+    cy.edges().forEach(e => {
+      const both = shown.has(e.data("source")) && shown.has(e.data("target")), was = e.scratch("_vis") !== false;
+      if (!both) { if (was) e.hide(); e.scratch("_vis", false); }
+      else if (!e.data("overlay_conn")) { if (!was) e.show(); e.scratch("_vis", true); }
+    });
   });
 }
 
 // ── Grid arrange ──────────────────────────────────────────────────────────────
 
 function arrangeSelectedInGrid(spacing = 90) {
-  const sel = cy.$(':selected').filter('node').not('[overlay_conn]');
+  const sel = cy.$(':selected').filter('node[ip]');
   if (sel.length < 2) { showToast("Select at least 2 devices first."); return; }
   const before = _spots();
   const n    = sel.length;
@@ -638,14 +663,14 @@ let _saveFailing = false;
 
 function _spots() {
   const p = {};
-  cy.nodes().forEach(n => { p[n.id()] = { ...n.position() }; });
+  cy.nodes("[ip]").forEach(n => { p[n.id()] = { ...n.position() }; });
   return p;
 }
 
 // A move ended: remember where the moved devices were (for Undo) and save where they are now
 function _recordMove(before) {
   const old = {}, now = {};
-  cy.nodes().forEach(n => {
+  cy.nodes("[ip]").forEach(n => {
     const b = before[n.id()], p = n.position();
     if (b && (Math.abs(b.x - p.x) > 0.5 || Math.abs(b.y - p.y) > 0.5)) { old[n.id()] = b; now[n.id()] = { ...p }; }
   });
@@ -767,10 +792,10 @@ function restoreLayout(dbNodes) {
     _offerOldLayout(dbPos);
     if (!Object.keys(dbPos).length) return false;
     const unplaced = [];
-    cy.nodes().forEach(n => {
+    cy.batch(() => cy.nodes("[ip]").forEach(n => {
       const p = dbPos[n.id()];
       if (p) n.position(p); else unplaced.push(n);
-    });
+    }));
     placeUnpositioned(unplaced);
     restoreViewport();
     return true;
@@ -783,8 +808,8 @@ function restoreLayout(dbNodes) {
 function placeUnpositioned(nodes) {
   if (!nodes || !nodes.length) return;
   const todo = new Set(nodes.map(n => n.id()));
-  const placedIds = new Set(cy.nodes().map(n => n.id()).filter(id => !todo.has(id)));
-  const bb = placedIds.size ? cy.nodes().filter(n => placedIds.has(n.id())).boundingBox()
+  const placedIds = new Set(cy.nodes("[ip]").map(n => n.id()).filter(id => !todo.has(id)));
+  const bb = placedIds.size ? cy.nodes("[ip]").filter(n => placedIds.has(n.id())).boundingBox()
                             : { x1: 0, y1: 0, x2: 0, y2: 0 };
   const around = {};                       // per anchor: how many were put next to it
   const rest = [];
@@ -804,10 +829,121 @@ function placeUnpositioned(nodes) {
   _queueSave(picked);      // saved (not an undo step), so every browser puts them in the same spot
 }
 
+// ── S-44: a host drawn as a box with its containers and VMs inside ─────────────
+// The box is a Cytoscape parent node ("box:<host ip>", no ip of its own); the host and its
+// children sit inside. Folded = only the host shows, the box says how many it holds. Nothing
+// moves on load: a box whose children are scattered over the map starts folded, and unfolding it
+// offers once to gather them (an ordinary map move, so Undo takes it back).
+const FOLD_ABOVE = 5;
+const GATHER_FAR = 450;                 // a child further than this from its host = scattered
+let _fold = {};                         // saved per host ip (DB); not listed = Boltarr decides
+const _boxOf = ip => "box:" + ip;
+
+function _foldHidden(n) {
+  return n.ancestors("[?box]").some(b => b.data("folded") && b.data("host") !== n.id());
+}
+
+function _boxWords(kids) {
+  const v = kids.filter(k => k.data("device_type") === "vm").length, c = kids.length - v;
+  return [c ? `${c} container${c === 1 ? "" : "s"}` : "", v ? `${v} VM${v === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
+}
+
+function _scattered(host, kids) {
+  const h = host.position();
+  return kids.some(k => { const p = k.position(); return Math.hypot(p.x - h.x, p.y - h.y) > GATHER_FAR; });
+}
+
+function _applyBoxes() {
+  const real = cy.nodes("[ip]");
+  const parentOf = {}, kidsOf = {};
+  real.forEach(n => {
+    const p = n.data("runs_on");
+    if (p && p !== n.id() && cy.getElementById(p).nonempty()) {
+      parentOf[n.id()] = p;
+      (kidsOf[p] = kidsOf[p] || []).push(n.id());
+    }
+  });
+  cy.batch(() => {
+    const spots = _spots();               // moving into/out of a parent resets a position: put it back
+    const want = new Set(Object.keys(kidsOf).map(_boxOf));
+    cy.nodes("[?box]").forEach(b => {     // boxes no longer needed: empty them, then remove
+      if (!want.has(b.id())) { b.children().move({ parent: null }); cy.remove(b); }
+    });
+    Object.keys(kidsOf).forEach(h => {
+      if (cy.getElementById(_boxOf(h)).empty()) cy.add({ group: "nodes", data: { id: _boxOf(h), box: true, host: h } });
+    });
+    const target = n => kidsOf[n] ? _boxOf(n) : parentOf[n] ? _boxOf(parentOf[n]) : null;
+    Object.keys(kidsOf).forEach(h => {    // a host that itself runs on something: its box goes in that box
+      const b = cy.getElementById(_boxOf(h)), t = parentOf[h] ? _boxOf(parentOf[h]) : null;
+      if ((b.parent().id() || null) !== t) b.move({ parent: t });
+    });
+    real.forEach(n => {
+      const t = target(n.id());
+      if ((n.parent().id() || null) !== t) n.move({ parent: t });
+    });
+    Object.entries(spots).forEach(([id, p]) => {
+      const n = cy.getElementById(id), q = n.position();
+      if (n.nonempty() && (q.x !== p.x || q.y !== p.y)) n.position(p);
+    });
+    Object.entries(kidsOf).forEach(([h, ids]) => {
+      const b = cy.getElementById(_boxOf(h)), host = cy.getElementById(h);
+      const kids = ids.map(id => cy.getElementById(id));
+      const folded = h in _fold ? _fold[h] : (kids.length > FOLD_ABOVE || _scattered(host, kids));
+      const name = host.data("label") || h, words = _boxWords(kids), off = host.data("online") === 0;
+      b.data({ folded, label: `${name}${off ? " · offline" : ""} · ${words} ${folded ? "▸" : "▾"}` });
+      b.toggleClass("box-folded", folded).toggleClass("box-off", off);
+      kids.forEach(k => k.toggleClass("run-off", k.data("online") === 0 || off));
+    });
+  });
+}
+
+async function toggleBox(h) {
+  const b = cy.getElementById(_boxOf(h));
+  if (b.empty()) return;
+  const folded = !b.data("folded");
+  _fold[h] = folded;
+  _applyBoxes(); applySubnetVisibility();
+  api("PUT", "/api/layout/fold", { ip: h, folded }).catch(() => {});
+  if (folded) return;
+  const host = cy.getElementById(h), kids = b.children("[ip]").filter(k => k.id() !== h);
+  if (!_scattered(host, kids)) return;
+  const name = host.data("label") || h;
+  if (await askConfirm(`Gather them inside ${name}?`, {
+    text: `Some of what runs on ${name} sits far away on the map, so its box would stretch across it. Put them next to ${name}? You can undo it.`,
+    button: "Gather them",
+  })) gatherBox(h);
+}
+
+function gatherBox(h) {
+  const host = cy.getElementById(h);
+  const kids = cy.getElementById(_boxOf(h)).children().filter(k => k.id() !== h);
+  if (host.empty() || !kids.length) return;
+  const before = _spots(), hp = host.position(), gap = 80;
+  const cols = Math.max(2, Math.ceil(Math.sqrt(kids.length)));
+  const startX = hp.x - ((cols - 1) * gap) / 2;
+  kids.forEach((k, i) => {
+    const dx = startX + (i % cols) * gap - k.position("x"), dy = hp.y + 95 + Math.floor(i / cols) * gap - k.position("y");
+    (k.isParent() ? k.descendants("[ip]") : k).forEach(d => d.position({ x: d.position("x") + dx, y: d.position("y") + dy }));
+  });
+  _recordMove(before);
+}
+
+function _boxMenu(b, rp) {
+  const h = b.data("host");
+  showCtxMenu(rp.x, rp.y, [
+    { action: "fold", label: b.data("folded") ? "▾  Unfold" : "▸  Fold", fn: () => toggleBox(h) },
+    ...(!b.data("folded") ? [{ action: "gather", label: "⊞  Gather them next to it", fn: () => gatherBox(h) }] : []),
+    "---",
+    { action: "open", label: "Open the machine's panel", fn: () => window.showHostDetail(h) },
+  ]);
+}
+
 // ── Render ────────────────────────────────────────────────────────────────────
 
-function renderGraph(nodes, edges) {
+function renderGraph(nodes, edges, fold) {
   if (!cy) initGraph();
+  if (fold) _fold = fold;
+  edges = (edges || []).filter(e => !e.data.runs_on);     // S-44: shown as the box instead of a line
 
   const incomingNodes = new Set(nodes.map(n => n.data.id));
   const incomingEdges = new Set((edges||[]).map(e => e.data.id));
@@ -815,27 +951,36 @@ function renderGraph(nodes, edges) {
   // Purge all overlay edges first; applyEdgeVlanStyle recreates them
   cy.edges("[overlay_conn]").remove();
 
-  cy.nodes().forEach(n => { if (!incomingNodes.has(n.id())) cy.remove(n); });
+  cy.nodes("[ip]").forEach(n => { if (!incomingNodes.has(n.id())) { n.children().move({ parent: null }); cy.remove(n); } });
   cy.edges().forEach(e => { if (!incomingEdges.has(e.id())) cy.remove(e); });
 
-  const wasEmpty = cy.nodes().length === 0 && nodes.length > 0;
+  const wasEmpty = cy.nodes("[ip]").length === 0 && nodes.length > 0;
   const added = [];
 
+  // S-44: a new device goes straight into its box (moving it in later is slow on a big map)
+  const ids = new Set(nodes.map(n => n.data.id)), hosts = new Set();
+  nodes.forEach(n => { const p = n.data.runs_on; if (p && p !== n.data.id && ids.has(p)) hosts.add(p); });
+  hosts.forEach(h => { if (cy.getElementById(_boxOf(h)).empty()) cy.add({ group: "nodes", data: { id: _boxOf(h), box: true, host: h } }); });
+  const boxFor = d => hosts.has(d.id) ? _boxOf(d.id) : (d.runs_on && hosts.has(d.runs_on) ? _boxOf(d.runs_on) : undefined);
+  const fresh = [];
   nodes.forEach(n => {
     const ex = cy.getElementById(n.data.id);
     if (ex.length) ex.data(n.data);
-    else added.push(cy.add({ group: "nodes", data: n.data }));
+    else fresh.push({ group: "nodes", data: { ...n.data, parent: boxFor(n.data) } });
   });
+  if (fresh.length) cy.add(fresh).forEach(n => added.push(n));       // one add for all: far faster than one by one
 
-  (edges||[]).forEach(e => {
-    const ex = cy.getElementById(e.data.id);
-    if (ex.length) {
-      ex.data(e.data);
-      applyEdgeVlanStyle(ex);
-    } else {
-      cy.add({ group: "edges", data: e.data });
-      applyEdgeVlanStyle(cy.getElementById(e.data.id));
-    }
+  cy.batch(() => {          // one style/outline update at the end, not one per link (Pi speed)
+    (edges||[]).forEach(e => {
+      const ex = cy.getElementById(e.data.id);
+      if (ex.length) {
+        ex.data(e.data);
+        applyEdgeVlanStyle(ex);
+      } else {
+        cy.add({ group: "edges", data: e.data });
+        applyEdgeVlanStyle(cy.getElementById(e.data.id));
+      }
+    });
   });
 
   if (!wasEmpty && added.length) {
@@ -862,6 +1007,7 @@ function renderGraph(nodes, edges) {
     }
   }
 
+  _applyBoxes();
   cy.off("grab").on("grab", "node", _onGrab);
   cy.off("free").on("free", "node", _onFree);
   cy.off("viewport").on("viewport", _scheduleVpSave);
@@ -873,14 +1019,14 @@ function selectNodesInSubnet(subnetId) {
   const s = (window.subnets||[]).find(s => s.id === subnetId);
   if (!s) return;
   cy.$(':selected').unselect();
-  cy.nodes().forEach(n => {
+  cy.nodes("[ip]").forEach(n => {
     if (!n.data("ip").startsWith("node-") && ipInCidr(n.data("ip"), s.cidr)) n.select();
   });
 }
 
 function selectUnassignedNodes() {
   cy.$(':selected').unselect();
-  cy.nodes().forEach(n => {
+  cy.nodes("[ip]").forEach(n => {
     const ip = n.data("ip");
     if (ip.startsWith("node-")) return;
     if (nodeSubnetId(ip) === null) n.select();

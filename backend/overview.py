@@ -12,7 +12,7 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import changes, device_types, host_fields, internet, macs, monitor, scheduler
+from . import changes, device_types, host_fields, internet, macs, monitor, runs_on, scheduler
 from .config import get_config
 
 ROWS = 5
@@ -83,6 +83,15 @@ def build(conn, feed, now: datetime | None = None) -> dict:
         "AND (',' || REPLACE(REPLACE(REPLACE(w.host_ids, '[', ''), ']', ''), ' ', '') || ',') LIKE '%,' || h.id || ',%'")}
     offline, quiet = [], []
     untyped = untyped_fixed = 0
+    # S-44: containers/VMs whose host is offline are explained by it: one line for the host, not 13
+    parent_of = runs_on.runs_on_map(conn)
+    host_off = {h["ip"] for h in hosts if h["online"] == 0}
+    kids_down: dict = {}
+    for h in hosts:
+        p = parent_of.get(h["ip"])
+        if p in host_off and h["online"] == 0:
+            k = kids_down.setdefault(p, {"containers": 0, "vms": 0})
+            k["vms" if h["device_type"] == "vm" else "containers"] += 1
     for h in hosts:
         fixed = changes.classify_host(h["ip"], subnets, h["static_override"]) == "static"
         if device_types.is_untyped(h["device_type"]):
@@ -94,9 +103,14 @@ def build(conn, feed, now: datetime | None = None) -> dict:
         # phone going offline is daily life); an untyped device counts when it has a fixed address
         if not device_types.expected_home(h["device_type"], fixed):
             continue
+        if parent_of.get(h["ip"]) in host_off:
+            continue                     # its host is offline: shown on the host's line
         status, days = ip_status(h["online"], h["last_seen"], now, stale, gone)
         row = {"kind": "device", "ip": h["ip"], "name": h["name"] or h["vendor"] or h["ip"], "days": days,
-               "last_seen": h["last_seen"], "type": h["device_type"] or "unknown"}
+               "last_seen": h["last_seen"], "type": h["device_type"] or "unknown",
+               "with": kids_down.get(h["ip"]),                                  # S-44: its containers/VMs down with it
+               "runs_on": by_ip[parent_of[h["ip"]]]["name"] if parent_of.get(h["ip"]) in by_ip else None,
+               "host_unset": runs_on.is_child_type(h["device_type"]) and h["ip"] not in parent_of}
         (quiet if status in ("stale", "gone") else offline).append(row)
     down += sorted(offline, key=lambda r: r["last_seen"] or "", reverse=True)
     quiet.sort(key=lambda r: -(r["days"] or 0))

@@ -405,6 +405,10 @@ def init_db(path=None):
             # the window that paused this service (cleared when you change it by hand)
             "ALTER TABLE services ADD COLUMN maint_window_id INTEGER",
             "ALTER TABLE services ADD COLUMN alerts_quiet INTEGER NOT NULL DEFAULT 0",   # Bundle 3 (R-19) 🔕 quiet
+            # S-44: a Virtual link can mean "dst runs on src" (a container/VM on its host). One stored
+            # thing — the link on the map IS the "runs on" — and one host per container/VM.
+            "ALTER TABLE connections ADD COLUMN runs_on INTEGER NOT NULL DEFAULT 0",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_conn_runs_on_child ON connections(dst_ip) WHERE runs_on=1",
             # Bundle 3 (R-24): repeating maintenance. The rule lives here; tick() keeps real
             # maintenance_windows rows for the next 35 days (series_id + occurrence_date).
             """CREATE TABLE IF NOT EXISTS maintenance_series (

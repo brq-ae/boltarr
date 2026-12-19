@@ -3,6 +3,16 @@
 
 // ── Services topology ─────────────────────────────────────────────────────────
 
+// S-44: "Plex and Sonarr may be down because Unraid is offline" above the service map
+function _svcTopoNote(names) {
+  const canvas = document.getElementById("svcTopoCanvas");
+  let n = document.getElementById("svcTopoNote");
+  if (!names.length) { n?.remove(); return; }
+  if (!n) { n = document.createElement("p"); n.id = "svcTopoNote"; n.className = "svc-topo-note"; n.setAttribute("role", "status"); canvas.before(n); }
+  n.textContent = `${names.join(", ")} ${names.length === 1 ? "is" : "are"} offline, so what runs on ${names.length === 1 ? "it" : "them"} is down too.`;
+}
+
+let _svcLinksAsked = false;
 function renderSvcTopology() {
   if (!window.cytoscape) { ensureCytoscape().then(renderSvcTopology).catch(() => {}); return; }   // S-01: loaded on first use
   const container = document.getElementById("svcTopoCanvas");
@@ -13,6 +23,7 @@ function renderSvcTopology() {
     : allServices;
 
   if (services.length === 0) {
+    _svcTopoNote([]);
     container.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-3);font-size:13px">No services to display.</div>`;
     if (svcCy) { svcCy.destroy(); svcCy = null; }
     return;
@@ -70,6 +81,31 @@ function renderSvcTopology() {
     }
   });
 
+  // S-44: the machine a service's container/VM runs on: Unraid ─runs on→ plex-container ─ Plex
+  if (!_svcLinksAsked && !(graphEdges || []).length) {        // the map hasn't loaded its links yet
+    _svcLinksAsked = true;
+    api("GET", "/api/graph").then(d => { if (!(graphEdges || []).length && (d.edges || []).length) { graphEdges = d.edges; renderSvcTopology(); } }).catch(() => {});
+  }
+  const parentOf = {};
+  (graphEdges || []).forEach(e => { if (e.data.runs_on) parentOf[e.data.target] = e.data.source; });
+  const downBecause = new Set();
+  [...hostMap.keys()].forEach(ip => {
+    let at = ip;
+    for (let i = 0; i < 3 && parentOf[at]; i++) {            // a container in a VM on a server: 2 steps
+      const p = parentOf[at], h = allHosts.find(x => x.ip === p);
+      if (!hostMap.has(p)) {
+        hostMap.set(p, { label: hostName(h) || p, device_type: h?.device_type || "unknown" });
+        elements.push({ group: "nodes", data: { id: `host-${p}`, label: hostName(h) || p, type: "host", ip: p, device_type: h?.device_type || "unknown" } });
+      }
+      const off = h && h.online === 0;
+      if (off) downBecause.add(p);
+      elements.push({ group: "edges", data: { id: `ro-${p}-${at}`, source: `host-${p}`, target: `host-${at}`, type: "host-runs-on", off: off ? 1 : 0 } });
+      at = p;
+    }
+  });
+  elements.forEach(el => { if (el.data.type === "host") { const h = allHosts.find(x => x.ip === el.data.ip); el.data.off = h && h.online === 0 ? 1 : 0; } });
+  _svcTopoNote([...downBecause].map(ip => hostMap.get(ip).label));
+
   if (svcCy) { svcCy.destroy(); svcCy = null; }
 
   svcCy = cytoscape({
@@ -116,6 +152,13 @@ function renderSvcTopology() {
         "label": "data(label)", "font-size": "9px", "color": "#20a8c0",
         "text-rotation": "autorotate"
       }},
+      { selector: 'edge[type="host-runs-on"]', style: {
+        "width": 2, "line-color": "#4a8fd6", "target-arrow-color": "#4a8fd6", "target-arrow-shape": "triangle",
+        "curve-style": "bezier", "line-style": "dotted", "label": "runs on", "font-size": "9px", "color": "#8aafcc",
+        "text-rotation": "autorotate", "text-outline-color": "#0d1117", "text-outline-width": 1,
+      }},
+      { selector: 'edge[type="host-runs-on"][off = 1]', style: { "line-color": "#d94f3d", "target-arrow-color": "#d94f3d" }},
+      { selector: 'node[type="host"][off = 1]', style: { "border-color": "#d94f3d", "border-style": "dashed", "background-opacity": 0.1 }},
       { selector: ":selected", style: { "border-color": "#e8c517", "border-width": 3 }},
       { selector: 'edge:selected', style: { "line-color": "#e8c517", "target-arrow-color": "#e8c517" }},
     ],
@@ -123,7 +166,7 @@ function renderSvcTopology() {
       name: "cose", animate: false, randomize: true, fit: true, padding: 50,
       componentSpacing: 120, nodeOverlap: 10,
       nodeRepulsion: () => 8000,
-      idealEdgeLength: e => e.data("type") === "depends-on" ? 55 : 140,
+      idealEdgeLength: e => e.data("type") === "depends-on" ? 55 : e.data("type") === "host-runs-on" ? 170 : 140,
       edgeElasticity:  e => e.data("type") === "depends-on" ? 1500 : 100,
       gravity: 1.2, numIter: 1200, initialTemp: 1000, coolingFactor: 0.99, minTemp: 1
     }

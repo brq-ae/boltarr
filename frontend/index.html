@@ -1641,6 +1641,37 @@
   </div>
 </div>
 
+<!-- S-44: which machine a container or VM runs on -->
+<div class="modal-overlay" id="runsOnModal">
+  <div class="modal" style="width:440px" role="dialog" aria-modal="true" aria-labelledby="runsOnTitle">
+    <div class="modal-title" id="runsOnTitle">Which machine is this on?</div>
+    <input type="search" id="runsOnSearch" placeholder="Search by name or address" aria-label="Search machines" data-input="runsOnSearchTyped" style="width:100%;margin:6px 0 8px">
+    <div id="runsOnList" class="runs-on-list"></div>
+    <p class="type-hint">Boltarr draws a dotted link to it on the map too.</p>
+    <div class="modal-actions"><button class="btn" data-click="closeRunsOn">Cancel</button></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="runsHereModal">
+  <div class="modal" style="width:480px" role="dialog" aria-modal="true" aria-labelledby="runsHereTitle">
+    <div class="modal-title" id="runsHereTitle">What runs on this machine?</div>
+    <p class="type-hint" style="margin:0 0 8px">Tick its containers and VMs. Containers that share this machine's own address aren't listed: they show as its ports and services.</p>
+    <input type="search" id="runsHereSearch" placeholder="Search by name or address" aria-label="Search containers and VMs" data-input="runsHereSearchTyped" style="width:100%;margin:0 0 8px">
+    <div id="runsHereRows" class="runs-on-list"></div>
+    <div class="modal-actions"><button class="btn" data-click="closeRunsHere">Cancel</button><button class="btn btn-primary" data-click="saveRunsHere">Save</button></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="oldLinksModal">
+  <div class="modal" style="width:480px" role="dialog" aria-modal="true" aria-labelledby="oldLinksTitle">
+    <div class="modal-title" id="oldLinksTitle">Draw these containers and VMs inside their machine?</div>
+    <p class="type-hint" style="margin:0 0 8px">These dotted Virtual links join a container or VM to another device. Boltarr can treat them as "runs on":
+      the machine is drawn as a box with them inside, and their panel says where they run. Untick any that mean something else.</p>
+    <div id="oldLinksRows" class="runs-on-list"></div>
+    <div class="modal-actions"><button class="btn" data-click="skipOldLinks">Not now</button><button class="btn btn-primary" data-click="useOldLinks">Use the ticked ones</button></div>
+  </div>
+</div>
+
 <!-- Edit host -->
 <!-- Add Host -->
 <div class="modal-overlay" id="addHostModal">

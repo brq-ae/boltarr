@@ -83,13 +83,21 @@ function _homeRow(shape, title, sub, click, args, extra = "", when = "") {
 
 // Why Boltarr expects it home: its type ("A NAS is expected to be on all the time"), or, untyped, its fixed address
 function _homeWhy(a) {
+  if (a.runs_on) return `Runs on ${escHtml(a.runs_on)}`;                       // S-44
+  if (a.host_unset) return "Which machine was it on? Open it to set it";
   return (a.type || "unknown") === "unknown" ? "It has a fixed address, so Boltarr expects it to be home"
     : `${escHtml(deviceTypeLabel(a.type).replace(/ \(.*\)$/, ""))} is a type that should always be on`;
+}
+// S-44: "Unraid is offline, along with 12 containers and 2 VMs"
+function _homeWith(w) {
+  if (!w) return "";
+  const p = [w.containers ? `${w.containers} container${w.containers === 1 ? "" : "s"}` : "", w.vms ? `${w.vms} VM${w.vms === 1 ? "" : "s"}` : ""].filter(Boolean);
+  return p.length ? `, along with ${p.join(" and ")}` : "";
 }
 function _homeAttention(d) {
   const rows = d.attention.map(a => a.kind === "service"
     ? _homeRow("down", `${escHtml(a.name)} is down${_homeIp(a.ip)}`, "Not answering", "homeOpenService", [a.id], "", a.since ? _homeSince(a.since) : "")
-    : _homeRow("down", `${escHtml(a.name)} is offline${_homeIp(a.ip)}`, _homeWhy(a), "homeOpenDevice", [a.ip], "", a.last_seen ? _homeSince(a.last_seen) : ""));
+    : _homeRow("down", `${escHtml(a.name)} is offline${_homeWith(a.with)}${_homeIp(a.ip)}`, _homeWhy(a), "homeOpenDevice", [a.ip], "", a.last_seen ? _homeSince(a.last_seen) : ""));
   const quiet = d.quiet.map(q => _homeRow("gone", `${escHtml(q.name)} hasn't been seen for ${q.days} days${_homeIp(q.ip)}`,
     `${_homeWhy(q)}. Not important? Open it and choose “Don't tell me when this device is away”.`,
     "homeOpenDevice", [q.ip]));

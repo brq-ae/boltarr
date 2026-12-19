@@ -947,7 +947,7 @@ tbody td {
 .info-field span {
   font-size: 12px;
   color: var(--text);
-  word-break: break-all;
+  overflow-wrap: anywhere;   /* long addresses still break; sentences wrap between words (was break-all: "Ho me") */
 }
 .info-field span.mono { font-size: 11px; }
 
@@ -2958,3 +2958,29 @@ select:focus-visible, .modal input:focus-visible, .modal select:focus-visible, .
 
 /* Types debate: which group the device type is in (Edit window + device panel) */
 .type-hint { display: block; margin: 4px 0 0; font-size: 11px; line-height: 1.45; color: var(--text-3); text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+/* S-44: which machine a container or VM runs on */
+.runs-on-field .run-ip { display: block; font-size: 11px; color: var(--text-3); margin-top: 2px; }
+.runs-on-field .run-change { margin-left: 8px; font-size: 11px; color: var(--text-3); }
+.runs-on-field .run-forget, .runs-here-row .run-forget { color: var(--red, oklch(62% .21 25)); }
+.runs-here-list { margin-top: 6px; border: 1px solid var(--border); border-radius: 8px; max-height: 260px; overflow-y: auto; }
+.runs-here-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border); font-size: 12.5px; }
+.runs-here-row:first-child { border-top: 0; }
+.runs-here-row .run-ip { display: inline; margin-left: 6px; }
+.runs-on-list { max-height: 300px; overflow-y: auto; display: grid; gap: 2px; }
+.runs-on-choice { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 7px 8px; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.runs-on-choice:hover, .runs-on-choice:focus-visible { background: var(--surface2); }
+.runs-on-choice .run-ip { font-size: 11px; color: var(--text-3); }
+.runs-on-choice .run-type { margin-left: auto; font-size: 11px; color: var(--text-3); }
+.runs-here-pick { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.runs-here-pick:hover { background: var(--surface2); }
+.runs-here-pick .run-ip { font-size: 11px; color: var(--text-3); }
+.runs-here-pick .run-type { margin-left: auto; font-size: 11px; color: var(--text-3); }
+.svc-topo-note { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid var(--red, oklch(62% .21 25)); font-size: 12.5px; color: var(--text-2); }
+.runs-on-choice .run-name { display: flex; flex-direction: column; min-width: 0; }
+.runs-on-choice .run-note { font-size: 11px; color: var(--text-3); }
+
+/* S-44: a message with Undo glows for 2 s */
+@keyframes toast-glow { 0%, 100% { box-shadow: 0 6px 24px rgba(0,0,0,.45); } 25%, 75% { box-shadow: 0 0 0 2px var(--accent), 0 0 22px 4px oklch(82% .17 85 / .55); } }
+.toast.toast-glow { animation: toast-glow 1s ease-in-out 2; }
+@media (prefers-reduced-motion: reduce) { .toast.toast-glow { animation: none; outline: 2px solid var(--accent); } }
