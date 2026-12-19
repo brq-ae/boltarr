@@ -158,3 +158,51 @@ def test_a_huge_status_page_reply_is_ignored(client, monkeypatch):
     ok, err = monitor.push_status({"enabled": True, "url": "http://status.demo", "token": "demo-token-1"})
     assert ok, err
     assert synced == [{}]                                           # read no further than 64 KB, used nothing
+
+
+def test_every_settings_section_survives_a_reload(client):
+    """v0.41.1: a new section (internet_check) was saved but dropped when the file was read back."""
+    from backend import config
+    assert set(config._load_config()) >= set(config._DEFAULTS)
+    try:
+        r = client.put("/api/settings/all", json={"internet_check": {"enabled": True, "interval_minutes": 5}})
+        assert r.status_code == 200 and r.json()["internet_check"]["enabled"] is True
+        config.invalidate_config_cache()                                   # as after a restart: read the file again
+        got = client.get("/api/settings").json()["internet_check"]
+        assert got["enabled"] is True and got["interval_minutes"] == 5
+        assert client.get("/api/overview").json()["setup"]["internet"] is True   # Home's checklist step is done
+    finally:
+        client.put("/api/settings/all", json={"internet_check": {"enabled": False, "interval_minutes": 1}})
+        internet.reset()
+
+
+# ── Types debate: the device type decides what Home calls a problem ───────────
+
+def test_type_decides_needs_attention(client, net):
+    """A PC or phone going offline is daily life (never listed); a NAS is listed; an untyped
+    device counts only on a fixed address; the one list is the same in the browser."""
+    import re
+    from pathlib import Path
+    from backend import device_types
+    with get_conn() as conn:
+        ids = net["ids"]
+        conn.execute("UPDATE hosts SET device_type='pc' WHERE ip='10.213.61.12'")          # offline PC
+        conn.execute("UPDATE hosts SET device_type='printer' WHERE ip='10.213.61.11'")     # quiet printer
+        n = conn.execute("INSERT INTO hosts (ip, hostname, hostname_set, online, last_seen, device_type) VALUES "
+                         "('10.213.61.20', 'demo-nas2', 1, 0, ?, 'nas')", (_ts(minutes_ago=50),)).lastrowid
+        u = conn.execute("INSERT INTO hosts (ip, hostname, hostname_set, online, last_seen, device_type) VALUES "
+                         "('10.213.61.21', 'demo-untyped', 1, 0, ?, 'unknown')", (_ts(minutes_ago=50),)).lastrowid
+        p = conn.execute("INSERT INTO hosts (ip, hostname, hostname_set, online, last_seen, device_type) VALUES "
+                         "('10.213.61.160', 'demo-pool-untyped', 1, 0, ?, NULL)", (_ts(minutes_ago=50),)).lastrowid
+        conn.commit()
+    d = client.get("/api/overview").json()
+    names = {a["name"] for a in d["attention"]} | {q["name"] for q in d["quiet"]}
+    assert "demo-tv" not in names and "demo-printer" not in names        # comes and goes
+    assert "demo-nas2" in names and "demo-untyped" in names              # always on / untyped on a fixed address
+    assert "demo-pool-untyped" not in names                              # untyped on a changing address
+    assert d["untyped"] >= 2 and d["untyped_fixed"] >= 1
+    # one list: the browser's copy matches the server's
+    js = (Path(__file__).resolve().parent.parent / "frontend/js/app/core.js").read_text()
+    block = js[js.index("const DEVICE_TYPE_INFO"):js.index("const DEVICE_TYPES =")]
+    browser = re.findall(r'\["([a-z-]+)", "([^"]+)", "(always|comes)"\]', block)
+    assert browser == list(device_types.TYPES)

@@ -251,7 +251,7 @@ def clear_note_when_back(conn, key: str) -> None:
 
 # ── What visitors see ─────────────────────────────────────────────────────────
 
-NETWORKING = {"router", "gateway", "switch", "unmanaged-switch", "firewall", "ap"}
+from .device_types import NETWORK_GEAR as NETWORKING
 
 
 def visitors() -> dict:

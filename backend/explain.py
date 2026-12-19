@@ -18,7 +18,7 @@ from . import ai_history, monitor
 
 NEAR = 5 * 60          # "at the same moment" = within 5 minutes of the start
 REPEAT_DAYS = 30
-NETGEAR = {"router", "gateway", "switch", "unmanaged-switch", "firewall", "ap"}
+from .device_types import NETWORK_GEAR as NETGEAR
 ROUTERS = {"router", "gateway", "firewall"}
 
 _SYSTEM = (

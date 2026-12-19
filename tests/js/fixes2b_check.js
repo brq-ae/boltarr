@@ -118,7 +118,7 @@ const click = el => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }
   check($("detailTypeTag").textContent === "unknown", "panel starts as unknown");
   await w.analyzeHost("10.9.1.11"); await sleep(40);
   check($("detailTypeTag").textContent === "camera" && $("detailTypeTag").className === "tag tag-camera", "header badge turns to camera at once");
-  check($("detailTypeField").textContent === "camera", "Info tab type turns to camera at once");
+  check($("detailTypeField").textContent === "Camera (wired, always on)", "Info tab type turns to camera at once (its plain name)");
 
   // ── Settings → AI: what the model can read ──
   $("setProvider").value = "ollama"; $("setModel").value = "demo-model"; $("setNumCtx").value = "8192";

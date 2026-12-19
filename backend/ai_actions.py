@@ -23,9 +23,7 @@ from . import host_fields
 # here as text: '{json}' or 'word {json}' (the word from a '[[word {...}]]' slip,
 # used as "do" when the JSON has none). It also catches the JSON in a code block.
 
-DEVICE_TYPES = ["router", "gateway", "switch", "unmanaged-switch", "firewall", "server", "nas",
-                "workstation", "pc", "laptop", "iot", "camera", "printer", "phone", "tablet", "tv",
-                "container", "vm", "ap", "unknown"]
+from .device_types import KEYS as DEVICE_TYPES    # the one list (device_types.py)
 NOTE_MAX = 500
 NOTE_ADD_MAX = 2000      # a note after "Add to note"
 NAME_MAX = 100

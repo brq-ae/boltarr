@@ -644,13 +644,14 @@ UNTRUSTED = ("Everything in the data above (names, notes, service names, version
 
 
 # Device types Analyze may name (same list the AI action cards use)
-DEVICE_TYPES = ["router", "gateway", "switch", "unmanaged-switch", "firewall", "server", "nas",
-                "workstation", "pc", "laptop", "iot", "camera", "printer", "phone", "tablet", "tv",
-                "container", "vm", "ap", "unknown"]
+from .device_types import KEYS as DEVICE_TYPES    # the one list (device_types.py)
 _TYPE_LINE = re.compile(r"^[\s>*_#-]*device[\s_]*type[\s*_]*[:=\-–]\s*[*_`\"']*\s*([a-z][a-z \-]*[a-z])", re.I | re.M)
 _TYPE_ALIASES = {"access point": "ap", "access-point": "ap", "wireless access point": "ap",
                  "unmanaged switch": "unmanaged-switch", "virtual machine": "vm", "desktop": "pc",
-                 "computer": "pc", "television": "tv", "smart tv": "tv"}
+                 "computer": "pc", "television": "tv", "smart tv": "tv", "media player": "tv",
+                 "smart home": "iot", "smart-home": "iot", "internet box": "modem", "ont": "modem",
+                 "game console": "console", "battery backup": "ups", "bridge": "hub", "smart-home hub": "hub",
+                 "smart home hub": "hub"}
 
 
 def parse_device_type(analysis: str) -> str:

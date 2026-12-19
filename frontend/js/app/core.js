@@ -454,6 +454,34 @@ function ensureCytoscape() {
   }));
 }
 
+// ── Device types: the ONE list in the browser (types debate; same as backend/device_types.py, a test
+// keeps them equal). "always" = Boltarr expects it on all the time (offline = listed on Home);
+// "comes" = offline is normal daily life (its alerts, if on, are unchanged).
+const DEVICE_TYPE_INFO = [
+  ["router", "Router", "always"], ["gateway", "Gateway", "always"], ["modem", "Modem (internet box)", "always"],
+  ["firewall", "Firewall", "always"], ["switch", "Switch", "always"], ["unmanaged-switch", "Switch (simple, no settings)", "always"],
+  ["ap", "Access point (Wi-Fi)", "always"], ["server", "Server", "always"], ["nas", "NAS (storage)", "always"],
+  ["vm", "VM (virtual machine)", "always"], ["container", "Container", "always"], ["camera", "Camera (wired, always on)", "always"],
+  ["ups", "UPS (battery backup)", "always"], ["hub", "Hub (smart-home bridge)", "always"],
+  ["pc", "PC", "comes"], ["workstation", "Workstation", "comes"], ["laptop", "Laptop", "comes"], ["phone", "Phone", "comes"],
+  ["tablet", "Tablet", "comes"], ["tv", "TV / media player", "comes"], ["console", "Game console", "comes"],
+  ["printer", "Printer", "comes"], ["iot", "Smart home (plugs, bulbs, sensors)", "comes"], ["unknown", "Unknown", "comes"],
+];
+const DEVICE_TYPES = DEVICE_TYPE_INFO.map(t => t[0]);
+function deviceTypeLabel(t) { return (DEVICE_TYPE_INFO.find(x => x[0] === t) || [t, t || "unknown"])[1]; }
+// <option>s in two headed groups, so the rule is visible where you pick the type
+function deviceTypeOptions(selected) {
+  const grp = (g, title) => `<optgroup label="${title}">${DEVICE_TYPE_INFO.filter(x => x[2] === g).map(([k, l]) =>
+    `<option value="${k}"${k === (selected || "unknown") ? " selected" : ""}>${escHtml(l)}</option>`).join("")}</optgroup>`;
+  return grp("always", "Always on — listed on Home if offline") + grp("comes", "Comes and goes — offline is normal");
+}
+function deviceTypeHint(t) {
+  if (!t || t === "unknown") return "Unknown: counts as always on if it has a fixed address. Pick a type so Boltarr knows.";
+  return (DEVICE_TYPE_INFO.find(x => x[0] === t) || [])[2] === "always"
+    ? "Boltarr expects this to be on all the time: it's listed on Home if it's offline."
+    : "Offline is normal for this type: never listed as a problem. You still get its alerts.";
+}
+
 // ── Boot ──────────────────────────────────────────────────────────────────────
 
 let _bootDataIn = false;          // S-01: the map (start page or bookmark) waits for the data (F-13)
@@ -843,7 +871,7 @@ function setTab(name) {
 
   // Live monitor dots only need refreshing while the Services tab is open
   if (name === "services" && currentSvcTab !== "maintenance") startMonitorPolling();
-  else stopMonitorPolling();
+  else if (!document.getElementById("hostDetail")?.classList.contains("open")) stopMonitorPolling();   // an open device panel keeps it
   navNote();
 }
 

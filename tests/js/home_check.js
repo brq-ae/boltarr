@@ -24,7 +24,7 @@ const OV = () => ({
   new: [{ ip: "10.9.0.87", name: "", vendor: "DemoMaker", first_seen: sql(60), private_mac: true }], new_total: 1,
   changes: [{ type: "host_outage", ip: "10.9.0.10", device: "Demo NAS", seconds: 240, ts: sql(30), old_value: sql(34) }], changes_total: 4,
   uptime: [{ id: 9, name: "Demo Immich", pct: 98.7 }], next_scans: [{ name: "Nightly", network: "Demo home", at: iso(-120) }],
-  maintenance: [], internet: { enabled: false, state: "off" }, login_on: true,
+  maintenance: [], internet: { enabled: false, state: "off" }, login_on: true, untyped: 3, untyped_fixed: 1,
   setup: { networks: 1, devices: 25, scan: null, watching: 12, alerts: true, internet: false },
 });
 let ov = OV(), gotScript = 0;
@@ -80,6 +80,8 @@ function load(hash, store = {}) {
   check(d.querySelectorAll("#homePage button.home-name").length === 1 &&
     [...d.querySelectorAll("#homePage .home-row button")].every(b => b.classList.contains("home-name")), "the only row action is Name it");
   check(gotScript === 0 && !w.cytoscape, "the map library isn't loaded for Home");
+  check(/3 devices have no type/.test(d.getElementById("homePage").textContent) && !!d.querySelector('[data-click="homeOpenUntyped"]'),
+    "a calm line: 3 devices have no type, with Give them a type");
 
   // Basic hides the extra blocks (and redraws when the level changes)
   w.setViewLevel("basic"); await sleep(50);

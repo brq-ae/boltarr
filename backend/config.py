@@ -198,53 +198,16 @@ def invalidate_config_cache() -> None:
 
 
 def _load_config() -> dict:
-    cfg: dict = {
-        "general": dict(_DEFAULTS["general"]),
-        "llm": dict(_DEFAULTS["llm"]),
-        "notifications": dict(_DEFAULTS["notifications"]),
-        "telegram": dict(_DEFAULTS["telegram"]),
-        "monitoring": dict(_DEFAULTS["monitoring"]),
-        "statuspage": dict(_DEFAULTS["statuspage"]),
-        "liveness": dict(_DEFAULTS["liveness"]),
-        "change_tracking": dict(_DEFAULTS["change_tracking"]),
-        "change_alerts": dict(_DEFAULTS["change_alerts"]),
-        "ip_history": dict(_DEFAULTS["ip_history"]),
-        "ai_history": dict(_DEFAULTS["ai_history"]),
-        "auth": dict(_DEFAULTS["auth"]),
-        "security": dict(_DEFAULTS["security"]),
-        "ui": dict(_DEFAULTS["ui"]),
-    }
+    # Every section in _DEFAULTS, then the file's values on top. (v0.41.1: this used to be a
+    # hand-kept list of sections, and a new section missing from it — internet_check — was saved
+    # but silently dropped on the next read. Now a section can't be forgotten.)
+    cfg: dict = {section: dict(values) for section, values in _DEFAULTS.items()}
     if CONFIG_PATH.exists():
         with open(CONFIG_PATH) as f:
             raw = yaml.safe_load(f) or {}
-        if "general" in raw:
-            cfg["general"].update({k: v for k, v in raw["general"].items() if v is not None})
-        if "llm" in raw:
-            cfg["llm"].update({k: v for k, v in raw["llm"].items() if v is not None})
-        if "notifications" in raw:
-            cfg["notifications"].update({k: v for k, v in raw["notifications"].items() if v is not None})
-        if "telegram" in raw:
-            cfg["telegram"].update({k: v for k, v in raw["telegram"].items() if v is not None})
-        if "monitoring" in raw:
-            cfg["monitoring"].update({k: v for k, v in raw["monitoring"].items() if v is not None})
-        if "statuspage" in raw:
-            cfg["statuspage"].update({k: v for k, v in raw["statuspage"].items() if v is not None})
-        if "liveness" in raw:
-            cfg["liveness"].update({k: v for k, v in raw["liveness"].items() if v is not None})
-        if "change_tracking" in raw:
-            cfg["change_tracking"].update({k: v for k, v in raw["change_tracking"].items() if v is not None})
-        if "change_alerts" in raw:
-            cfg["change_alerts"].update({k: v for k, v in raw["change_alerts"].items() if v is not None})
-        if "ip_history" in raw:
-            cfg["ip_history"].update({k: v for k, v in raw["ip_history"].items() if v is not None})
-        if "ai_history" in raw:
-            cfg["ai_history"].update({k: v for k, v in raw["ai_history"].items() if v is not None})
-        if "auth" in raw:
-            cfg["auth"].update({k: v for k, v in raw["auth"].items() if v is not None})
-        if "security" in raw:
-            cfg["security"].update({k: v for k, v in raw["security"].items() if v is not None})
-        if "ui" in raw:
-            cfg["ui"].update({k: v for k, v in raw["ui"].items() if v is not None})
+        for section in cfg:
+            if isinstance(raw.get(section), dict):
+                cfg[section].update({k: v for k, v in raw[section].items() if v is not None})
 
     # Env vars override file — useful for Docker deployments
     env_map = {

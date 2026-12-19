@@ -2955,3 +2955,6 @@ select:focus-visible, .modal input:focus-visible, .modal select:focus-visible, .
 .home-acts-inline { display: flex; flex-wrap: wrap; gap: 6px; }
 /* Only the checklist's current step looks like the main action */
 .home-step:not(.now) .btn-primary { background: var(--surface2); color: var(--text-2); border-color: var(--border2); }
+
+/* Types debate: which group the device type is in (Edit window + device panel) */
+.type-hint { display: block; margin: 4px 0 0; font-size: 11px; line-height: 1.45; color: var(--text-3); text-transform: none; letter-spacing: 0; font-weight: 400; }

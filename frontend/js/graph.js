@@ -3,6 +3,10 @@
 const NODE_COLORS = {
   router:             "#1a6fa8",   // dark blue
   gateway:            "#1a6fa8",
+  modem:              "#1a6fa8",   // the internet box: with the router
+  ups:                "#4a9ae0",   // with servers/NAS
+  hub:                "#e8c517",   // smart-home bridge: with the smart-home gadgets
+  console:            "#42b86a",   // with PCs
   switch:             "#155a8a",   // deeper blue
   "unmanaged-switch": "#0e4870",   // darkest blue
   firewall:           "#155a8a",
@@ -23,7 +27,7 @@ const NODE_COLORS = {
 };
 
 const NODE_SIZES = {
-  router: 44, gateway: 44, switch: 40, "unmanaged-switch": 38, firewall: 40,
+  router: 44, gateway: 44, modem: 42, switch: 40, "unmanaged-switch": 38, firewall: 40, ups: 30, hub: 32, console: 30,
   server: 38, nas: 36,
   workstation: 32, pc: 32, laptop: 32,
   iot: 28, camera: 28, printer: 28, phone: 26, tablet: 26,

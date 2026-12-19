@@ -213,7 +213,11 @@ function renderHome() {
       <span class="home-mark" aria-hidden="true">${a.mark}</span>
       <h1 id="homeTitle">${escHtml(a.title)}</h1><p>${escHtml(a.sub)}</p></section>`;
   const left = _homeAttention(d) + _homeNew(d) + (lvl ? _homeChanges(d) : "");
-  const right = (lvl ? _homeTiles(d) + _homeUptime(d) + _homeComing(d) : "") + _homeSetup(d, false)
+  // Types debate: a calm nudge, so a NAS left "unknown" can't silently miss Home (at Basic only when it matters)
+  const untyped = d.untyped && (lvl || d.untyped_fixed) ? `<p class="home-maplink">${d.untyped} device${d.untyped === 1 ? " has" : "s have"} no type,
+      so Boltarr can't tell if ${d.untyped === 1 ? "it" : "they"} should always be on.
+      <button type="button" class="home-more" data-click="homeOpenUntyped">Give ${d.untyped === 1 ? "it" : "them"} a type →</button></p>` : "";
+  const right = (lvl ? _homeTiles(d) + _homeUptime(d) + _homeComing(d) : "") + _homeSetup(d, false) + untyped
     + `<p class="home-maplink">Your network map is one click away. <button type="button" class="home-more" data-click="openTopology">Open the map →</button></p>`;
   // Keep the keyboard place across a refresh (rows are redrawn)
   const f = document.activeElement && el.contains(document.activeElement) ? document.activeElement.getAttribute("data-args") : null;
@@ -230,6 +234,11 @@ function homeOpenActivity() { setTab("activity"); setActTab("changes"); }
 function homeOpenSchedules() { setTab("scans"); setScanTab("schedules"); }
 function homeOpenMaintenance() { setTab("services"); setSvcTab("maintenance"); }
 function homeOpenAlerts() { setTab("settings"); setSettingsTab("alerts"); }
+function homeOpenUntyped() {
+  setTab("hosts"); setHostsTab("list");
+  const f = document.getElementById("classFilter");
+  if (f) { f.value = "notype"; f.dispatchEvent(new Event("change")); }
+}
 function homeOpenStartPage() { setTab("settings"); setSettingsTab("general"); document.getElementById("setStartCard")?.scrollIntoView({ block: "center" }); }
 function homeNoteSeen() { _homeSet(_HOME_NOTE, "1"); _homeSet("boltarr.levelNoteSeen", "1"); window._levelNoteWanted = false; renderHome(); }
 function homeLoginNotNow() { snoozeNoPwBanner(); renderHome(); }
@@ -243,7 +252,9 @@ async function homeFirstScan() {
 }
 async function homeInternetOn() {
   try {
-    await api("PUT", "/api/settings/all", { internet_check: { enabled: true } });
+    const saved = await api("PUT", "/api/settings/all", { internet_check: { enabled: true } });
+    // only say it's on when Boltarr's own answer says so (v0.41.1)
+    if (!saved?.internet_check?.enabled) return tell("Couldn't turn on the internet check", "Boltarr didn't keep the setting. Try Settings → Monitoring → 🌐 Internet check.");
     showToast("Internet check is on: Boltarr will tell you when the internet is down");
   } catch (e) { return tell("Couldn't turn on the internet check", e.message); }
   loadHome(true);
@@ -251,5 +262,5 @@ async function homeInternetOn() {
 
 registerActions({
   loadHome: () => loadHome(), homeOpenService, homeOpenDevice, homeNameDevice, homeOpenActivity, homeOpenSchedules,
-  homeOpenMaintenance, homeOpenAlerts, homeOpenStartPage, homeNoteSeen, homeSkipStep, homeFirstScan, homeInternetOn, homeLoginNotNow,
+  homeOpenMaintenance, homeOpenAlerts, homeOpenStartPage, homeNoteSeen, homeSkipStep, homeFirstScan, homeInternetOn, homeLoginNotNow, homeOpenUntyped,
 });

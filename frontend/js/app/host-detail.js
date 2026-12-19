@@ -70,6 +70,7 @@ document.addEventListener("click", async e => {
 async function showHostDetail(ip) {
   hideSvcDetail();
   const host = await api("GET", `/api/hosts/${ip}`);
+  if ((host.services || []).some(s => s.monitored)) startMonitorPolling();   // its service states stay live
   const panel = document.getElementById("hostDetail");
   const dt = host.device_type || "unknown";
 
@@ -126,7 +127,8 @@ async function showHostDetail(ip) {
           <div class="info-field"><label>Vendor</label><span>${escHtml(host.vendor||"—")}</span></div>
           <div class="info-field"><label>Hostname</label><span id="detailNameField"${netNameAttr(host, host.hostname)}>${escHtml(host.hostname||"—")}</span></div>
           <div class="info-field"><label>OS / Firmware</label><span>${escHtml(host.os_guess||"—")}</span></div>
-          <div class="info-field"><label>Device Type</label><span id="detailTypeField">${escHtml(host.device_type||"unknown")}</span></div>
+          <div class="info-field"><label>Device Type</label><span id="detailTypeField">${escHtml(deviceTypeLabel(host.device_type||"unknown"))}</span>
+            <span class="type-hint">${escHtml(deviceTypeHint(host.device_type))}</span></div>
           <div class="info-field"><label>First Seen</label><span class="mono">${escHtml(fmtLocalStamp(host.first_seen) || "—")}</span></div>
           <div class="info-field"><label>Last Seen</label><span class="mono">${escHtml(fmtLocalStamp(host.last_seen) || "—")}</span></div>
         </div>
@@ -354,6 +356,7 @@ onLevelChange(() => {
 function hideHostDetail() {
   const panel = document.getElementById("hostDetail");
   panel.classList.remove("open", "sheet-half", "sheet-full");
+  if (!document.getElementById("panel-services")?.classList.contains("active")) stopMonitorPolling();
   window.hostsAfterDetailClose?.();          // keyboard users go back to the row they opened it from
 }
 
@@ -482,7 +485,7 @@ function openAddHost() {
     .forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
   const sel = document.getElementById("addHostDeviceType");
   if (sel) {
-    sel.innerHTML = DEVICE_TYPES.map(t => `<option value="${t}"${t === "unknown" ? " selected" : ""}>${t}</option>`).join("");
+    sel.innerHTML = deviceTypeOptions("unknown");
   }
   document.getElementById("addHostModal").classList.add("open");
 }
@@ -509,9 +512,6 @@ async function saveAddHost() {
 
 // ── Edit host ─────────────────────────────────────────────────────────────────
 
-const DEVICE_TYPES = ["router","gateway","switch","unmanaged-switch","firewall","server","nas",
-  "workstation","pc","laptop","iot","camera","printer","phone","tablet","tv",
-  "container","vm","ap","unknown"];
 
 async function openEditHost(ip) {
   const host = await api("GET", `/api/hosts/${ip}`);
@@ -556,9 +556,9 @@ async function openEditHost(ip) {
   onEditPublicToggle();
   document.getElementById("editDhcpPoolRow").style.display = host.is_dhcp ? "" : "none";
   const sel = document.getElementById("editDeviceType");
-  sel.innerHTML = DEVICE_TYPES.map(t =>
-    `<option value="${t}"${t === host.device_type ? " selected" : ""}>${t}</option>`
-  ).join("");
+  sel.innerHTML = deviceTypeOptions(host.device_type);
+  const hint = document.getElementById("editTypeHint");
+  if (hint) hint.textContent = deviceTypeHint(host.device_type);
   levelFoldForm(document.querySelector("#editModal .modal"));   // rare fields fold below Advanced
   document.getElementById("editModal").classList.add("open");
 }
@@ -724,7 +724,11 @@ function _showDetailType(dt) {
   const tag = document.getElementById("detailTypeTag");
   if (tag) { tag.className = `tag tag-${dt}`; tag.textContent = dt; }
   const field = document.getElementById("detailTypeField");
-  if (field) field.textContent = dt;
+  if (field) {
+    field.textContent = deviceTypeLabel(dt);
+    const hint = field.nextElementSibling;
+    if (hint?.classList.contains("type-hint")) hint.textContent = deviceTypeHint(dt);
+  }
 }
 
 async function analyzeHost(ip) {
@@ -789,6 +793,9 @@ async function loadGraph() {
 }
 
 
+// Types debate: the hint under Device type says which group the chosen type is in
+function editTypeChanged() { const h = document.getElementById("editTypeHint"); if (h) h.textContent = deviceTypeHint(this.value); }
+
 // Edit host: the DHCP pool fields only show for a DHCP server.
 function editDhcpToggled() {
   document.getElementById("editDhcpPoolRow").style.display = this.checked ? "" : "none";
@@ -796,7 +803,7 @@ function editDhcpToggled() {
 
 registerActions({
   conflictAck, conflictUnack,
-  turnAlertBackOn, setAwayQuiet,
+  turnAlertBackOn, setAwayQuiet, editTypeChanged,
   toggleNetNameWhy: function () { const w = this.nextElementSibling; if (w) w.hidden = !w.hidden; },   // phones: tap for the explainer
   openNetworkAnalysis, runNetworkAnalysis, closeNetworkAnalysis,
   showHostDetail, hideHostDetail, analyzeHost, openEditHost, openMergeHost, probeHost, deleteHost,

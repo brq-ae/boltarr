@@ -806,15 +806,22 @@ async function refreshMonitorStatus() {
     const fresh = await api("GET", "/api/services");
     const byId = new Map(fresh.map(s => [s.id, s]));
     let changed = false, openChanged = false;
+    const changedIds = [];
     allServices = allServices.map(s => {
       const f = byId.get(s.id);
       if (!f) return s;
       if (_SVC_LIVE_KEYS.some(k => (f[k] ?? null) !== (s[k] ?? null))) {
         changed = true;
+        changedIds.push(s.id);
         if (s.id === svcDetailId) openChanged = true;
       }
       return { ...s, ...f };
     });
+    // A device panel that's open shows the new state straight away (its Services tab rows)
+    for (const id of changedIds) {
+      const row = document.getElementById(`svc-row-${id}`), s = allServices.find(x => x.id === id);
+      if (row && s) row.outerHTML = svcRowHTML(s, s.ip);
+    }
     if (changed) {
       renderServicesTable();
       scheduleSvcResumeRefresh();
@@ -825,7 +832,7 @@ async function refreshMonitorStatus() {
 }
 function startMonitorPolling() {
   if (_monPollTimer) return;
-  _monPollTimer = setInterval(refreshMonitorStatus, 20000);  // every 20s while tab open
+  _monPollTimer = setInterval(refreshMonitorStatus, 20000);  // every 20s while the Services page or a device panel is open
 }
 function stopMonitorPolling() {
   if (_monPollTimer) { clearInterval(_monPollTimer); _monPollTimer = null; }

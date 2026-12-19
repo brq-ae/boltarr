@@ -13,7 +13,7 @@ A host can opt out (hosts.no_dhcp_warn) — e.g. a DHCP reservation inside the p
 import ipaddress
 from datetime import datetime, timedelta, timezone
 
-INFRA_TYPES = {"router", "gateway", "switch", "unmanaged-switch", "firewall", "ap", "server", "nas", "printer"}
+INFRA_TYPES = {"router", "gateway", "modem", "switch", "unmanaged-switch", "firewall", "ap", "server", "nas", "printer", "ups", "hub"}
 POOL_FULL_PCT = 90
 POOL_RECENT_DAYS = 7
 

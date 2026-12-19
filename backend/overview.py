@@ -12,7 +12,7 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import changes, host_fields, internet, macs, monitor, scheduler
+from . import changes, device_types, host_fields, internet, macs, monitor, scheduler
 from .config import get_config
 
 ROWS = 5
@@ -82,11 +82,18 @@ def build(conn, feed, now: datetime | None = None) -> dict:
         "SELECT h.ip FROM hosts h JOIN maintenance_windows w ON w.state='active' "
         "AND (',' || REPLACE(REPLACE(REPLACE(w.host_ids, '[', ''), ']', ''), ' ', '') || ',') LIKE '%,' || h.id || ',%'")}
     offline, quiet = [], []
+    untyped = untyped_fixed = 0
     for h in hosts:
+        fixed = changes.classify_host(h["ip"], subnets, h["static_override"]) == "static"
+        if device_types.is_untyped(h["device_type"]):
+            untyped += 1
+            untyped_fixed += fixed
         if h["online"] != 0 or h["no_offline_alert"] or h["ip"] in in_window:
             continue
-        if changes.classify_host(h["ip"], subnets, h["static_override"]) != "static":
-            continue                     # only devices on a fixed address are expected to be home
+        # types debate: only devices that should always be on are a problem when away (a PC or a
+        # phone going offline is daily life); an untyped device counts when it has a fixed address
+        if not device_types.expected_home(h["device_type"], fixed):
+            continue
         status, days = ip_status(h["online"], h["last_seen"], now, stale, gone)
         row = {"kind": "device", "ip": h["ip"], "name": h["name"] or h["vendor"] or h["ip"], "days": days,
                "last_seen": h["last_seen"]}
@@ -150,7 +157,7 @@ def build(conn, feed, now: datetime | None = None) -> dict:
         "uptime": _worst_uptime(conn, monitored),
         "next_scans": nxt[:2], "maintenance": maint,
         "internet": net,
-        "login_on": login_on,
+        "login_on": login_on, "untyped": untyped, "untyped_fixed": untyped_fixed,
         "setup": {"networks": len(subnets), "devices": len(hosts), "scan": running, "login": login_on,
                   "watching": len(monitored), "alerts": alerts_on, "internet": bool(net["enabled"])},
     }

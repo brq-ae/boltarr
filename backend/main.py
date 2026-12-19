@@ -3406,7 +3406,7 @@ class ChatReq(BaseModel):
     model: Optional[str] = None
 
 
-_NETGEAR = {"router", "gateway", "switch", "unmanaged-switch", "firewall", "ap"}
+from .device_types import NETWORK_GEAR as _NETGEAR
 _HOST_CAP = 40          # full host lines always sent (down > infra/monitored > ports); see _chat_pins
 _PIN_CAP = 15           # extra full lines for hosts the conversation mentions
 _ROLL_CAP = 300         # short roll-call lines for every other host; above this only a count

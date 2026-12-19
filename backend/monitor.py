@@ -975,7 +975,7 @@ def build_status_payload() -> dict:
         incidents.extend(own)
     # Public hosts — SANITIZED: only a public name (never the IP), status,
     # uptime and ticks leave the LAN. Networking gear goes in its own section.
-    NETWORKING = {"router", "gateway", "switch", "unmanaged-switch", "firewall", "ap"}
+    from .device_types import NETWORK_GEAR as NETWORKING
     with get_conn() as conn:
         host_rows = [dict(r) for r in conn.execute("""
             SELECT id, public_name, hostname, online, device_type

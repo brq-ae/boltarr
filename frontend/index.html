@@ -186,6 +186,7 @@
             <option value="unknown">Unclassified</option>
             <option value="dhcpwarn">⚠ DHCP warnings</option>
             <option value="alertsoff">🔕 Alerts off</option>
+            <option value="notype">No device type</option>
           </select>
           <span class="host-count" id="hostCount"></span>
           <span class="filter-chip" id="hostsSubnetChip" hidden><span></span><button class="btn-icon" data-click="clearHostsSubnetFilter" title="Show all hosts">×</button></span>
@@ -1704,7 +1705,8 @@
     <div class="form-2col">
       <div class="form-row">
         <label>Device Type</label>
-        <select id="editDeviceType"></select>
+        <select id="editDeviceType" data-change="editTypeChanged"></select>
+        <p class="type-hint" id="editTypeHint"></p>
       </div>
       <div class="form-row"></div>
     </div>

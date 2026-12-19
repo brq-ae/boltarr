@@ -125,7 +125,7 @@ function editType(ip, td) {
   wrap.className = "type-edit";
   const dsel = document.createElement("select");
   dsel.className = "cell-select";
-  dsel.innerHTML = DEVICE_TYPES.map(t => `<option value="${t}">${t}</option>`).join("");
+  dsel.innerHTML = deviceTypeOptions((h && h.device_type) || "unknown");
   dsel.value = (h && h.device_type) || "unknown";
   const csel = document.createElement("select");
   csel.className = "cell-select";
@@ -270,6 +270,8 @@ function hostsVisibleRows() {
       ? visible.filter(h => (h.dhcp_warnings || []).length)
       : classFilterVal === "alertsoff"
       ? visible.filter(h => alertsOff(h).length)
+      : classFilterVal === "notype"
+      ? visible.filter(h => !h.ip.startsWith("node-") && (h.device_type || "unknown") === "unknown")
       : visible.filter(h => h.classification === classFilterVal);
   }
   return [...visible].sort((a, b) => {
@@ -940,7 +942,7 @@ function startRowEdit(tr, ip) {
       el = document.createElement("select");
       el.className = "cell-select";
       el.innerHTML = key === "device_type"
-        ? DEVICE_TYPES.map(t => `<option value="${t}">${t}</option>`).join("")
+        ? deviceTypeOptions("unknown")
         : '<option value="">Auto</option><option value="static">Static</option><option value="dynamic">Dynamic</option>';
       if (!typeCells.has(td)) { td.innerHTML = '<div class="type-edit"></div>'; typeCells.add(td); }
       td.firstElementChild.appendChild(el);
