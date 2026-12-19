@@ -36,9 +36,10 @@ async function boot(start, stored) {
   check(asked() === 1, `a browser with no level asks the server (asked ${asked()})`);
   check(d.documentElement.getAttribute("data-level") === "advanced", "upgrade starts on Advanced");
   check(w.localStorage.getItem("boltarr.viewLevel") === "advanced", "…and remembers it on this browser");
-  check(!!d.querySelector(".level-banner"), "upgraders get the one-time note");
-  d.querySelector('.level-banner [data-click="dismissLevelNote"]').click();
-  check(!d.querySelector(".level-banner") && w.localStorage.getItem("boltarr.levelNoteSeen") === "1", "Got it hides the note for good");
+  // S-01: the note now rides in Home's one-time note (no floating line)
+  check(w._levelNoteWanted === true && !d.querySelector(".level-banner"), "upgraders get the one-time note (on Home, not floating)");
+  w.homeNoteSeen();
+  check(w.localStorage.getItem("boltarr.levelNoteSeen") === "1" && !w._levelNoteWanted, "Got it hides the note for good");
   const sb = d.querySelector('.sidebar-level [data-level-pick="advanced"]');
   check(sb.classList.contains("active"), "sidebar shows Advanced as chosen");
   check(d.querySelector('#set-pane-general [data-level-pick="advanced"]').classList.contains("active"), "Settings → General shows it too");

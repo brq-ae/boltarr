@@ -75,8 +75,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // device panel
   await w.showHostDetail("10.36.0.3"); await sleep(60);
   const line = $("#alertsOffLine");
-  check(line && !line.hidden && /Alerts off: offline\/online, MAC change\./.test(line.textContent) && /A real outage won't notify you/.test(line.textContent),
-    "the device panel says which alerts are off, and warns that an outage won't notify you");
+  check(line && !line.hidden && /Alerts off: offline\/online, MAC change\./.test(line.textContent) && /won't tell you when it's away: no phone alerts, and it isn't listed on Home/.test(line.textContent),
+    "the device panel says which alerts are off, and that you won't be told when it's away (S-01 wording)");
   check(/🔕/.test($("#sheetAlertsOff")?.textContent || "") && $("#sheetAlertsOff").getAttribute("aria-hidden") === "true",
     "on a phone the panel's small bar shows 🔕 too, before you expand it");
   const btns = [...line.querySelectorAll("button")].map(b => b.textContent);
@@ -99,7 +99,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   sum.querySelector("button").click(); await sleep(40);
   check($("#panel-hosts").classList.contains("active") && $("#classFilter").value === "alertsoff", "Show them: the Hosts list, filtered to those devices");
   // Edit wording
-  check(/for this device/.test($("#editNoMacAlert").parentElement.textContent) && /this device goes offline/.test($("#editNoOfflineAlert").parentElement.textContent), "the Edit window says 'device'");
+  check(/for this device/.test($("#editNoMacAlert").parentElement.textContent) && /Don't tell me when this device is away/.test($("#editNoOfflineAlert").parentElement.textContent), "the Edit window says 'device' (S-01: 'Don't tell me when this device is away')");
 
   console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
   process.exit(fail ? 1 : 0);

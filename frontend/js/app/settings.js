@@ -126,7 +126,12 @@ async function loadSettings() {
   _resetDataTab();
   renderLoginSettings();
   try {
-    const { general, llm, notifications, telegram, statuspage, change_tracking, change_alerts, liveness, ip_history, ai_history, security } = await api("GET", "/api/settings");
+    const { general, llm, notifications, telegram, statuspage, change_tracking, change_alerts, liveness, ip_history, ai_history, security, internet_check } = await api("GET", "/api/settings");
+    const ic = internet_check || {};                                     // S-01: 🌐 Internet check
+    document.getElementById("setInetOn").checked = !!ic.enabled;
+    document.getElementById("setInetEvery").value = String(ic.interval_minutes || 1);
+    document.getElementById("setInetTargets").value = ic.targets || "1.1.1.1, 9.9.9.9";
+    document.getElementById("setStartPage").value = getStartPage();
     document.getElementById("setFrameOrigins").value = (security && security.frame_origins) || "";
     loadCspReports();
     populateTimezones();
@@ -561,6 +566,9 @@ async function saveSettings() {
       change_alerts:   caPayload,
       ai_history:      _aiHistoryPayload(),
       security:        { frame_origins: document.getElementById("setFrameOrigins").value.trim() },
+      internet_check:  { enabled: document.getElementById("setInetOn").checked,
+                         interval_minutes: parseInt(document.getElementById("setInetEvery").value, 10) || 1,
+                         targets: document.getElementById("setInetTargets").value.trim() || "1.1.1.1, 9.9.9.9" },
     });
     APP_TZ = generalPayload.timezone;
     _rememberSecrets(saved);   // the new addresses are now the saved ones (F-16)

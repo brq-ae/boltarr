@@ -311,7 +311,7 @@ def test_slow_push_and_digest_dont_delay_checks(monkeypatch):
     try:
         monitor.start_monitor()
         names = {t.name for t in monitor._threads}
-        assert names == {"service-monitor", "status-push", "digest"}
+        assert names == {"service-monitor", "status-push", "digest", "internet-check"}   # S-01: its own loop
         time.sleep(6)                         # 3 s start-up wait, then a round every second
         assert len(swept) >= 2
     finally:

@@ -208,11 +208,78 @@ document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id
   };
 })();
 
-// All top banners share one stack, so two never cover each other (Bundle 2 round 2)
+// All top lines share one strip (Bundle 2 round 2). S-01 top-lines debate: the strip sits IN the page,
+// under the top bar, and pushes the page down; windows and the phone device panel sit above it, so it
+// never covers them. One line shows at a time (most serious first), the rest fold into "N more ▾".
+// A line that turns up while you're busy waits until you change page or stop touching for 2 s.
 function bannerStack() {
   let s = document.getElementById("bannerStack");
-  if (!s) { s = document.createElement("div"); s.id = "bannerStack"; s.className = "banner-stack"; document.body.prepend(s); }
+  if (!s) {
+    s = document.createElement("div"); s.id = "bannerStack"; s.className = "banner-stack folded";
+    s.setAttribute("aria-label", "Notices");
+    (document.querySelector(".content") || document.body).prepend(s);
+    _stripObs = new MutationObserver(_stripArrange);
+    _stripObs.observe(s, { childList: true });
+  }
   return s;
+}
+const _STRIP_RANK = [".alerts-broken-banner.banner-red", ".alerts-broken-banner", ".addr-grace-banner", ".restored-banner"];
+let _stripBusy = false, _lastInput = 0, _stripObs = null;
+const _bootAt = Date.now();
+["pointerdown", "keydown", "wheel", "touchstart"].forEach(t => document.addEventListener(t, () => { _lastInput = Date.now(); }, { capture: true, passive: true }));
+function _stripRank(el) { const i = _STRIP_RANK.findIndex(sel => el.matches(sel)); return i < 0 ? 9 : i; }
+function _stripArrange(muts) {
+  if (_stripBusy) return;
+  _stripBusy = true;
+  try {
+    const s = document.getElementById("bannerStack");
+    // a line added while you're busy waits (never moves the page under your finger)
+    for (const m of muts || []) for (const n of m.addedNodes) {
+      if (n.classList?.contains("restored-banner") && Date.now() - _bootAt > 3000 && Date.now() - _lastInput < 2000) {
+        n.dataset.held = "1";
+        _stripRelease();
+      }
+    }
+    const now = [...s.querySelectorAll(":scope > .restored-banner")];
+    const lines = [...now].sort((a, b) => _stripRank(a) - _stripRank(b));
+    if (lines.some((l, i) => l !== now[i])) lines.forEach(l => s.appendChild(l));   // move only when the order is wrong
+    const shown = lines.filter(l => !l.dataset.held);
+    shown.forEach((l, i) => l.classList.toggle("strip-extra", i > 0));
+    let more = s.querySelector(":scope > .strip-more");
+    if (shown.length > 1) {
+      if (!more) { more = document.createElement("button"); more.type = "button"; more.className = "strip-more"; more.dataset.click = "toggleStrip"; }
+      if (s.lastElementChild !== more) s.appendChild(more);
+      const open = !s.classList.contains("folded");
+      more.textContent = open ? "Show fewer ▴" : `${shown.length - 1} more notice${shown.length > 2 ? "s" : ""} ▾`;
+      more.setAttribute("aria-expanded", String(open));
+    } else more?.remove();
+  } finally {
+    _stripObs?.takeRecords();                 // our own moves above must not wake the watcher again
+    _stripBusy = false;
+  }
+}
+let _stripTimer = null;
+function _stripRelease(now = false) {
+  clearTimeout(_stripTimer);
+  const s = document.getElementById("bannerStack");
+  if (!s || !s.querySelector("[data-held]")) return;
+  if (now || Date.now() - _lastInput >= 2000) {
+    s.querySelectorAll("[data-held]").forEach(l => delete l.dataset.held);
+    _stripArrange();
+  } else _stripTimer = setTimeout(() => _stripRelease(), 500);
+}
+function toggleStrip() { bannerStack().classList.toggle("folded"); _stripArrange(); }
+// The map keeps the right size when the strip changes the page's height (no re-layout, devices stay put)
+if (window.ResizeObserver) {
+  let _rz = 0;
+  new ResizeObserver(() => {
+    if (_rz) return;
+    _rz = requestAnimationFrame(() => {
+      _rz = 0;
+      try { if (typeof cy !== "undefined" && cy) cy.resize(); } catch (_) {}
+      try { if (typeof svcCy !== "undefined" && svcCy) svcCy.resize(); } catch (_) {}
+    });
+  }).observe(document.querySelector(".content") || document.body);
 }
 
 // ── Polish bundle (S-41): swipe a top line or a pop-up message away on a phone ──
@@ -373,10 +440,26 @@ function apiErrorText(text) {
   return text;
 }
 
+// S-01: the map's drawing library (372 KB) loads the first time a map is drawn, not at start-up,
+// so Boltarr opens faster (Home doesn't need it). Same file as before, from /vendor (CSP 'self').
+let _cyLoading = null;
+function ensureCytoscape() {
+  if (window.cytoscape) return Promise.resolve();
+  return _cyLoading || (_cyLoading = new Promise((ok, fail) => {
+    const s = document.createElement("script");
+    s.src = "/vendor/cytoscape.min.js";
+    s.onload = () => ok();
+    s.onerror = () => { _cyLoading = null; fail(new Error("Couldn't load the map")); };
+    document.head.appendChild(s);
+  }));
+}
+
 // ── Boot ──────────────────────────────────────────────────────────────────────
 
+let _bootDataIn = false;          // S-01: the map (start page or bookmark) waits for the data (F-13)
 async function boot() {
   navStart();                                  // Bundle 2: open the page in the address (bookmark / refresh)
+  if (document.getElementById("panel-home")?.classList.contains("active")) window.loadHome?.();   // S-01: first, on its own
   // Hooked up first, so they work while start-up is still loading (F-43)
   document.getElementById("backupForm").addEventListener("submit", doBackup);
   document.getElementById("restorePwBox").addEventListener("submit", e => {
@@ -388,6 +471,7 @@ async function boot() {
   loadModels();
   try {
     await Promise.all([loadAppTz(), loadSubnets(), loadHosts(), loadServicesData(), loadVlans(), loadScanProfiles()]);
+    _bootDataIn = true;
     renderHostsTable();
     await loadScans();
     // The page opens on Topology. Draw the map now that the data is in, but only if you are
@@ -397,6 +481,7 @@ async function boot() {
     // One failed load must not leave the page half started (F-44)
     showToast("Couldn't load everything. Refresh the page to try again.", 10000);
   } finally {
+    _bootDataIn = true;                       // a failed load must not leave the map unable to draw later
     showRestoredBanner();
     loadLoginState();
     api("GET", "/api/version").then(d => {
@@ -713,7 +798,7 @@ function aiMeta(x) {
 
 // ── Tabs ──────────────────────────────────────────────────────────────────────
 
-const TAB_TITLES = { topology: "Topology", hosts: "Hosts", subnets: "Subnets", scans: "Scans", activity: "Activity", hierarchy: "Topology", services: "Services", sshkeys: "SSH Keys", settings: "Settings", search: "Search" };
+const TAB_TITLES = { home: "Home", topology: "Topology", hosts: "Hosts", subnets: "Subnets", scans: "Scans", activity: "Activity", hierarchy: "Topology", services: "Services", sshkeys: "SSH Keys", settings: "Settings", search: "Search" };
 // Hierarchy is a sub-tab of Topology (Graph | Hierarchy): its own panel, but the
 // nav highlights Topology, and Topology reopens whichever view was used last.
 const NAV_TAB = { hierarchy: "topology" };
@@ -744,7 +829,9 @@ function setTab(name) {
   if (title) title.textContent = TAB_TITLES[name] || name;
 
   closeSidebar();
-  if (name === "topology")  loadGraph();
+  _stripRelease(true);                       // a held line shows when you change page
+  if (name === "home")      window.loadHome?.();
+  if (name === "topology" && _bootDataIn) loadGraph();   // during start-up, boot() draws it once the data is in (F-13)
   if (name === "scans")     loadScansTab();
   if (name === "hierarchy") loadHierarchy();
   if (name === "services")  loadServicesTab();
@@ -766,7 +853,7 @@ function setTab(name) {
 // nothing changed. Back/Forward and opening a link go through a strict list — nothing from the
 // address is ever put on the page. Pop-ups, the device panel and filters are not steps.
 const NAV = {
-  topology: {}, hierarchy: {}, subnets: {}, sshkeys: {}, search: {},
+  home: {}, topology: {}, hierarchy: {}, subnets: {}, sshkeys: {}, search: {},
   hosts:    { subs: { list: "List", iphistory: "IP History" }, cur: () => currentHostsTab, set: t => setHostsTab(t) },
   services: { subs: { list: "List", topology: "Topology", maintenance: "Maintenance" }, cur: () => currentSvcTab, set: t => setSvcTab(t) },
   scans:    { subs: { run: "Run", schedules: "Schedules", history: "Scan Log" }, cur: () => currentScanTab, set: t => setScanTab(t) },
@@ -774,7 +861,7 @@ const NAV = {
   settings: { subs: { general: "General", alerts: "Alerts", monitoring: "Monitoring", statuspage: "Status page",
                       ai: "AI", security: "Login & Security", data: "Data" }, cur: () => currentSettingsTab, set: t => setSettingsTab(t) },
 };
-const _NAV_DEFAULT = "topology";
+const _NAV_DEFAULT = "home";              // S-01: Boltarr opens on Home
 let _navQueued = false, _navReady = false, _navLeaveOk = false;
 try { history.scrollRestoration = "manual"; } catch (_) {}
 
@@ -884,10 +971,33 @@ function _navScrollBack(step) {
   };
   [0, 120, 400, 1000].forEach(ms => setTimeout(put, ms));
 }
+// S-01: the page Boltarr opens on, per browser (Settings → General → Start page), Home by default.
+// An address always wins (a bookmark to #topology still opens the map). A page your view level
+// hides falls back to Home.
+const START_KEY = "boltarr.startPage", START_PAGES = ["home", "topology", "services", "hosts", "activity"];
+function getStartPage() {
+  let p = null;
+  try { p = localStorage.getItem(START_KEY); } catch (_) {}
+  return START_PAGES.includes(p) ? p : "home";
+}
+function setStartPage() {
+  const v = this && this.value;
+  if (!START_PAGES.includes(v)) return;
+  try { localStorage.setItem(START_KEY, v); } catch (_) {}
+  showToast(`Boltarr will open on ${({ home: "Home", topology: "the map" })[v] || TAB_TITLES[v]} in this browser`);
+}
+
 // Start-up: open the page in the address (a bookmark / refresh), never adding a step
 function navStart() {
   if (location.hash && location.hash !== "#" + _NAV_DEFAULT) navApply(location.hash);
-  else _navTitle();
+  else {
+    const p = getStartPage();
+    const btn = document.querySelector(`.sidebar-nav-item[data-tab="${p}"]`);
+    if (p !== "home" && !(btn && isLevelHidden(btn))) {
+      navApply("#" + p);
+      try { history.replaceState(null, "", "#" + p); } catch (_) {}   // Back never lands on an unseen Home
+    } else _navTitle();
+  }
   setTimeout(() => { _navReady = true; }, 0);      // after start-up's own switches
 }
 
@@ -905,6 +1015,6 @@ registerActions({
   openTopology, setTab, toggleSidebar, closeSidebar, toggleChat, toggleLegend, stopScan, stopProbe,
   openAddSubnet, closeAddSubnet, saveSubnet, toggleSubnetVisibility,
   closeDeleteSubnet, confirmDeleteSubnet, delSubnetTick: _delSubnetBtnText, askOk, closeAsk,
-  openEditSubnet, triggerScan,
+  openEditSubnet, triggerScan, setStartPage, toggleStrip,
   printPage: () => window.print(),
 });

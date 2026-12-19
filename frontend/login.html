@@ -53,12 +53,12 @@
         <span class="login-note">(it asks again only after 60 days without a visit)</span></label>
       <div class="login-error" id="suErr" role="alert"></div>
       <button class="btn btn-primary" type="submit" id="suBtn">Protect Boltarr</button>
+      <button class="login-skip" type="button" id="suSkip">Skip — anyone on your Wi-Fi can change or reset Boltarr</button>
       <div class="login-forgot">
         <p><strong>Forgot it later?</strong> Run this on the machine Boltarr runs on. It turns login off — nothing is lost:</p>
         <p><code id="suResetCmd">docker exec boltarr reset-password</code> <button class="btn" type="button" id="suCopyReset">Copy</button></p>
         <p class="login-note">On Unraid: Docker tab → Boltarr icon → Console → type <code>reset-password</code>.</p>
       </div>
-      <button class="login-skip" type="button" id="suSkip">Skip — anyone on your Wi-Fi can change or reset Boltarr</button>
     </form>
   </div>
 </main>

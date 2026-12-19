@@ -233,6 +233,7 @@ SETTINGS = {
                                            "digest_ai", "digest_ai_model")}, "last_digest": "internal: when the last digest went out"},
     "ai_history": {"enabled": True, "keep_per_item": True, "keep_days": True},
     "ip_history": {"stale_days": True, "gone_days": True},
+    "internet_check": {"enabled": True, "interval_minutes": True, "targets": True},
     "auth": {"enabled": True, "username": True, "password_hash": "SECRET", "secret": "SECRET", "session_days": True,
              "setup_pending": "internal", "trust_proxy": True, "proxy_header": True, "trusted_proxies": "old setting (see reverse_proxies.csv)"},
     "security": {"frame_origins": True},

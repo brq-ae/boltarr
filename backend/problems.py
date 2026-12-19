@@ -285,7 +285,8 @@ _PLACE = {("alerts", "ntfy"): "alerts.ntfy", ("alerts", "telegram"): "alerts.tel
           ("statuspage", "push"): "statuspage", ("statuspage", "version"): "statuspage", ("ai", "ai"): "ai", ("digest", "digest"): "alerts",
           ("restore", "restore"): "data", ("monitor", "round"): "services", ("monitor", "save"): "services",
           ("monitor", "planned"): "services", ("monitor", "keys"): "security", ("app", "app"): "security",
-          ("liveness", "sweep"): "subnet", ("liveness", "arpscan"): "subnet", ("scan", "scan"): "scanlog"}
+          ("liveness", "sweep"): "subnet", ("liveness", "arpscan"): "subnet", ("scan", "scan"): "scanlog",
+          ("internet", "check"): "internet"}
 
 
 def _go(d: dict, key: str, ref: dict, subnets: dict) -> Optional[dict]:

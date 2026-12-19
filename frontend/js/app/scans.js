@@ -44,7 +44,11 @@ const _CHANGE_META = {
   service_outage:   { icon: "◐", cls: "chg-id",     text: e => `Service ${escHtml(e.new_value||"?")} was down ${e.seconds != null ? fmtDur(e.seconds) : ""}` +
     ` (${escHtml(_hm(e.old_value))}–${escHtml(_hm(e.ts))})` },
   service_up:       { icon: "●", cls: "chg-new",    text: e => `Service ${escHtml(e.new_value||"?")} is back up` },
-  host_offline:     { icon: "●", cls: "chg-closed", text: () => "Went offline" },
+  host_outage:      { icon: "◐", cls: "chg-id",     text: e => `Was offline for ${e.seconds != null ? fmtDur(e.seconds) : ""} (${escHtml(_hm(e.old_value))}–${escHtml(_hm(e.ts))})` },
+  internet_down:    { icon: "🌐", cls: "chg-closed", text: e => `The internet went down${e.ongoing ? " — still down" : ""}` },
+  internet_up:      { icon: "🌐", cls: "chg-new",    text: () => "The internet is back" },
+  internet_outage:  { icon: "🌐", cls: "chg-id",     text: e => `The internet was down ${e.seconds != null ? fmtDur(e.seconds) : ""} (${escHtml(_hm(e.old_value))}–${escHtml(_hm(e.ts))})` },
+  host_offline:     { icon: "●", cls: "chg-closed", text: e => `Went offline${e.ongoing ? " — still offline" : ""}` },
   host_online:      { icon: "●", cls: "chg-new",    text: () => "Back online" },
 };
 
@@ -58,8 +62,8 @@ function changeEventHTML(e, showIp = true) {
   const m = _CHANGE_META[e.type] || { icon: "•", cls: "", text: () => escHtml(String(e.type).replace(/_/g, " ")) };
   const when = fmtLocal(e.ts);
   // In the global feed the row is clickable → jump to that host's panel.
-  const click = showIp ? ` style="cursor:pointer" data-click="openChangeHost" data-args="${dargs(e.ip)}" title="Open ${escHtml(e.ip)}"` : "";
-  const ipPart = showIp ? `<span style="color:var(--accent)">${escHtml(e.ip)}</span> · ` : "";
+  const click = showIp && e.ip ? ` style="cursor:pointer" data-click="openChangeHost" data-args="${dargs(e.ip)}" title="Open ${escHtml(e.ip)}"` : "";
+  const ipPart = showIp && e.ip ? `<span style="color:var(--accent)">${escHtml(e.ip)}</span> · ` : "";   // internet rows have no device
   return `<div class="chg-row"${click}>
     <span class="chg-icon ${m.cls}">${m.icon}</span>
     <div style="flex:1;min-width:0">
@@ -690,8 +694,9 @@ const PROBLEM_GO = {
   "scanrun":         { label: "Open this scan in the Scan log", go: id => {
     _wantScanRun = id; setTab("scans"); setScanTab("history"); } },   // the Scan log points at it once drawn
   "page":            { label: "Open that page",             go: (_, page) => setTab(page) },
+  "internet":        { label: "Check the internet check",   go: () => _goSetting("#setInetCard") },
 };
-const _PAGES = ["topology", "hierarchy", "services", "hosts", "subnets", "activity", "scans", "sshkeys", "settings", "search"];
+const _PAGES = ["home", "topology", "hierarchy", "services", "hosts", "subnets", "activity", "scans", "sshkeys", "settings", "search"];
 // "Open this scan in the Scan log": loadScans() calls this after every draw while a run is wanted
 // (opening Scans draws the log more than once), so a later redraw can't wipe it. The run's problem
 // list opens and the card is pointed at; after 1.5 s it lets go.
@@ -859,7 +864,7 @@ async function refreshProblemCount() {
   try { _showProblemCount(await api("GET", "/api/problems/summary")); } catch (_) {}
 }
 // once a minute, only while this browser tab is visible (and straight away when it comes back)
-setInterval(() => { if (!document.hidden) refreshProblemCount(); }, 60000);
+setInterval(() => { if (!document.hidden) { refreshProblemCount(); window.homeTick?.(); } }, 60000);   // S-01: Home rides this tick
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshProblemCount(); });
 function openProblems() {
   setTab("activity"); setActTab("problems");

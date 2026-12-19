@@ -23,6 +23,7 @@ but a down-ALERT only fires once the service has been continuously down for
 comes back, but only if a down-alert had been sent — and then always: in quiet
 hours it is queued and sent in the summary when they end (F-17).
 """
+import json
 import re
 import socket
 import subprocess
@@ -1043,6 +1044,9 @@ def push_health() -> dict:
         return dict(_push_health)
 
 
+REPLY_MAX = 64 * 1024
+
+
 def _sync_assets(c, url: str, headers: dict, look: dict, reply: dict) -> None:
     """Status page bundle: the logo and tab icon travel only when they change. A status page that
     doesn't answer with a `format` is an older image: say so on the Problems page."""
@@ -1078,13 +1082,21 @@ def push_status(cfg: dict | None = None) -> tuple[bool, str]:
     try:
         with httpx.Client(timeout=8) as c:
             payload = build_status_payload()
-            r = c.post(url, json=payload, headers=headers)
-            r.raise_for_status()
+            # S-01 security fix: read at most 64 KB of the reply (a hacked status page can't
+            # send Boltarr a huge answer); httpx never follows redirects unless told to.
+            with c.stream("POST", url, json=payload, headers=headers) as r:
+                r.raise_for_status()
+                body = b""
+                for chunk in r.iter_bytes():
+                    body += chunk
+                    if len(body) > REPLY_MAX:
+                        break
             reply = {}
-            try:
-                reply = r.json() if r.content else {}
-            except ValueError:
-                pass
+            if len(body) <= REPLY_MAX:
+                try:
+                    reply = json.loads(body) if body else {}
+                except ValueError:
+                    pass
             _sync_assets(c, url, headers, payload.get("look") or {}, reply)
     except Exception as e:
         err = (str(e) or type(e).__name__)[:300]
@@ -1239,7 +1251,9 @@ def start_monitor() -> None:
         return
     _stop.clear()
     _threads.clear()
-    for target, name in ((_loop, "service-monitor"), (_push_loop, "status-push"), (_digest_loop, "digest")):
+    from . import internet
+    for target, name in ((_loop, "service-monitor"), (_push_loop, "status-push"), (_digest_loop, "digest"),
+                         (lambda: internet.loop(_stop, maintenance.loop_work), "internet-check")):
         t = threading.Thread(target=target, name=name, daemon=True)
         t.start()
         _threads.append(t)

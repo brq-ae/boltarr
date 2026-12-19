@@ -137,6 +137,8 @@ async function showHostDetail(ip) {
             <span style="font-size:11px">${livenessDot(host.online, false)}${host.online===1?"online":host.online===0?"offline":"unknown"}</span>
           </div>
           <div class="alerts-off-line" id="alertsOffLine" ${alertsOff(host).length ? "" : "hidden"}>${alertsOffLineHtml(host)}</div>
+          ${host.online === 0 && !host.no_offline_alert ? `<div class="away-line" id="awayLine">Not important to know when it's away (say, a printer you only use now and then)?
+            <button type="button" class="btn" data-click="setAwayQuiet" data-args="${dargs(host.ip)}">Don't tell me when this device is away</button></div>` : ""}
           ${host.maintenance ? `<div class="alerts-off-line" role="status"><span aria-hidden="true">🛠</span> In planned maintenance: <strong>${escHtml(host.maintenance.title)}</strong>
             until ${escHtml(fmtLocal(host.maintenance.ends_at) || host.maintenance.ends_at)} — its offline/online alerts are held.</div>` : ""}
           <div id="hostMaintNext">${host.maintenance ? "" : maintNextFor("host", host.id)}</div>
@@ -296,10 +298,26 @@ const _ALERT_SWITCHES = [["no_offline_alert", "offline/online"], ["no_mac_alert"
 function alertsOffLineHtml(h) {
   const l = alertsOff(h);
   if (!l.length) return "";
-  return `<span aria-hidden="true">🔕</span> Alerts off: ${l.join(", ")}.${h.no_offline_alert ? ` <span class="alerts-off-warn">A real outage won't notify you.</span>` : ""}
+  return `<span aria-hidden="true">🔕</span> Alerts off: ${l.join(", ")}.${h.no_offline_alert ? ` <span class="alerts-off-warn">Boltarr won't tell you when it's away: no phone alerts, and it isn't listed on Home.</span>` : ""}
     <span class="alerts-off-btns">${_ALERT_SWITCHES.filter(([k]) => h[k]).map(([k, label]) =>
       `<button type="button" class="btn" data-click="turnAlertBackOn" data-args="${dargs(h.ip, k)}">Turn ${label} alerts back on</button>`).join("")}</span>`;
 }
+// S-01: "This device doesn't matter to me" — the same switch as "no offline alerts", one meaning:
+// "I don't need to know when this one is away" (no phone alerts, not listed on Home). Stays until you undo it.
+async function setAwayQuiet(ip) {
+  try { await api("PUT", `/api/hosts/${encodeURIComponent(ip)}`, { no_offline_alert: true }); }
+  catch (e) { return tell("Couldn't change it", e.message); }
+  const h = allHosts.find(x => x.ip === ip);
+  if (h) h.no_offline_alert = 1;
+  document.getElementById("awayLine")?.remove();
+  const line = document.getElementById("alertsOffLine");
+  if (line && h) { line.innerHTML = alertsOffLineHtml(h); line.hidden = false; }
+  showToast(`Boltarr won't tell you when ${(h && hostName(h)) || ip} is away`, 8000,
+    { label: "Undo", run: () => turnAlertBackOn(ip, "no_offline_alert") });
+  renderHostsTable();
+  window.loadHome?.(true);
+}
+
 async function turnAlertBackOn(ip, field) {
   try { await api("PUT", `/api/hosts/${encodeURIComponent(ip)}`, { [field]: false }); }
   catch (e) { return tell("Couldn't turn the alerts back on", e.message); }
@@ -315,6 +333,7 @@ async function turnAlertBackOn(ip, field) {
   const label = (_ALERT_SWITCHES.find(([k]) => k === field) || [])[1] || "";
   showToast(`${label.charAt(0).toUpperCase() + label.slice(1)} alerts are on again for ${(h && hostName(h)) || ip}`);
   renderHostsTable();
+  window.loadHome?.(true);
 }
 
 function markSshTabInUse(ip, on) {
@@ -411,7 +430,7 @@ function initSheetDrag() {
     if (!dragging) return;
     const dy = clientY - startY;
     if (Math.abs(dy) > 4) moved = true;
-    const h = window.innerHeight * 0.85;
+    const h = panel.offsetHeight;           // the panel's real height (CSS keeps it under the top bar)
     const clamped = Math.max(0, Math.min(startTY + dy, h - 48));
     panel.style.transform = `translateY(${clamped}px)`;
   }
@@ -426,7 +445,7 @@ function initSheetDrag() {
       return;
     }
     const current = getTY();
-    const h = window.innerHeight * 0.85;
+    const h = panel.offsetHeight;           // the panel's real height (CSS keeps it under the top bar)
     const snaps = [
       { y: 0,      state: "full" },
       { y: h / 2,  state: "half" },
@@ -764,7 +783,7 @@ async function runNetworkAnalysis() {
 // ── Graph ─────────────────────────────────────────────────────────────────────
 
 async function loadGraph() {
-  const { nodes, edges } = await api("GET", "/api/graph");
+  const [{ nodes, edges }] = await Promise.all([api("GET", "/api/graph"), ensureCytoscape()]);
   graphEdges = edges || [];
   if (typeof renderGraph === "function") renderGraph(nodes, edges);
 }
@@ -777,7 +796,7 @@ function editDhcpToggled() {
 
 registerActions({
   conflictAck, conflictUnack,
-  turnAlertBackOn,
+  turnAlertBackOn, setAwayQuiet,
   toggleNetNameWhy: function () { const w = this.nextElementSibling; if (w) w.hidden = !w.hidden; },   // phones: tap for the explainer
   openNetworkAnalysis, runNetworkAnalysis, closeNetworkAnalysis,
   showHostDetail, hideHostDetail, analyzeHost, openEditHost, openMergeHost, probeHost, deleteHost,

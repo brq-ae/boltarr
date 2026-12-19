@@ -7,7 +7,6 @@
   <link rel="icon" type="image/svg+xml" href="/img/BoltarrLogo.svg">
   <link rel="stylesheet" href="/css/style.css">
   <script src="/js/level.js"></script>
-  <script src="/vendor/cytoscape.min.js"></script>
 </head>
 <body>
 
@@ -21,7 +20,10 @@
     </div>
 
     <nav class="sidebar-nav">
-      <button class="sidebar-nav-item active" data-tab="topology" data-click="openTopology">
+      <button class="sidebar-nav-item active" data-tab="home" data-click="setTab" data-args='["home"]'>
+        <span class="nav-icon">⌂</span> Home
+      </button>
+      <button class="sidebar-nav-item" data-tab="topology" data-click="openTopology">
         <span class="nav-icon">⬡</span> Topology
       </button>
       <button class="sidebar-nav-item" data-tab="services" data-click="setTab" data-args='["services"]'>
@@ -92,6 +94,8 @@
         <div class="gs-results" id="gsResults" role="listbox" hidden></div>
       </div>
     </div>
+    <button class="login-chip" id="loginOffChip" type="button" data-click="explainLoginOff" hidden
+            aria-label="Login is off. What this means">🔓 <span class="login-chip-word">Login off</span></button>
     <button class="btn" data-needs="ai" data-click="toggleChat" title="Network assistant">💬 Chat</button>
     <button class="btn" id="logoutBtn" data-click="logout" title="Log out" hidden>⎋ Log out</button>
   </header>
@@ -100,8 +104,13 @@
   <div class="content-area">
     <div class="content">
 
+      <!-- Home (S-01): the answer first, then what needs you. Filled by js/app/home.js -->
+      <div class="tab-panel active" id="panel-home">
+        <div class="home-page" id="homePage" aria-live="off"><p class="home-loading">Loading…</p></div>
+      </div>
+
       <!-- Topology tab -->
-      <div class="tab-panel active" id="panel-topology">
+      <div class="tab-panel" id="panel-topology">
         <div id="cy"></div>
 
         <div class="graph-toolbar">
@@ -592,6 +601,18 @@
                 <b>Advanced</b><span>Everything, with every option.</span></button>
             </div>
           </section>
+          <section class="set-card" data-nosave id="setStartCard">
+            <h3 class="set-card-title">🚪 Start page</h3>
+            <div class="form-row">
+              <label for="setStartPage">Open Boltarr on</label>
+              <select id="setStartPage" data-change="setStartPage">
+                <option value="home">Home</option><option value="topology">Map</option><option value="services">Services</option>
+                <option value="hosts">Hosts</option><option value="activity">Activity</option>
+              </select>
+            </div>
+            <p class="text-3" style="font-size:11px;line-height:1.5;margin:-6px 0 0">Saved on this browser only, and applies straight away:
+              your phone can start on Home while your computer starts on Services. A bookmark to a page always opens that page.</p>
+          </section>
           <section class="set-card" data-nosave>
             <h3 class="set-card-title">👋 Welcome</h3>
             <p class="text-3" style="font-size:11px;line-height:1.5;margin:0">The window new installs see first: timezone, view level and your network.</p>
@@ -748,6 +769,25 @@
 
         <!-- ── Monitoring ── -->
         <div class="set-pane" id="set-pane-monitoring" hidden>
+          <section class="set-card" id="setInetCard">
+            <h3 class="set-card-title">🌐 Internet check</h3>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
+              <input type="checkbox" id="setInetOn"> Tell me when the internet is down
+            </label>
+            <div class="form-row">
+              <label for="setInetEvery">Check every</label>
+              <select id="setInetEvery"><option value="1">1 minute</option><option value="5">5 minutes</option>
+                <option value="15">15 minutes</option><option value="60">1 hour</option></select>
+            </div>
+            <div class="form-row">
+              <label for="setInetTargets">Public addresses to try (up to 3)</label>
+              <input id="setInetTargets" type="text" class="mono" placeholder="1.1.1.1, 9.9.9.9" style="flex:1">
+            </div>
+            <p class="text-3" style="font-size:11px;line-height:1.5;margin:-6px 0 0">Boltarr briefly connects to these addresses and closes the connection.
+              Nothing about your network is sent. It says "down" only when all of them fail 3 times in a row, and shows it on Home and in
+              Activity. Addresses only (no names), so a DNS or Pi-hole problem can't fool it. Off until you turn it on.</p>
+            <p id="setInetState" class="health-line" hidden></p>
+          </section>
           <section class="set-card" data-fold-form>
             <h3 class="set-card-title">◈ Service checks</h3>
             <div class="form-row" data-fold="i" style="flex-wrap:wrap;gap:8px">
@@ -1370,8 +1410,11 @@
 <!-- Mobile bottom nav -->
 <nav class="bottom-nav">
   <div class="bottom-nav-inner">
-    <button class="bottom-nav-btn active" data-tab="topology" data-click="openTopology">
-      <span class="bottom-nav-icon">⬡</span>Topo
+    <button class="bottom-nav-btn active" data-tab="home" data-click="setTab" data-args='["home"]'>
+      <span class="bottom-nav-icon">⌂</span>Home
+    </button>
+    <button class="bottom-nav-btn" data-tab="topology" data-click="openTopology">
+      <span class="bottom-nav-icon">⬡</span>Map
     </button>
     <button class="bottom-nav-btn" data-tab="services" data-click="setTab" data-args='["services"]'>
       <span class="bottom-nav-icon">◈</span>Svcs
@@ -1381,9 +1424,6 @@
     </button>
     <button class="bottom-nav-btn" data-tab="activity" data-click="setTab" data-args='["activity"]'>
       <span class="bottom-nav-icon">◉</span>Activity<span class="nav-count bottom-count" id="bottomProblemsCount" hidden></span>
-    </button>
-    <button class="bottom-nav-btn" data-tab="scans" data-click="setTab" data-args='["scans"]'>
-      <span class="bottom-nav-icon">◷</span>Scans
     </button>
   </div>
 </nav>
@@ -1735,7 +1775,7 @@
     <div class="form-row" data-fold="i">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400">
         <input type="checkbox" id="editNoOfflineAlert" style="accent-color:var(--accent);width:14px;height:14px">
-        <span style="color:var(--text-2)">Don't alert when this device goes offline/online <span style="color:var(--text-3)">(still monitored)</span></span>
+        <span style="color:var(--text-2)">Don't tell me when this device is away <span style="color:var(--text-3)">(no phone alerts, and it isn't listed on Home; still monitored)</span></span>
       </label>
     </div>
     <div class="form-row" data-fold="a">
@@ -2434,6 +2474,7 @@
 <script src="/js/app/subnets.js"></script>
 <script src="/js/app/settings.js"></script>
 <script src="/js/app/statuspage.js"></script>
+<script src="/js/app/home.js"></script>
 <script src="/js/app/ssh.js"></script>
 <script src="/js/app/welcome.js"></script>
 <script src="/js/app/boot.js"></script>

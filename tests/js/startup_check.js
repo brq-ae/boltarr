@@ -12,7 +12,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 process.on("unhandledRejection", () => {});   // a browser only logs an error start-up leaves uncaught
 const HELD = ["/api/subnets", "/api/hosts", "/api/scans"];   // what start-up waits for
 
-async function boot({ welcome = { show: false }, failing = [] } = {}) {
+async function boot({ welcome = { show: false }, failing = [], start = null } = {}) {
   const dom = new JSDOM(body + "</body>", { runScripts: "outside-only", pretendToBeVisual: true, url: "http://x.test/" });
   const w = dom.window, d = w.document;
   if (d.readyState !== "complete") await new Promise(r => w.addEventListener("load", r));   // jsdom's own ready event first, so start-up runs once
@@ -20,6 +20,7 @@ async function boot({ welcome = { show: false }, failing = [] } = {}) {
   w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   w.HTMLElement.prototype.scrollIntoView = function () {};
   w.localStorage.setItem("boltarr.viewLevel", "advanced");
+  if (start) w.localStorage.setItem("boltarr.startPage", start);           // S-01: the per-browser start page
   let release, released = false;
   const gate = new Promise(r => { release = () => { released = true; r(); }; });
   const calls = [], subnets = [];
@@ -56,11 +57,16 @@ async function boot({ welcome = { show: false }, failing = [] } = {}) {
 }
 
 (async () => {
-  // 1. Nobody clicks: you land on Topology, and the map is drawn once, after the data
+  // 1. Nobody clicks: you land on Home (S-01), and the map isn't drawn at all
   let b = await boot();
-  check(b.graphLoads().length === 0, "the map waits for your data before it is drawn");
   await b.finish();
-  check(b.on("topology") && b.$("#topbarTitle").textContent === "Topology", "nothing clicked: Topology shows");
+  check(b.on("home") && b.$("#topbarTitle").textContent === "Home", "nothing clicked: Home shows");
+  check(b.graphLoads().length === 0, "…and the map isn't drawn for Home");
+  // 1b. Start page = the map: it is drawn once, after the data (F-13)
+  b = await boot({ start: "topology" });
+  check(b.graphLoads().length === 0, "start page map: the map waits for your data before it is drawn");
+  await b.finish();
+  check(b.on("topology") && b.$("#topbarTitle").textContent === "Topology", "start page map: Topology shows");
   check(b.graphLoads().length === 1 && b.graphLoads()[0].released, "…and the map is drawn once, after your data loaded (F-13)");
 
   // 2. Hosts clicked during start-up: you stay there
@@ -102,7 +108,7 @@ async function boot({ welcome = { show: false }, failing = [] } = {}) {
   b = await boot({ welcome: { show: true, network: "10.9.0.0/24", timezone: "UTC" } });
   b.$("#welcomeStartBtn").dispatchEvent(new b.w.MouseEvent("click", { bubbles: true })); await sleep(150);
   await b.finish();
-  check(b.on("subnets"), "Add my network during start-up: the new user stays on Subnets");
+  check(b.on("home"), "Add my network during start-up: the new user lands on Home (its checklist)");
 
   // 8. Backup works from the first moment
   b = await boot();
@@ -118,7 +124,7 @@ async function boot({ welcome = { show: false }, failing = [] } = {}) {
   check(toast && /Couldn't load everything/.test(toast.textContent) && toast.classList.contains("toast-show"), "a failed load: you are told to refresh");
   check(toast && toast.getAttribute("role") === "status", "…and a screen reader announces it");
   check(b.$("#appVersion").textContent === "v9.9.9", "…the version still shows");
-  check(!!b.$(".nopw-banner"), "…the no-password reminder still shows");
+  check(!b.$("#loginOffChip").hidden, "…the 🔓 Login off marker still shows");
   const ev2 = new b.w.Event("submit", { bubbles: true, cancelable: true });
   b.$("#backupForm").dispatchEvent(ev2);
   check(ev2.defaultPrevented, "…and Backup still works");

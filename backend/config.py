@@ -131,6 +131,13 @@ _DEFAULTS: dict = {
         "stale_days": 30,
         "gone_days": 60,
     },
+    # Internet check (S-01): off by default. Briefly connects to these PUBLIC addresses (no data,
+    # no name lookups) to tell "the internet is down" from "my stuff is down" on Home.
+    "internet_check": {
+        "enabled": False,
+        "interval_minutes": 1,     # 1 | 5 | 15 | 60
+        "targets": "1.1.1.1, 9.9.9.9",
+    },
     # Login (off until a password is set; see backend/auth.py)
     "auth": {
         "enabled": False,

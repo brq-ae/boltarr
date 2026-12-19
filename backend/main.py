@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from .database import init_db, get_conn, MigrationError
 from .scanner import start_scan, scan_jobs, cancel_scan, start_probe, build_command, check_opts, check_target, ScanOptionError, ScanBusy
 from .config import get_config, get_llm_config, get_notifications_config, get_telegram_config, save_config, invalidate_config_cache, get_timezone
+from . import config as _config_mod
 from . import notify
 from . import monitor
 from . import liveness
@@ -961,9 +962,8 @@ _IP_HISTORY_MAX = 4096   # largest subnet (addresses) the IP History view will e
 def subnet_ip_history(subnet_id: int):
     """Every static-range IP of a subnet with how long since it last answered.
     Static range = the subnet minus its DHCP pool (whole subnet if no pool is set)."""
-    cfg = get_config()["ip_history"]
-    stale_days = max(1, int(cfg.get("stale_days") or 30))
-    gone_days  = max(stale_days, int(cfg.get("gone_days") or 60))
+    from . import overview                       # S-01: one stale/gone rule, shared with Home
+    stale_days, gone_days = overview.ip_limits()
     with get_conn() as conn:
         subnet = conn.execute("SELECT * FROM subnets WHERE id=?", (subnet_id,)).fetchone()
         if not subnet:
@@ -1012,20 +1012,7 @@ def subnet_ip_history(subnet_id: int):
         if not h:
             row["status"] = "never"
         else:
-            days = None
-            try:
-                seen = datetime.strptime(h["last_seen"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-                days = max(0, (now - seen).days)
-            except (TypeError, ValueError):
-                pass
-            if h.get("online") == 1 or (h.get("online") is None and days == 0):
-                status = "in_use"
-            elif days is None or days < stale_days:
-                status = "recent"
-            elif days < gone_days:
-                status = "stale"
-            else:
-                status = "gone"
+            status, days = overview.ip_status(h.get("online"), h.get("last_seen"), now, stale_days, gone_days)
             row.update({"status": status, "days": days, "host_ip": h["ip"],
                         "hostname": h.get("hostname"), "display_name": h.get("display_name"), "mac": h.get("mac"), "vendor": h.get("vendor"),
                         "device_type": h.get("device_type"), "online": h.get("online"),
@@ -1256,25 +1243,33 @@ def delete_scan_profile(pid: int):
 
 # ── Change-tracking log ───────────────────────────────────────────────────────
 
-def _pair_outages(svc: list) -> list:
-    """Polish bundle: a service's "went down" and the "back up" that ended it become ONE row,
-    "was down 12 min (14:02–14:14)", placed at the time it came back. A down that hasn't
-    ended (or whose up is outside the list) stays as it is."""
+# Pairs: a "went down" and the "back up" that ended it become ONE row ("was down 12 min
+# (14:02–14:14)"), placed at the time it came back — services (polish bundle), devices and the
+# internet check (S-01). A down that hasn't ended stays as it is and is marked "ongoing".
+_PAIRS = {"service_down": ("service_up", "service_outage"), "host_offline": ("host_online", "host_outage"),
+          "internet_down": ("internet_up", "internet_outage")}
+_UPS = {up: down for down, (up, _) in _PAIRS.items()}
+
+
+def _pair_outages(rows: list) -> list:
     out, open_down = [], {}
-    for e in sorted(svc, key=lambda e: str(e["ts"])):
+    # oldest first; within the same second, in the order they were saved
+    for e in sorted(rows, key=lambda e: (str(e.get("ts") or "")[:19], e["id"] if isinstance(e.get("id"), int) else 0)):
         sid = e.pop("service_id", None)
-        if e["type"] == "service_down":
-            open_down[sid] = e
+        t = e["type"]
+        key = (_PAIRS.get(t, (None, None))[1] or _PAIRS.get(_UPS.get(t), (None, None))[1], sid if sid is not None else e.get("ip"))
+        if t in _PAIRS:
+            open_down[key] = e
             out.append(e)
-        elif e["type"] == "service_up" and sid in open_down:
-            d = open_down.pop(sid)
+        elif t in _UPS and key in open_down:
+            d = open_down.pop(key)
             out.remove(d)
             try:
                 secs = int((datetime.fromisoformat(str(e["ts"]).replace("Z", "+00:00"))
                             - datetime.fromisoformat(str(d["ts"]).replace("Z", "+00:00"))).total_seconds())
-            except ValueError:
+            except (ValueError, TypeError):
                 secs = None
-            out.append({**e, "type": "service_outage", "old_value": d["ts"], "seconds": secs})
+            out.append({**e, "type": _PAIRS[d["type"]][1], "old_value": d["ts"], "seconds": secs})
         else:
             out.append(e)
     for d in open_down.values():
@@ -1282,25 +1277,28 @@ def _pair_outages(svc: list) -> list:
     return out
 
 
-@app.get("/api/change-events")
-def list_change_events(ip: Optional[str] = None, limit: int = 200, kind: str = ""):
+def change_feed(ip: Optional[str] = None, limit: int = 200, kind: str = "", since: Optional[str] = None) -> list:
     """Changes, plus (Bundle 2) when a monitored service went down / came back up — read from
-    the service history, so nothing is stored twice. Newest first.
+    the service history, so nothing is stored twice. Newest first. Shared by Activity → Changes
+    and Home (S-01: `since` = only newer than this UTC time, so Home never reads it all).
     Only REAL changes between up and down count: 'unknown'/paused rows, the first row of a
     service, history-reset and prune anchors (same state as before) are skipped.
     kind = "devices" (no service rows) | "services" (only them) | "" (all)."""
     rows, svc = [], []
+    since_ce = since[:19].replace("T", " ") if since else ""        # change_events keep "YYYY-MM-DD HH:MM:SS"
     with get_conn() as conn:
         if kind != "services":
             if ip:   # a host's own IP plus its alias IPs
                 rows = conn.execute("""
-                    SELECT * FROM change_events WHERE ip=? OR ip IN (
-                        SELECT a.ip FROM host_aliases a JOIN hosts h ON h.id = a.host_id WHERE h.ip=?)
-                    ORDER BY ts DESC LIMIT ?""", (ip, ip, limit)).fetchall()
+                    SELECT * FROM change_events WHERE (ip=? OR ip IN (
+                        SELECT a.ip FROM host_aliases a JOIN hosts h ON h.id = a.host_id WHERE h.ip=?)) AND ts > ?
+                    ORDER BY ts DESC LIMIT ?""", (ip, ip, since_ce, limit)).fetchall()
             else:
-                rows = conn.execute("SELECT * FROM change_events ORDER BY ts DESC LIMIT ?", (limit,)).fetchall()
+                rows = conn.execute("SELECT * FROM change_events WHERE ts > ? ORDER BY ts DESC LIMIT ?",
+                                    (since_ce, limit)).fetchall()
         if kind != "devices":
             cleared = conn.execute("SELECT v FROM app_meta WHERE k='changes_cleared_at'").fetchone()
+            after = max(cleared["v"] if cleared else "", since or "")
             svc = conn.execute(f"""
                 WITH t AS (
                     SELECT m.id, m.ts, m.status, m.service_id,
@@ -1312,10 +1310,27 @@ def list_change_events(ip: Optional[str] = None, limit: int = 200, kind: str = "
                 FROM t JOIN services s ON s.id = t.service_id LEFT JOIN hosts h ON h.id = s.host_id
                 WHERE t.prev IS NOT NULL AND t.prev != t.status AND t.ts > ? {"AND h.ip=?" if ip else ""}
                 ORDER BY t.ts DESC LIMIT ?""",
-                (cleared["v"] if cleared else "", *([ip] if ip else []), limit)).fetchall()
-    out = [dict(r) for r in rows] + _pair_outages([dict(r) for r in svc])
+                (after, *([ip] if ip else []), limit)).fetchall()
+    out = _pair_outages([dict(r) for r in rows] + [dict(r) for r in svc])
     out.sort(key=lambda e: str(e.get("ts") or "")[:19], reverse=True)
     return out[:limit]
+
+
+@app.get("/api/overview")
+def get_overview(request: Request):
+    """S-01 Home: one small read-only answer; 304 when nothing changed since the last look."""
+    from . import overview
+    with get_conn() as conn:
+        body = overview.build(conn, change_feed)
+    tag = overview.etag({k: v for k, v in body.items() if k != "now"})
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers={"ETag": tag, "Cache-Control": "no-cache"})
+    return JSONResponse(body, headers={"ETag": tag, "Cache-Control": "no-cache"})
+
+
+@app.get("/api/change-events")
+def list_change_events(ip: Optional[str] = None, limit: int = 200, kind: str = ""):
+    return change_feed(ip, limit, kind)
 
 
 @app.delete("/api/change-events")
@@ -4017,6 +4032,7 @@ def get_settings():
             "liveness": dict(cfg["liveness"]),
             "ip_history": dict(cfg["ip_history"]),
             "ai_history": dict(cfg["ai_history"]),
+            "internet_check": {**_config_mod._DEFAULTS["internet_check"], **(cfg.get("internet_check") or {})},
             "security": dict(cfg["security"])}
 
 
@@ -4041,6 +4057,12 @@ class AiHistoryIn(BaseModel):
     enabled:       Optional[bool] = None
     keep_per_item: Optional[int]  = None
     keep_days:     Optional[int]  = None   # 0 = no time limit
+
+
+class InternetCheckIn(BaseModel):
+    enabled:          Optional[bool] = None
+    interval_minutes: Optional[int]  = None
+    targets:          Optional[str]  = None
 
 
 class LivenessIn(BaseModel):
@@ -4169,6 +4191,25 @@ def _apply_liveness(cfg: dict, data: LivenessIn):
     if data.offline_after is not None:    lv["offline_after"] = max(1, int(data.offline_after))
 
 
+def _apply_internet(cfg: dict, data: InternetCheckIn):
+    """S-01: off by default; public IP addresses only; 1 / 5 / 15 / 60 minutes."""
+    from . import internet
+    ic = cfg.setdefault("internet_check", {})
+    if data.interval_minutes is not None:
+        if data.interval_minutes not in internet.INTERVALS:
+            raise HTTPException(422, "Internet check: every 1, 5, 15 or 60 minutes")
+        ic["interval_minutes"] = data.interval_minutes
+    if data.targets is not None:
+        try:
+            ic["targets"] = ", ".join(internet.parse_targets(data.targets))
+        except ValueError as e:
+            raise HTTPException(422, f"Internet check: {e}")
+    if data.enabled is not None:
+        if data.enabled != ic.get("enabled"):
+            internet.reset()              # a fresh start: "unknown" until the first round
+        ic["enabled"] = data.enabled
+
+
 def _apply_ip_history(cfg: dict, data: IpHistoryIn):
     ih = cfg.setdefault("ip_history", {})
     if data.stale_days is not None: ih["stale_days"] = max(1, int(data.stale_days))
@@ -4253,6 +4294,7 @@ class AllSettingsIn(BaseModel):
     ai_history:      Optional[AiHistoryIn]            = None
     change_alerts:   Optional[ChangeAlertsIn]         = None
     security:        Optional[SecurityIn]             = None
+    internet_check:  Optional[InternetCheckIn]        = None
 
 
 _SECTION_APPLY = {
@@ -4261,6 +4303,7 @@ _SECTION_APPLY = {
     "statuspage": _apply_statuspage, "change_tracking": _apply_change_tracking,
     "liveness": _apply_liveness, "ip_history": _apply_ip_history, "ai_history": _apply_ai_history,
     "change_alerts": _apply_change_alerts, "security": _apply_security,
+    "internet_check": _apply_internet,
 }
 
 

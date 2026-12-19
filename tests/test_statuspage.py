@@ -240,6 +240,9 @@ def test_boltarr_end_to_end_with_the_new_page(client, sp, monkeypatch):
             r = sp.post(path, json=json, content=content, headers=headers)
             calls.append(path)
             return httpx.Response(r.status_code, content=r.content, request=httpx.Request("POST", url))
+        def stream(self, method, url, json=None, headers=None):     # S-01: Boltarr reads the reply in pieces
+            import contextlib
+            return contextlib.nullcontext(self.post(url, json=json, headers=headers))
         def delete(self, url, headers=None):
             return httpx.Response(200, request=httpx.Request("DELETE", url))
     monkeypatch.setattr(monitor.httpx, "Client", _Via)

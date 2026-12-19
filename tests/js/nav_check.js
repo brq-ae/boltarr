@@ -82,10 +82,10 @@ const back = async w => { w.history.back(); await sleep(120); };
   check(d.getElementById("panel-scans").classList.contains("active") && d.getElementById("scan-panel-schedules").style.display === "",
         "opening #scans/schedules shows Scans → Schedules");
   dom = load("#settings/<img src=x onerror=alert(1)>"); w = dom.window; d = w.document; await sleep(600);
-  check(d.getElementById("panel-topology").classList.contains("active") && !d.querySelector("img[src=x]"), "a made-up address opens Topology, nothing from it on the page");
-  check(w.location.hash === "#topology", "…and the address is cleaned");
+  check(d.getElementById("panel-home").classList.contains("active") && !d.querySelector("img[src=x]"), "a made-up address opens Home, nothing from it on the page");
+  check(w.location.hash === "#home", "…and the address is cleaned");
   dom = load("#evil"); w = dom.window; d = w.document; await sleep(600);
-  check(d.getElementById("panel-topology").classList.contains("active"), "#evil opens Topology");
+  check(d.getElementById("panel-home").classList.contains("active"), "#evil opens Home");
 
   check(!errors.length, `no script errors${errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""}`);
   console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");

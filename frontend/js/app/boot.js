@@ -22,36 +22,28 @@ async function loadLoginState() {
   try { loginState = await api("GET", "/api/auth/status"); } catch (_) { return; }
   // Log out makes no sense when an outside login service signed you in
   document.getElementById("logoutBtn").hidden = !(loginState.enabled && !loginState.via_proxy);
-  if (!loginState.enabled) showNoPasswordBanner();
+  // S-01 (top-lines debate): no floating bar any more. A quiet 🔓 marker in the top bar on every page
+  // while login is off (it stays until a password is set); Home carries the reminder itself.
+  const chip = document.getElementById("loginOffChip");
+  if (chip) chip.hidden = !!loginState.enabled;
   checkAddressGrace();
   refreshProblemCount();       // Bundle 2: the count + the alert line, then once a minute
   const bk = document.getElementById("backupLoginOff");
   if (bk) bk.hidden = !!loginState.enabled;
 }
 
-// Reminder while login is off; "Not now" hides it for 30 days on this browser
-function showNoPasswordBanner() {
-  try {
-    const until = +localStorage.getItem("boltarrNoPwSnooze") || 0;
-    if (Date.now() < until) return;
-  } catch (_) {}
-  if (document.querySelector(".nopw-banner")) return;
-  const bar = document.createElement("div");
-  bar.className = "restored-banner nopw-banner";
-  bar.setAttribute("role", "status");
-  bar.innerHTML = `<span>🔓 Login is off — any device on your Wi-Fi, including a kid's laptop, can see and change everything in Boltarr, including your saved tokens.</span>
-    <button class="btn" style="font-size:12px" data-click="openLoginSettings">Set a password</button>
-    <button class="btn-ghost" style="font-size:12px" data-click="snoozeNoPwBanner">Not now</button>`;
-  bannerStack().prepend(bar);
+// The 🔓 marker: what "login is off" means, and the way to fix it
+async function explainLoginOff() {
+  if (await askConfirm("Login is off", { text: "Any device on your Wi-Fi, including a kid's laptop, can see and change everything in Boltarr, including your saved tokens.\n\nSet a password to protect it. You type it once on each device.", button: "Set a password" }))
+    openLoginSettings();
 }
 
+// Reminder while login is off; "Not now" hides it for 30 days on this browser (S-01: the Home row; was a floating bar)
 function snoozeNoPwBanner() {
   try { localStorage.setItem("boltarrNoPwSnooze", String(Date.now() + 30 * 86400000)); } catch (_) {}
-  document.querySelector(".nopw-banner")?.remove();
 }
 
 async function openLoginSettings() {
-  document.querySelector(".nopw-banner")?.remove();
   setTab("settings");
   setSettingsTab("security");
   document.getElementById("loginNewPw")?.focus();
@@ -403,7 +395,7 @@ async function logout() {
   location.href = "/login.html";
 }
 
-registerActions({ enableLogin, changeLoginPassword, loginProxyCheck, disableLogin, logout, openLoginSettings, snoozeNoPwBanner,
+registerActions({ enableLogin, changeLoginPassword, loginProxyCheck, disableLogin, logout, openLoginSettings, snoozeNoPwBanner, explainLoginOff,
                   createApiKey, copyApiKey, doneApiKey, revokeApiKey, turnOnApiKey, editApiKey, addRefusedProxy,
                   apiKeyFromChange, addProxy, proxyMayUser, removeProxy, goReverseProxies,
                   addAddress, allowRefused, removeAddress, listRefusedProxy, listGraceProxy, dismissRefused });

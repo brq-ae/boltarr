@@ -40,7 +40,7 @@ async function _welcomeFinish() {
 
 async function skipWelcome() { await _welcomeFinish(); }
 
-// Save the timezone, add the network, then show it on the Subnets page ready to scan
+// Save the timezone, add the network, then go to Home, where the checklist's next step is "Find my devices" (S-01)
 async function welcomeStart() {
   const tz = document.getElementById("welcomeTz").value;
   const cidr = document.getElementById("welcomeNet").value.trim();
@@ -61,8 +61,8 @@ async function welcomeStart() {
   }
   btn.disabled = false;
   await _welcomeFinish();
-  setTab("subnets");
-  if (cidr) showToast("Network added. Press ▶ Scan to find your devices.");
+  setTab("home");
+  if (cidr) showToast("Network added. Next: Find my devices.");
 }
 
 registerActions({ openWelcome: () => openWelcome(), toggleWelcomeNetHelp, skipWelcome, welcomeStart });

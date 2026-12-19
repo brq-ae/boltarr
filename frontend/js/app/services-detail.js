@@ -4,6 +4,7 @@
 // ── Services topology ─────────────────────────────────────────────────────────
 
 function renderSvcTopology() {
+  if (!window.cytoscape) { ensureCytoscape().then(renderSvcTopology).catch(() => {}); return; }   // S-01: loaded on first use
   const container = document.getElementById("svcTopoCanvas");
   if (!container) return;
 

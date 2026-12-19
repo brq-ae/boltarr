@@ -423,6 +423,10 @@ async function initViewLevel() {
 // One-time note for people who already used Boltarr before levels came in
 function showLevelNote() {
   try { if (localStorage.getItem(_LVL_NOTE_KEY)) return; } catch (_) {}
+  // S-01 (top-lines debate): it now rides in Home's one-time note instead of a floating line
+  window._levelNoteWanted = true;
+  window.renderHome?.();
+  if (window.renderHome) return;
   if (document.querySelector(".level-banner")) return;
   const bar = document.createElement("div");
   bar.className = "restored-banner level-banner";

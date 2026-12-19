@@ -61,7 +61,7 @@ async function boot(welcome) {
   check(has('PUT /api/settings/all {"general":{"timezone":"Europe/Berlin"}}'), "Add my network saves the timezone");
   check(has('POST /api/subnets {"name":"My network","cidr":"10.9.0.0/24"}'), "…adds the network");
   check(has("POST /api/ui/welcome/done"), "…marks the welcome done");
-  check(!modal() && b.$("#panel-subnets").classList.contains("active"), "…closes and shows the Subnets page");
+  check(!modal() && b.$("#panel-home").classList.contains("active"), "…closes and shows Home (its checklist: Find my devices)");
 
   // Skip
   b = await boot({ show: true, network: "10.9.0.0/24", timezone: "UTC" });

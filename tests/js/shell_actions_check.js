@@ -162,11 +162,8 @@ const w = dom.window, d = w.document;
   clickEl(q('#networkAnalysisModal [data-click="closeNetworkAnalysis"]'));
   check(!q("#networkAnalysisModal").classList.contains("open"), "Network analysis × closes it");
 
-  // No-password banner
-  w.showNoPasswordBanner();
-  spyClick('.nopw-banner [data-click="openLoginSettings"]', "openLoginSettings");
-  clickEl(q('.nopw-banner [data-click="snoozeNoPwBanner"]'));
-  check(!q(".nopw-banner"), "banner Not now hides it");
+  // S-01: the no-password reminder is a quiet 🔓 marker in the top bar (no floating bar)
+  spyClick("#loginOffChip", "explainLoginOff");
 
   // Whole page: no inline handlers left, every action registered
   w.setTab("hosts"); await sleep(30); await w.showHostDetail("10.9.0.20"); await sleep(50);
