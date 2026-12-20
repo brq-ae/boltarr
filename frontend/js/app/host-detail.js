@@ -93,6 +93,7 @@ async function showHostDetail(ip) {
         <div id="detailNameBox">${_detailNameHtml(host)}</div>
       </div>
       <span class="tag tag-${escHtml(dt)}" id="detailTypeTag" style="font-size:11px">${escHtml(dt)}</span>
+      ${favStarHtml(host)}
       <div class="detail-header-right">
         <select id="analyzeModel" data-needs="ai" style="font-size:11px;padding:4px 7px;background:var(--surface2);border:1px solid var(--border);color:var(--text-2);border-radius:var(--radius-sm)"></select>
         <button class="btn btn-primary" style="font-size:11px;padding:5px 10px" data-needs="ai" data-click="analyzeHost" data-args="${dargs(ip)}">Analyze</button>
@@ -307,6 +308,27 @@ function alertsOffLineHtml(h) {
 }
 // S-01: "This device doesn't matter to me" — the same switch as "no offline alerts", one meaning:
 // "I don't need to know when this one is away" (no phone alerts, not listed on Home). Stays until you undo it.
+// ── S-45: ☆ Favourite → a tile on Home. The label stays "Favourite"; aria-pressed says on/off ──
+function favStarHtml(host) {
+  const on = !!host.favourite;
+  return `<button type="button" class="fav-star" id="favStar" aria-pressed="${on}" data-click="toggleFavourite" data-args="${dargs(host.ip)}"
+    title="${on ? "On Home as a favourite. Tap to remove it" : "Show this device on Home"}"><span aria-hidden="true">${on ? "★" : "☆"}</span> Favourite</button>`;
+}
+async function toggleFavourite(ip) {
+  const b = document.getElementById("favStar"), on = b?.getAttribute("aria-pressed") !== "true";
+  try { await api("PUT", `/api/hosts/${encodeURIComponent(ip)}`, { favourite: on }); }
+  catch (e) { return tell("Couldn't change it", e.message); }
+  const h = allHosts.find(x => x.ip === ip);
+  if (h) h.favourite = on ? 1 : 0;
+  if (b && document.getElementById("hostDetail")?.dataset.ip === ip) {
+    b.setAttribute("aria-pressed", String(on)); b.querySelector("span").textContent = on ? "★" : "☆";
+    b.title = on ? "On Home as a favourite. Tap to remove it" : "Show this device on Home";
+  }
+  const name = (h && hostName(h)) || ip;
+  showToast(on ? `${name} added to your favourites on Home` : `${name} removed from your favourites`, 6000);
+  window.loadHome?.(true);
+}
+
 async function setAwayQuiet(ip) {
   try { await api("PUT", `/api/hosts/${encodeURIComponent(ip)}`, { no_offline_alert: true }); }
   catch (e) { return tell("Couldn't change it", e.message); }
@@ -964,6 +986,7 @@ function editDhcpToggled() {
 registerActions({
   conflictAck, conflictUnack,
   turnAlertBackOn, setAwayQuiet, editTypeChanged,
+  toggleFavourite,
   openRunsOn, toggleRunsHere, runsOnHelp, openRunsHere, saveRunsHere, closeRunsHere, runsHereSearchTyped, useOldLinks, skipOldLinks, runsOnSearchTyped, runsOnPick, closeRunsOn,
   toggleNetNameWhy: function () { const w = this.nextElementSibling; if (w) w.hidden = !w.hidden; },   // phones: tap for the explainer
   openNetworkAnalysis, runNetworkAnalysis, closeNetworkAnalysis,

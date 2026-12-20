@@ -13,7 +13,7 @@ A self-hosted network dashboard for mapping, monitoring, and analyzing your loca
 ![the Topology graph with the host panel open, as the README's main picture](docs/images/readme-main.png)
 
 **Map your network**
-- **Home** — opens on the answer first: what's down, what needs you, new devices, recent changes in plain words, and what's coming up. Optional internet check (off by default) to tell "the internet is down" from "my stuff is down". Pick a different start page per browser in Settings
+- **Home** — opens on the answer first: what's down, what needs you, new devices, recent changes in plain words, and what's coming up. Star your favourite devices to see at a glance which ones are online. Optional internet check (off by default) to tell "the internet is down" from "my stuff is down". Pick a different start page per browser in Settings
 - **Network scanning** — nmap-powered host and port discovery with a visual scan builder and reusable scan profiles (Quick/Standard/Full + custom). Scans wait in a queue instead of overlapping, have a per-host time limit, and show nmap's own error when one fails
 - **Scheduled scans** — on an interval (optionally clock-anchored) or on chosen weekdays, with an optional active-hours window; target all subnets or one, the whole range or just static/dynamic hosts. **🔕 Silent** schedules record changes without sending alerts
 - **Subnets page** — one row per subnet with its DHCP pool use, hosts online, last scan, and Scan/Stop on the row

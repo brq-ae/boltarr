@@ -65,7 +65,7 @@ def build(conn, feed, now: datetime | None = None) -> dict:
     subnets = [dict(r) for r in conn.execute("SELECT id, name, cidr, dhcp_start, dhcp_end FROM subnets")]
     hosts = [dict(r) for r in conn.execute(
         "SELECT id, ip, mac, hostname, hostname_set, vendor, device_type, online, first_seen, last_seen, "
-        "static_override, no_offline_alert FROM hosts")]
+        "static_override, no_offline_alert, favourite FROM hosts")]
     host_fields.add_display_names(hosts)
     by_id = {h["id"]: h for h in hosts}
     by_ip = {h["ip"]: h for h in hosts}
@@ -162,6 +162,7 @@ def build(conn, feed, now: datetime | None = None) -> dict:
     else:
         headline = "ok"
     return {
+        "favourites": _favourites(conn, hosts, in_window),
         "now": now.isoformat(timespec="seconds"), "headline": headline,
         "counts": {"devices": len(hosts), "home": home, "services": len(monitored), "up": up, "networks": len(subnets)},
         "attention": down[:ROWS], "attention_total": len(down),
@@ -175,6 +176,37 @@ def build(conn, feed, now: datetime | None = None) -> dict:
         "setup": {"networks": len(subnets), "devices": len(hosts), "scan": running, "login": login_on,
                   "watching": len(monitored), "alerts": alerts_on, "internet": bool(net["enabled"])},
     }
+
+
+def _favourites(conn, hosts, in_window) -> list:
+    """S-45: the devices you starred, as tiles. Times are absolute ("since"), so the answer — and its
+    ETag — only changes when a state changes; the browser says "up 12 days". Order: online first,
+    then the rest, by name (owner). One indexed query for when each one came up."""
+    favs = [h for h in hosts if h.get("favourite")]
+    if not favs:
+        return []
+    ids = [h["id"] for h in favs]
+    ph = ",".join("?" * len(ids))
+    newest = {r[0]: (r[1], r[2]) for r in conn.execute(
+        f"SELECT host_id, status, MAX(ts) FROM host_events WHERE host_id IN ({ph}) GROUP BY host_id", ids)}
+    floor = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+    out = []
+    for h in favs:
+        st, ts = newest.get(h["id"], (None, None))
+        if h["ip"] in in_window:
+            state = "maint"
+        elif h["online"] == 1:
+            state = "up"
+        elif h["online"] is None:
+            state = "unknown"
+        else:
+            state = "away" if h["no_offline_alert"] else "down"
+        since = ts if state == "up" and st == "up" else h["last_seen"] if state in ("down", "away") else None
+        out.append({"ip": h["ip"], "name": h["name"] or h["vendor"] or h["ip"], "state": state, "since": since,
+                    # up/down history keeps 31 days, so anything up for 30 days or more is "up 30+ days"
+                    "capped": bool(state == "up" and since and str(since)[:19].replace("T", " ") <= floor)})
+    out.sort(key=lambda f: (0 if f["state"] == "up" else 1, f["name"].lower()))
+    return out
 
 
 def etag(body: dict) -> str:

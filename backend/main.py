@@ -2233,6 +2233,7 @@ class HostUpdate(BaseModel):
     set_static_override: bool = False
     no_mac_alert:        Optional[bool] = None
     no_offline_alert:    Optional[bool] = None
+    favourite:           Optional[bool] = None   # S-45: a tile on Home
     no_dhcp_warn:        Optional[bool] = None
     public:              Optional[bool] = None   # show on the public status page
     public_name:         Optional[str]  = None
@@ -2278,6 +2279,8 @@ def update_host(ip: str, data: HostUpdate):
             conn.execute("UPDATE hosts SET no_offline_alert=? WHERE ip=?", (1 if data.no_offline_alert else 0, ip))
         if data.no_dhcp_warn is not None:
             conn.execute("UPDATE hosts SET no_dhcp_warn=? WHERE ip=?", (1 if data.no_dhcp_warn else 0, ip))
+        if data.favourite is not None:
+            conn.execute("UPDATE hosts SET favourite=? WHERE ip=?", (1 if data.favourite else 0, ip))
         if data.set_public:
             conn.execute("UPDATE hosts SET public=?, public_name=? WHERE ip=?",
                          (1 if data.public else 0, (data.public_name or "").strip() or None, ip))
@@ -2392,6 +2395,8 @@ def merge_host(ip: str, data: MergeReq):
 
         # 2. Rewrite connections referencing merge_ip → ip, drop duplicates
         runs_on.before_merge(conn, ip, merge_ip)                     # S-44: one host each
+        if victim["favourite"]:                                      # S-45: a star on either one stays
+            conn.execute("UPDATE hosts SET favourite=1 WHERE id=?", (pid,))
         for col, other in [("src_ip", "dst_ip"), ("dst_ip", "src_ip")]:
             dupes = conn.execute(f"""
                 SELECT v.id FROM connections v

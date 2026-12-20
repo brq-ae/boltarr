@@ -40,6 +40,7 @@ FILES = {
          ("hostname_set", "Name set by you (1 = yes)"), ("net_hostname", "Name the network reports"),
          ("vendor_set", "Maker set by you (1 = yes)"), ("net_vendor", "Maker the network reports"),
          ("os_set", "OS set by you (1 = yes)"), ("net_os", "OS the network reports"), ("mac_set", "MAC set by you (1 = yes)"),
+         ("favourite", "Favourite on Home (1 = yes)"),
          ("no_offline_alert", "No offline alerts (1 = yes)"), ("no_mac_alert", "No MAC alerts (1 = yes)"),
          ("no_dhcp_warn", "No DHCP warning (1 = yes)"), ("conflict_macs", "Possible IP conflict: MACs"),
          ("conflict_ack", "IP conflict: marked as one machine"), ("conflict_ack_at", "Marked at (UTC)"), ("conflict_ack_by", "Marked by")]),

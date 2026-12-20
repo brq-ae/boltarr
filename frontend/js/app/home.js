@@ -155,6 +155,39 @@ function _homeTiles(d) {
   const t = (n, label, tab) => `<button type="button" class="home-tile" data-click="setTab" data-args="${dargs(tab)}"><b>${n}</b><span>${label}</span></button>`;
   return `<div class="home-tiles">${t(`${c.home} / ${c.devices}`, "devices home", "hosts")}${t(`${c.up} / ${c.services}`, "services up", "services")}${t(c.networks, c.networks === 1 ? "network" : "networks", "subnets")}</div>`;
 }
+// ── S-45: favourite devices, a glance board (debate + owner decisions 2026-12-19) ──
+// Not a problem list: just "which of my favourites are online". Online first, then the rest, by name.
+// The first 8, then "Show all N". Times arrive absolute; "up 12 days" is worked out here.
+const FAV_FIRST = 8;
+let _favAll = false;
+function _favDays(ts) {
+  const t = _toDate(ts); if (!t) return "";
+  const m = Math.max(1, Math.round((Date.now() - t.getTime()) / 60000));
+  if (m < 60) return `${m} min`;
+  const h = Math.round(m / 60); if (h < 48) return `${h} h`;
+  const dd = Math.round(h / 24); return `${dd} day${dd === 1 ? "" : "s"}`;
+}
+function _favFact(f) {
+  if (f.state === "up") return f.capped ? "Online · up 30+ days" : f.since ? `Online · up ${_favDays(f.since)}` : "Online";
+  if (f.state === "down") return f.since ? `Offline for ${_favDays(f.since)}` : "Offline";
+  if (f.state === "away") return f.since ? `Away for ${_favDays(f.since)}` : "Away";
+  if (f.state === "maint") return "In maintenance";
+  return "Not checked yet";
+}
+const _FAV_SHAPE = { up: "fav-up", down: "down", away: "gone", unknown: "gone", maint: "fav-maint" };
+function _homeFavs(d) {
+  const favs = d.favourites || [];
+  if (!favs.length) return _homeBlock("fav", `<span aria-hidden="true">★ </span>Favourites`,
+    `<p class="home-calm neutral">No favourites yet. Open a device and tap <b>Favourite (☆)</b> next to its name to see it here.</p>`);
+  const shown = _favAll ? favs : favs.slice(0, FAV_FIRST);
+  const adv = _homeLvl() === 2;
+  const tiles = shown.map(f => `<li><button type="button" class="fav-tile ${f.state}" data-click="homeOpenDevice" data-args="${dargs(f.ip)}" data-fkey="fav">
+      <span class="fav-nm"><span class="home-sh ${_FAV_SHAPE[f.state] || "gone"}" aria-hidden="true">${f.state === "maint" ? "🛠" : ""}</span>${escHtml(f.name)}</span><span class="fav-st"><span class="sr-only">, </span>${escHtml(_favFact(f))}</span>${adv ? `<span class="fav-ip mono"><span class="sr-only">, </span>${escHtml(f.ip)}</span>` : ""}</button></li>`).join("");
+  const more = favs.length > FAV_FIRST ? `<button type="button" class="home-more" data-click="homeFavAll">${_favAll ? "Show fewer" : `Show all ${favs.length}`}</button>` : "";
+  return _homeBlock("fav", `<span aria-hidden="true">★ </span>Favourites`, `<ul class="fav-tiles">${tiles}</ul>`, more);
+}
+function homeFavAll() { _favAll = !_favAll; renderHome(); document.querySelector('[data-click="homeFavAll"]')?.focus({ preventScroll: true }); }
+
 function _homeUptime(d) {
   if (!d.uptime.length) return "";
   const rows = d.uptime.map(u => `<div class="home-row" role="button" tabindex="0" data-click="homeOpenService" data-args="${dargs(u.id)}">
@@ -230,12 +263,16 @@ function renderHome() {
   const untyped = d.untyped && (lvl || d.untyped_fixed) ? `<p class="home-maplink">${d.untyped} device${d.untyped === 1 ? " has" : "s have"} no type,
       so Boltarr can't tell if ${d.untyped === 1 ? "it" : "they"} should always be on.
       <button type="button" class="home-more" data-click="homeOpenUntyped">Give ${d.untyped === 1 ? "it" : "them"} a type →</button></p>` : "";
-  const right = (lvl ? _homeTiles(d) + _homeUptime(d) + _homeComing(d) : "") + _homeSetup(d, false) + untyped
+  // S-45: favourites under the number boxes, above Least reliable (owner); at Basic first on the right
+  const right = (lvl ? _homeTiles(d) + _homeFavs(d) + _homeUptime(d) + _homeComing(d) : _homeFavs(d)) + _homeSetup(d, false) + untyped
     + `<p class="home-maplink">Your network map is one click away. <button type="button" class="home-more" data-click="openTopology">Open the map →</button></p>`;
-  // Keep the keyboard place across a refresh (rows are redrawn)
-  const f = document.activeElement && el.contains(document.activeElement) ? document.activeElement.getAttribute("data-args") : null;
+  // Keep the keyboard place across a refresh (rows are redrawn). The same device can be in two blocks
+  // (a favourite tile and a Needs attention row), so the key is the block + the action + its arguments.
+  const key = x => `${x.closest("section")?.getAttribute("aria-labelledby") || ""}|${x.getAttribute("data-click")}|${x.getAttribute("data-args")}`;
+  const ae = document.activeElement;
+  const f = ae && el.contains(ae) && ae.hasAttribute("data-args") ? key(ae) : null;
   el.innerHTML = note + answer + `<div class="home-cols"><div class="home-col">${left}</div><div class="home-col">${right}</div></div>`;
-  if (f) [...el.querySelectorAll("[data-args]")].find(x => x.getAttribute("data-args") === f)?.focus({ preventScroll: true });
+  if (f) [...el.querySelectorAll("[data-args]")].find(x => key(x) === f)?.focus({ preventScroll: true });
 }
 onLevelChange(() => { if (_home) renderHome(); });
 
@@ -275,5 +312,5 @@ async function homeInternetOn() {
 
 registerActions({
   loadHome: () => loadHome(), homeOpenService, homeOpenDevice, homeNameDevice, homeOpenActivity, homeOpenSchedules,
-  homeOpenMaintenance, homeOpenAlerts, homeOpenStartPage, homeNoteSeen, homeSkipStep, homeFirstScan, homeInternetOn, homeLoginNotNow, homeOpenUntyped,
+  homeOpenMaintenance, homeOpenAlerts, homeOpenStartPage, homeNoteSeen, homeSkipStep, homeFirstScan, homeInternetOn, homeLoginNotNow, homeOpenUntyped, homeFavAll,
 });

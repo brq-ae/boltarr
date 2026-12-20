@@ -409,6 +409,8 @@ def init_db(path=None):
             # thing — the link on the map IS the "runs on" — and one host per container/VM.
             "ALTER TABLE connections ADD COLUMN runs_on INTEGER NOT NULL DEFAULT 0",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_conn_runs_on_child ON connections(dst_ip) WHERE runs_on=1",
+            # S-45: a favourite device gets a tile on Home (shared by every browser, kept in backups)
+            "ALTER TABLE hosts ADD COLUMN favourite INTEGER NOT NULL DEFAULT 0",
             # Bundle 3 (R-24): repeating maintenance. The rule lives here; tick() keeps real
             # maintenance_windows rows for the next 35 days (series_id + occurrence_date).
             """CREATE TABLE IF NOT EXISTS maintenance_series (
