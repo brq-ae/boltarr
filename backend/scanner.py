@@ -388,7 +388,7 @@ def _save_detail(conn, ip: str, nm, o: dict, run_id: int, new_ips: set, *,
     if probe:   # a rename is what the network reports changing, not a name you typed (F-20)
         changes.record_meta(conn, ip, True, None, None, existing["net_hostname"], hostname, run_id=run_id)
     elif not existing:              # -Pn found a device that discovery didn't list
-        changes.record_meta(conn, ip, False, None, None, None, hostname, run_id=run_id)
+        changes.record_meta(conn, ip, False, None, mac, None, hostname, run_id=run_id)
         new_ips.add(ip)
     # S-38: the vendor belongs to the MAC that answered; only the primary MAC's vendor is shown
     vendor_now = vendor if (not existing or not mac or macs.norm(mac) == macs.norm(existing["mac"])) else None
@@ -440,6 +440,19 @@ def _scan_problem(run_id: int, cidr: str, status: str, note, n_problems: int) ->
         pass
 
 
+def _check_names(ips) -> None:
+    """F-49: ask the router's DNS again about the addresses this scan saw (never fails a scan)."""
+    try:
+        from . import identity
+        c = get_conn()
+        try:
+            identity.check_names(c, list(ips))
+        finally:
+            c.close()
+    except Exception:
+        pass                       # a DNS check that can't run changes nothing; the next scan tries again
+
+
 def _record_discovered(conn, ip: str, nm, run_id: int, new_ips: set) -> None:
     """Discovery pass: log the host (basic facts) so a Quick scan fills the list
     and a host is kept even if its detail scan fails later."""
@@ -452,7 +465,7 @@ def _record_discovered(conn, ip: str, nm, run_id: int, new_ips: set) -> None:
     if existing is None and arow is None:
         new_ips.add(ip)
     changes.record_meta(conn, ip, existed=(existing is not None or arow is not None),
-                        old_mac=None, new_mac=None,
+                        old_mac=None, new_mac=d_mac,   # F-49: a known MAC isn't a new device
                         old_host=(existing["net_hostname"] if existing else None), new_host=d_host,
                         run_id=run_id)
     if arow:
@@ -553,6 +566,7 @@ def _do_scan(run_id: int, cidr: str, opts: dict | None = None):
                 conn.commit()
                 found = len(live_hosts)
             if o["ports"] == "none":                 # "Quick" scan = discovery only
+                _check_names(live_hosts)
                 finish("completed", _problem_note(problems, len(live_hosts)))
                 _summary(run_id, cidr)
                 return
@@ -584,6 +598,7 @@ def _do_scan(run_id: int, cidr: str, opts: dict | None = None):
         finally:
             conn.close()
 
+        _check_names(live_hosts)
         finish("completed", _problem_note(problems, len(live_hosts)))
         _summary(run_id, cidr)
 

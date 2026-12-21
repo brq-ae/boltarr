@@ -121,6 +121,35 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 // Fill every field from what's saved (on opening the page, and for Undo)
+// F-49: which NEW devices alert, per network (subnets.new_host_alert; "" = the general setting)
+const NEW_PER_NET = [["", "Use the general setting"], ["static", "Static hosts only"], ["dynamic", "Dynamic hosts only"],
+                     ["all", "Every new device"], ["never", "Never"]];
+let _newPerNetSaved = {};
+async function loadNewPerNet() {
+  const box = document.getElementById("setNewPerNet");
+  if (!box) return;
+  let nets = [];
+  try { nets = await api("GET", "/api/subnets"); } catch { nets = []; }
+  _newPerNetSaved = Object.fromEntries(nets.map(n => [n.id, n.new_host_alert || ""]));
+  box.innerHTML = nets.length ? nets.map(n => `
+    <div class="form-row per-net-row">
+      <label for="newPerNet${n.id}">${escHtml(n.name || n.cidr)} <span class="mono per-net-cidr">${escHtml(n.cidr)}</span></label>
+      <select id="newPerNet${n.id}" data-net="${n.id}" style="max-width:220px">
+        ${NEW_PER_NET.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}
+      </select>
+    </div>`).join("") : `<p class="note">No networks yet — add one under Subnets.</p>`;
+  // set as the value, not as the default: a choice you made then opens the "More options" fold
+  nets.forEach(n => { const s = document.getElementById(`newPerNet${n.id}`); if (s) s.value = n.new_host_alert || ""; });
+}
+async function saveNewPerNet() {
+  for (const sel of document.querySelectorAll("#setNewPerNet select[data-net]")) {
+    const id = sel.dataset.net;
+    if ((_newPerNetSaved[id] ?? "") === sel.value) continue;
+    await api("PUT", `/api/subnets/${id}`, { new_host_alert: sel.value });
+    _newPerNetSaved[id] = sel.value;
+  }
+}
+
 async function loadSettings() {
   _setDirty(false);
   _resetDataTab();
@@ -211,6 +240,7 @@ async function loadSettings() {
     document.getElementById("setLvInterval").value   = lv.interval_minutes ?? 3;
     document.getElementById("setLvOfflineAfter").value = lv.offline_after ?? 3;
 
+    await loadNewPerNet();                                               // F-49
     const ca = change_alerts || {};
     document.getElementById("setCaEnabled").checked          = !!ca.enabled;
     document.getElementById("setCaScope").value              = ca.scope || "static";
@@ -572,6 +602,11 @@ async function saveSettings() {
     });
     APP_TZ = generalPayload.timezone;
     _rememberSecrets(saved);   // the new addresses are now the saved ones (F-16)
+    try { await saveNewPerNet(); }    // F-49: each network's choice lives on the network itself
+    catch (e) {
+      tell("Everything else was saved, but not the per-network new-device choices", "Settings → Alerts → New devices, per network:\n\n" + e.message);
+      return;
+    }
     try { await saveLoginProxy(); }   // Login & Security → Login service in front (its own server part)
     catch (e) {
       tell("Everything else was saved, but not the login service settings", "Settings → Login & Security → Login service in front:\n\n" + e.message);

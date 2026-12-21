@@ -3065,3 +3065,14 @@ main.content-area:focus { outline: none; }
 
 /* S-32: a plain link (no class) never falls back to the browser's dark blue */
 a:not([class]) { color: var(--accent); }
+
+/* F-49: a network name the router no longer confirms */
+.info-field span.name-unconfirmed { color: var(--text-3); }
+.info-field .note { margin: 4px 0 0; }
+/* F-49: Settings → Alerts → New devices, per network: one line per network */
+.per-net-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0; }
+.per-net-row label { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; color: var(--text); margin: 0; min-width: 200px; }
+.per-net-row select { width: auto; min-width: 190px; }
+.per-net-cidr { color: var(--text-2); font-weight: 400; margin-left: 4px; }
+.detail-hostname .name-unconfirmed { font-style: italic; }
+.detail-hostname .name-doubt { font-size: 11px; color: var(--text-3); }

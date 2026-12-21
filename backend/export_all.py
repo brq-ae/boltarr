@@ -41,6 +41,7 @@ FILES = {
          ("vendor_set", "Maker set by you (1 = yes)"), ("net_vendor", "Maker the network reports"),
          ("os_set", "OS set by you (1 = yes)"), ("net_os", "OS the network reports"), ("mac_set", "MAC set by you (1 = yes)"),
          ("favourite", "Favourite on Home (1 = yes)"),
+         ("net_name_checked_at", "Network name last confirmed (UTC)"), ("net_name_missing_since", "Network name not confirmed since (UTC)"),
          ("no_offline_alert", "No offline alerts (1 = yes)"), ("no_mac_alert", "No MAC alerts (1 = yes)"),
          ("no_dhcp_warn", "No DHCP warning (1 = yes)"), ("conflict_macs", "Possible IP conflict: MACs"),
          ("conflict_ack", "IP conflict: marked as one machine"), ("conflict_ack_at", "Marked at (UTC)"), ("conflict_ack_by", "Marked by")]),
@@ -70,7 +71,10 @@ FILES = {
     "subnets.csv": ("SELECT * FROM subnets ORDER BY cidr",
         [("name", "Name"), ("cidr", "Network"), ("description", "Description"), ("dhcp_start", "DHCP pool start"),
          ("dhcp_end", "DHCP pool end"), ("pool_reported", "DHCP pool warned (1 = yes)"), ("map_hidden", "Hidden on the map (1 = yes)"),
-         ("created_at", "Added (UTC)")]),
+         ("new_host_alert", "New-device alerts here (empty = general setting)"), ("created_at", "Added (UTC)")]),
+    "name-history.csv": ("""
+        SELECT h.ip, n.name, n.until, n.why FROM name_history n JOIN hosts h ON h.id = n.host_id ORDER BY h.ip, n.id""",
+        [("ip", "Device IP"), ("name", "Earlier network name"), ("until", "Until (UTC)"), ("why", "Why it changed")]),
     "services.csv": ("""
         SELECT s.*, h.ip AS host_ip, h.hostname AS host_name FROM services s LEFT JOIN hosts h ON h.id = s.host_id ORDER BY s.name""",
         [("name", "Name"), ("host_ip", "Device IP"), ("host_name", "Device name"), ("port", "Port"), ("protocol", "Protocol"),
@@ -164,9 +168,11 @@ FILES = {
 
 # Tables the export reads (a file may join several) → the table's columns NOT in any file, with why.
 LEFT_OUT_COLUMNS = {
+    "name_history": {"id": "internal number", "host_id": "shown as the device IP"},
     "hosts": {"id": "internal number", "pos_x": "map position", "pos_y": "map position", "port_count": "worked out from ports.csv",
               "miss_count": "internal counter", "dhcp_pool": "worked out", "dhcp_reported": "internal flag",
-              "offline_alerted": "internal flag", "conflict_count": "internal counter", "conflict_since": "internal"},
+              "offline_alerted": "internal flag", "conflict_count": "internal counter", "conflict_since": "internal",
+              "net_name_missing_scans": "internal counter"},
     "host_macs": {"host_id": "shown as the device IP"},
     "host_aliases": {"id": "internal number", "host_id": "shown as the device IP", "miss_count": "internal counter"},
     "ports": {"id": "internal number", "host_id": "shown as the device IP"},

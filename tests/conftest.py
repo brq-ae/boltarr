@@ -40,3 +40,11 @@ def fake_ntfy(monkeypatch, out=None, ok=True):
     monkeypatch.setattr(notify, "_fail_mono", 0.0)
     monkeypatch.setattr(notify, "send", lambda **kw: (out.append(kw), (ok, "" if ok else "demo: connection refused"))[1])
     return out
+
+
+@pytest.fixture(autouse=True)
+def _no_real_dns(monkeypatch):
+    """F-49: scans ask the router's DNS again about every address. Tests never reach a real
+    network: every lookup "fails" (= changes nothing) unless a test sets identity._ptr itself."""
+    from backend import identity
+    monkeypatch.setattr(identity, "_ptr", lambda ip: (identity.FAIL, None))

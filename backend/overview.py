@@ -12,7 +12,7 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import changes, device_types, host_fields, internet, macs, monitor, runs_on, scheduler
+from . import changes, device_types, host_fields, identity, internet, macs, monitor, runs_on, scheduler
 from .config import get_config
 
 ROWS = 5
@@ -66,6 +66,10 @@ def build(conn, feed, now: datetime | None = None) -> dict:
     hosts = [dict(r) for r in conn.execute(
         "SELECT id, ip, mac, hostname, hostname_set, vendor, device_type, online, first_seen, last_seen, "
         "static_override, no_offline_alert, favourite FROM hosts")]
+    # F-49: an address a device left behind when it moved (same MAC) is not a device of its own
+    moved = identity.moved(conn, subnets)
+    moved_here = identity.also_seen(moved)
+    hosts = [h for h in hosts if h["ip"] not in moved]
     host_fields.add_display_names(hosts)
     by_id = {h["id"]: h for h in hosts}
     by_ip = {h["ip"]: h for h in hosts}
@@ -117,7 +121,8 @@ def build(conn, feed, now: datetime | None = None) -> dict:
 
     # New on the network: first seen in the last 24 h and not named by you yet
     day_ago = (now - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
-    fresh = sorted((h for h in hosts if (h["first_seen"] or "") >= day_ago and not h["hostname_set"]),
+    fresh = sorted((h for h in hosts if (h["first_seen"] or "") >= day_ago and not h["hostname_set"]
+                    and h["ip"] not in moved_here),                     # F-49: it moved here; it isn't new
                    key=lambda h: h["first_seen"], reverse=True)
     new = [{"ip": h["ip"], "name": h["name"], "vendor": h["vendor"], "first_seen": h["first_seen"],
             "private_mac": bool(h["mac"]) and macs.is_local(h["mac"])} for h in fresh[:ROWS]]

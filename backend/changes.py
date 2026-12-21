@@ -25,18 +25,15 @@ def classify_host(ip_str: str, subnets: list[dict], override: Optional[str]) -> 
         ip = ipaddress.ip_address(ip_str)
     except ValueError:
         return "unknown"
-    for s in subnets:
+    from .identity import subnet_for          # F-49: the smallest network that holds it (was: the first listed)
+    s = subnet_for(ip_str, subnets)
+    if not s:
+        return "unknown"
+    start, end = s.get("dhcp_start"), s.get("dhcp_end")
+    if start and end:
         try:
-            net = ipaddress.ip_network(s.get("cidr", ""), strict=False)
+            return "dynamic" if ipaddress.ip_address(start) <= ip <= ipaddress.ip_address(end) else "static"
         except ValueError:
-            continue
-        if ip in net:
-            start, end = s.get("dhcp_start"), s.get("dhcp_end")
-            if start and end:
-                try:
-                    return "dynamic" if ipaddress.ip_address(start) <= ip <= ipaddress.ip_address(end) else "static"
-                except ValueError:
-                    return "unknown"
             return "unknown"
     return "unknown"
 
@@ -155,11 +152,19 @@ def record_meta(conn, ip, existed, old_mac, new_mac, old_host, new_host, run_id=
     if not _cfg().get("enabled"):
         return
     if not existed:
+        # F-49: a device seen before (same MAC, or same network name) just moved address: not new
+        from . import identity
+        if identity.seen_before(conn, ip, new_mac, new_host):
+            return
         record(conn, ip, "host_new", run_id=run_id)
         return
     # MACs are compared in macs.note_mac (v0.34.0), which knows every MAC a device has
     if new_host and old_host and old_host != new_host:   # only a real rename, not first discovery
         record(conn, ip, "hostname_changed", old=old_host, new=new_host, run_id=run_id)
+        h = conn.execute("SELECT id FROM hosts WHERE ip=?", (ip,)).fetchone()
+        if h:                                              # F-49: the old name goes to the device's history
+            from . import identity
+            identity.remember_name(conn, h["id"], old_host)
 
 
 def record_ports(conn, ip, host_id, old_open: set[int], new_open: set[int], scanned: set[int] | None,
@@ -358,8 +363,20 @@ def is_alert_worthy(conn, ev: dict, subnets: list[dict]) -> bool:
             return False
     override = row["static_override"] if row else None
     cls = classify_host(ev["ip"], subnets, override)
-    # Host-scope filter — applies to every alert type. 'unknown' never alerts.
     scope = (a.get("scope") or "static").lower()
+    if ev["type"] == "host_new":
+        # F-49: each network can choose which NEW devices alert (subnets.new_host_alert; '' = the
+        # general setting). "all" there means every new device, even where no DHCP range is set.
+        from .identity import subnet_for
+        net = subnet_for(ev["ip"], subnets)
+        own = ((net or {}).get("new_host_alert") or "").lower()
+        if own == "never":
+            return False
+        if own == "all":
+            return True
+        if own in ("static", "dynamic"):
+            scope = own
+    # Host-scope filter — applies to every alert type. 'unknown' never alerts.
     if scope == "static" and cls != "static":
         return False
     if scope == "dynamic" and cls != "dynamic":
@@ -379,7 +396,7 @@ def is_alert_worthy(conn, ev: dict, subnets: list[dict]) -> bool:
 
 
 def _worthy_events(conn, where_sql: str, params: tuple) -> list[dict]:
-    subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end FROM subnets")]
+    subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end, new_host_alert FROM subnets")]
     evs = [dict(r) for r in conn.execute(f"SELECT * FROM change_events WHERE {where_sql}", params)]
     return [e for e in evs if is_alert_worthy(conn, e, subnets)]
 
@@ -434,7 +451,7 @@ def alert_event(conn, ip: str, event_type: str, message: str) -> str:
     """An immediate alert for a change found outside a scan (S-38: possible IP conflict,
     router answered by another device's card). Same rules as every alert: its switch,
     the scope, per-device opt-outs, quiet hours (held, sent later)."""
-    subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end FROM subnets")]
+    subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end, new_host_alert FROM subnets")]
     if not is_alert_worthy(conn, {"type": event_type, "ip": ip}, subnets):
         return "skipped"
     from . import monitor
@@ -457,7 +474,7 @@ def alert_transition(conn, ip: str, event_type: str) -> str:
     'queued' (quiet hours, or ntfy failed: it goes out later in the held-alerts
     summary), 'off' (notifications off) or 'skipped' (not alert-worthy).
     F-17: quiet hours no longer drop it."""
-    subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end FROM subnets")]
+    subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end, new_host_alert FROM subnets")]
     if not is_alert_worthy(conn, {"type": event_type, "ip": ip}, subnets):
         return "skipped"
     icon, sing, _ = _LABEL.get(event_type, ("•", event_type, ""))

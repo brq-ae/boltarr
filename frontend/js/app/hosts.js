@@ -262,10 +262,14 @@ function clearHostsSubnetFilter() { hostsSubnetFilter = null; renderHostsTable()
 
 function hostsVisibleRows() {
   let visible = allHosts;
+  // F-49: an address a device left behind when it moved is hidden unless you ask for it
+  // ("Moved" in the filter, or you search for its exact address)
+  if (classFilterVal === "moved") visible = visible.filter(h => h.moved_to);
+  else visible = visible.filter(h => !h.moved_to || (filterText || "").trim() === h.ip);
   const sub = hostsSubnetFilter != null && subnets.find(s => s.id === hostsSubnetFilter);
   if (sub) visible = visible.filter(h => !h.ip.startsWith("node-") && ipInCidr(h.ip, sub.cidr));
   if (filterText) visible = visible.filter(h => hostMatches(h, filterText));
-  if (classFilterVal) {
+  if (classFilterVal && classFilterVal !== "moved") {
     visible = classFilterVal === "unknown"
       ? visible.filter(h => (h.classification || "unknown") === "unknown")
       : classFilterVal === "dhcpwarn"

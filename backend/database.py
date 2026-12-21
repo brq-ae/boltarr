@@ -411,6 +411,20 @@ def init_db(path=None):
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_conn_runs_on_child ON connections(dst_ip) WHERE runs_on=1",
             # S-45: a favourite device gets a tile on Home (shared by every browser, kept in backups)
             "ALTER TABLE hosts ADD COLUMN favourite INTEGER NOT NULL DEFAULT 0",
+            # F-49: is the network's name still confirmed by the router's DNS? (backend/identity.py)
+            "ALTER TABLE hosts ADD COLUMN net_name_checked_at TEXT",
+            "ALTER TABLE hosts ADD COLUMN net_name_missing_since TEXT",
+            "ALTER TABLE hosts ADD COLUMN net_name_missing_scans INTEGER NOT NULL DEFAULT 0",
+            """CREATE TABLE IF NOT EXISTS name_history (
+                id      INTEGER PRIMARY KEY AUTOINCREMENT,
+                host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+                name    TEXT NOT NULL,
+                until   TEXT NOT NULL,
+                why     TEXT
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_name_history_host ON name_history(host_id)",
+            # F-49: which new devices alert on this network ('' = the general setting)
+            "ALTER TABLE subnets ADD COLUMN new_host_alert TEXT",
             # Bundle 3 (R-24): repeating maintenance. The rule lives here; tick() keeps real
             # maintenance_windows rows for the next 35 days (series_id + occurrence_date).
             """CREATE TABLE IF NOT EXISTS maintenance_series (

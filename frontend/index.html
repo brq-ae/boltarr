@@ -188,6 +188,7 @@
             <option value="dhcpwarn">⚠ DHCP warnings</option>
             <option value="alertsoff">🔕 Alerts off</option>
             <option value="notype">No device type</option>
+            <option value="moved">↪ Moved (old addresses)</option>
           </select>
           <span class="host-count" id="hostCount"></span>
           <span class="filter-chip" id="hostsSubnetChip" hidden><span></span><button class="btn-icon" data-click="clearHostsSubnetFilter" title="Show all hosts" aria-label="Show all hosts">×</button></span>
@@ -719,6 +720,11 @@
               <label><input type="checkbox" id="setCaHostnameChanged"> Hostname changed</label>
               <label><input type="checkbox" id="setCaOffline"> Host offline</label>
               <label><input type="checkbox" id="setCaOnline"> Host online</label>
+            </div>
+            <div class="per-net" id="setNewPerNetBox" data-fold="i">
+              <div class="settings-sub">New devices, per network</div>
+              <p class="note" style="margin:0">Only decides alerts for devices seen for the first time. Offline, port and MAC alerts follow "Alert for" above.</p>
+              <div id="setNewPerNet"></div>
             </div>
             <div class="scan-checks" data-fold="a" style="padding-left:2px">
               <label><input type="checkbox" id="setCaIncludeMac"> Attach device MAC to alerts (offline/online, scan summary, digest)<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Attach device MAC" data-tip-text="Helps you recognise a device that moves around: it keeps its MAC address when its IP address or Wi-Fi access point changes."></button></label>

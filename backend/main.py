@@ -32,6 +32,7 @@ from .scanner import start_scan, scan_jobs, cancel_scan, start_probe, build_comm
 from .config import get_config, get_llm_config, get_notifications_config, get_telegram_config, save_config, invalidate_config_cache, get_timezone
 from . import config as _config_mod
 from . import runs_on
+from . import identity
 from . import notify
 from . import monitor
 from . import liveness
@@ -825,6 +826,7 @@ class SubnetUpdate(BaseModel):
     dhcp_start:  Optional[str] = None   # "" clears it
     dhcp_end:    Optional[str] = None
     map_hidden:  Optional[bool] = None   # hidden on the Topology map
+    new_host_alert: Optional[Literal["", "static", "dynamic", "all", "never"]] = None   # F-49 ('' = general)
 
     _cidr = field_validator("cidr")(_valid_cidr)
 
@@ -874,6 +876,9 @@ def update_subnet(subnet_id: int, data: SubnetUpdate):
                   data.dhcp_start, ds, data.dhcp_end, de,
                   None if data.map_hidden is None else int(data.map_hidden), subnet_id))
             conn.commit()
+            if data.new_host_alert is not None:
+                conn.execute("UPDATE subnets SET new_host_alert=? WHERE id=?", (data.new_host_alert or None, subnet_id))
+                conn.commit()
         except Exception as e:
             raise HTTPException(400, str(e))
         return dict(conn.execute("SELECT * FROM subnets WHERE id=?", (subnet_id,)).fetchone())
@@ -1705,7 +1710,11 @@ def list_hosts():
             h["dhcp_warnings"]  = dhcp.get(h["ip"], [])
         others = macs.other_macs(conn)
         maint = planned.host_maintenance(conn)
+        mv = identity.moved(conn, subnets)                     # F-49: addresses a device left behind
+        seen = identity.also_seen(mv)
         for h in hosts:                     # S-38: every other MAC it answers with, and a possible IP conflict
+            h["moved_to"] = mv.get(h["ip"])
+            h["also_seen_at"] = sorted(seen.get(h["ip"], []), key=_ip_sort_key)
             h["other_macs"] = others.get(h["id"], [])
             h["ip_conflict"] = macs.conflict_of(h)
             h["maintenance"] = maint.get(h["id"])      # in a running planned-maintenance window (🛠)
@@ -2051,10 +2060,22 @@ def get_host(ip: str):
         host["ip_conflict"] = macs.conflict_of(host)
         host["maintenance"] = planned.host_maintenance(conn).get(host["id"])
         _add_runs_on(conn, host)                                                         # S-44
+        mv = identity.moved(conn)                                                         # F-49
+        host["moved_to"] = mv.get(host["ip"])
+        host["also_seen_at"] = sorted(identity.also_seen(mv).get(host["ip"], []), key=_ip_sort_key)
+        host["name_history"] = [dict(r) for r in conn.execute(
+            "SELECT name, until, why FROM name_history WHERE host_id=? ORDER BY id DESC LIMIT 5", (host["id"],))]
         return host
 
 
 # ── S-44: which machine a container or VM runs on (backend/runs_on.py) ──────────────
+def _ip_sort_key(ip):
+    try:
+        return (0, int(ipaddress.ip_address(ip)))
+    except ValueError:
+        return (1, 0)
+
+
 def _host_brief(conn, ip):
     r = conn.execute("SELECT ip, hostname, hostname_set, device_type, online, last_seen FROM hosts WHERE ip=?", (ip,)).fetchone()
     if not r:

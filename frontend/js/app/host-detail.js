@@ -65,6 +65,28 @@ document.addEventListener("click", async e => {
   showToast("DHCP warnings off for this host (turn back on in Edit)");
 });
 
+// F-49: the network's name not confirmed by the router lately, earlier names, and one device's
+// other addresses (same MAC). Plain visible lines: they're facts you may act on.
+function nameUnconfirmed(h) { return !!(h.net_name_missing_since && !h.hostname_set && h.net_hostname); }
+function nameNotesHtml(h) {
+  const out = [];
+  if (nameUnconfirmed(h))
+    out.push(`<p class="note">Not confirmed by the router since ${escHtml(fmtLocalStamp(h.net_name_missing_since))} — cleared after 48 hours unless it comes back.</p>`);
+  const old = [...new Set((h.name_history || []).map(n => n.name))].filter(n => n !== h.net_hostname);
+  if (old.length) out.push(`<p class="note">Previously seen as: ${old.map(escHtml).join(", ")}</p>`);
+  return out.join("");
+}
+function _ipLink(ip) {
+  return `<button type="button" class="link-btn mono" data-click="showHostDetail" data-args="${dargs(ip)}">${escHtml(ip)}</button>`;
+}
+function movedNotesHtml(h) {
+  if (h.moved_to)
+    return `<p class="note warn">This device moved to ${_ipLink(h.moved_to)} — this is an old address it left behind (same MAC). It's hidden from Hosts and Home; nothing was deleted.</p>`;
+  if ((h.also_seen_at || []).length)
+    return `<p class="note">Also seen at ${h.also_seen_at.map(_ipLink).join(", ")} — the same device (same MAC) used ${h.also_seen_at.length > 1 ? "these addresses" : "this address"} before.</p>`;
+  return "";
+}
+
 async function showHostDetail(ip) {
   hideSvcDetail();
   const host = await api("GET", `/api/hosts/${ip}`);
@@ -120,11 +142,12 @@ async function showHostDetail(ip) {
       <div class="detail-tab-panel active" id="dtab-info">
         ${dhcpWarnBox(ip)}
         ${conflictBox(host)}
+        ${movedNotesHtml(host)}
         <div class="info-grid">
           <div class="info-field"><label>IP Address${termTip("ip")}</label><span class="mono">${escHtml(host.ip)}</span></div>
           <div class="info-field"><label>MAC Address${termTip("mac")}</label><span class="mono">${escHtml(host.mac||"—")}</span>${otherMacsHtml(host)}</div>
           <div class="info-field"><label>Vendor</label><span>${escHtml(host.vendor||"—")}</span></div>
-          <div class="info-field"><label>Hostname</label><span id="detailNameField">${escHtml(host.hostname||"—")}</span>${netNameTip(host, host.hostname)}</div>
+          <div class="info-field"><label>Hostname</label><span id="detailNameField"${nameUnconfirmed(host) ? ' class="name-unconfirmed"' : ""}>${escHtml(host.hostname||"—")}</span>${netNameTip(host, host.hostname)}${nameNotesHtml(host)}</div>
           <div class="info-field"><label>OS / Firmware</label><span>${escHtml(host.os_guess||"—")}</span></div>
           <div class="info-field"><label>Device Type</label><span id="detailTypeField">${escHtml(deviceTypeLabel(host.device_type||"unknown"))}</span>${tipBtn(deviceTypeHint(host.device_type), "Device type")}</div>
           <div id="runsOnFields" style="display:contents">${runsOnFieldHtml(host)}</div>
@@ -875,7 +898,10 @@ function _analysisHtml(a, earlier) {
 
 function _detailNameHtml(host) {
   if (host.ip.startsWith("node-")) return "";
-  return hostName(host) ? `<div class="detail-hostname" data-tip-row><span>${escHtml(hostName(host))}</span>${netNameTip(host)}</div>` : "";
+  if (!hostName(host)) return "";
+  // F-49: a network name the router no longer confirms — italic + "not confirmed" (the title is already grey)
+  const doubt = nameUnconfirmed(host);              // only ever the network's name (a typed one is never doubted)
+  return `<div class="detail-hostname" data-tip-row><span${doubt ? ' class="name-unconfirmed"' : ""}>${escHtml(hostName(host))}</span>${doubt ? '<span class="name-doubt"> · not confirmed</span>' : ""}${netNameTip(host)}</div>`;
 }
 
 // A name changed somewhere else (the Hosts table pen): update the open panel in place
@@ -888,7 +914,7 @@ function refreshDetailName(host) {
   if (old) {
     old.nextElementSibling?.classList.contains("tip-name") && old.nextElementSibling.remove();
     old.parentElement.querySelector(".tip-body")?.remove();
-    old.outerHTML = `<span id="detailNameField">${escHtml(host.hostname || "—")}</span>${netNameTip(host, host.hostname)}`;
+    old.outerHTML = `<span id="detailNameField"${nameUnconfirmed(host) ? ' class="name-unconfirmed"' : ""}>${escHtml(host.hostname || "—")}</span>${netNameTip(host, host.hostname)}`;
   }
 }
 
