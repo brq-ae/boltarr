@@ -16,7 +16,7 @@
     <form id="loginForm" hidden>
       <h1>Log in</h1>
       <div class="form-row"><label for="lgUser">Username</label><input id="lgUser" type="text" autocomplete="username"></div>
-      <div class="form-row"><label for="lgPw">Password</label><input id="lgPw" type="password" data-peek autocomplete="current-password" required></div>
+      <div class="form-row"><label for="lgPw">Password</label><input id="lgPw" type="password" data-peek autocomplete="current-password" required aria-describedby="lgErr"></div>
       <label class="login-remember"><input type="checkbox" id="lgRemember" checked> Keep me logged in on this device</label>
       <div class="login-error" id="lgErr" role="alert"></div>
       <button class="btn btn-primary" type="submit" id="lgBtn">Log in</button>
@@ -25,7 +25,7 @@
         <p>Run one of these on the machine Boltarr runs on. It switches login off — no password needed:</p>
         <ul>
           <li><strong>Docker</strong> — <code>docker exec boltarr reset-password</code><br>
-            <span>Use your container's name if it isn't <code>boltarr</code>.</span></li>
+            <span class="note">Use your container's name if it isn't <code>boltarr</code>.</span></li>
           <li><strong>Unraid</strong> — Docker tab → Boltarr icon → <em>Console</em> → type <code>reset-password</code></li>
           <li><strong>Without Docker</strong> — in the Boltarr folder:<br><code>venv/bin/python -m backend.reset_password</code></li>
         </ul>
@@ -42,22 +42,22 @@
       <p class="login-user">Username: <strong id="suUserShown">admin</strong>
         <button class="login-link" type="button" id="suUserChange">Change</button></p>
       <div class="form-row" id="suUserRow" hidden><label for="suUser">Username</label><input id="suUser" type="text" value="admin" autocomplete="username"></div>
-      <div class="form-row"><label for="suPw">Password (8+ characters)</label><input id="suPw" type="password" data-peek autocomplete="new-password" required minlength="8"></div>
+      <div class="form-row"><label for="suPw">Password (8+ characters)</label><input id="suPw" type="password" data-peek autocomplete="new-password" required aria-describedby="suErr" minlength="8"></div>
       <div class="login-suggest">
         <button class="btn" type="button" id="suSuggest">Suggest one</button>
         <span id="suSuggested" hidden><code id="suSuggestedText"></code>
           <button class="btn" type="button" id="suCopyPw">Copy</button>
-          <span class="login-note">Save it in your password manager or somewhere safe.</span></span>
+          <span class="note">Save it in your password manager or somewhere safe.</span></span>
       </div>
       <label class="login-remember"><input type="checkbox" id="suRemember" checked> Keep me logged in on this device
-        <span class="login-note">(it asks again only after 60 days without a visit)</span></label>
+        <span class="note">(it asks again only after 60 days without a visit)</span></label>
       <div class="login-error" id="suErr" role="alert"></div>
       <button class="btn btn-primary" type="submit" id="suBtn">Protect Boltarr</button>
       <button class="login-skip" type="button" id="suSkip">Skip — anyone on your Wi-Fi can change or reset Boltarr</button>
       <div class="login-forgot">
         <p><strong>Forgot it later?</strong> Run this on the machine Boltarr runs on. It turns login off — nothing is lost:</p>
         <p><code id="suResetCmd">docker exec boltarr reset-password</code> <button class="btn" type="button" id="suCopyReset">Copy</button></p>
-        <p class="login-note">On Unraid: Docker tab → Boltarr icon → Console → type <code>reset-password</code>.</p>
+        <p class="note">On Unraid: Docker tab → Boltarr icon → Console → type <code>reset-password</code>.</p>
       </div>
     </form>
   </div>

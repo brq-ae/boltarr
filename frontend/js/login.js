@@ -26,13 +26,13 @@
 
   $("loginForm").addEventListener("submit", async e => {
     e.preventDefault();
-    $("lgErr").textContent = "";
+    $("lgErr").textContent = ""; $("lgPw").removeAttribute("aria-invalid");
     $("lgBtn").disabled = true;
     try {
       await post("/api/auth/login", { username: $("lgUser").value, password: $("lgPw").value, remember: $("lgRemember").checked });
       home();
     } catch (err) {
-      $("lgErr").textContent = err.message;
+      $("lgErr").textContent = err.message; $("lgPw").setAttribute("aria-invalid", "true");   // S-32
       $("lgPw").select();
     } finally {
       $("lgBtn").disabled = false;
@@ -69,15 +69,15 @@
 
   $("setupForm").addEventListener("submit", async e => {
     e.preventDefault();
-    $("suErr").textContent = "";
-    if ($("suPw").value.length < 8) { $("suErr").textContent = "The password needs at least 8 characters."; $("suPw").focus(); return; }
+    $("suErr").textContent = ""; $("suPw").removeAttribute("aria-invalid");
+    if ($("suPw").value.length < 8) { $("suErr").textContent = "The password needs at least 8 characters."; $("suPw").setAttribute("aria-invalid", "true"); $("suPw").focus(); return; }
     $("suBtn").disabled = true;
     try {
       await post("/api/auth/setup", { username: $("suUser").value.trim() || "admin", password: $("suPw").value,
                                       remember: $("suRemember").checked });
       home();
     } catch (err) {
-      $("suErr").textContent = err.message;
+      $("suErr").textContent = err.message; $("suPw").setAttribute("aria-invalid", "true");
     } finally {
       $("suBtn").disabled = false;
     }

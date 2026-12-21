@@ -63,7 +63,7 @@
   function hostRow(h, q, i, page) {
     const synthetic = String(h.ip).startsWith("node-");
     const title = synthetic ? `${mark(hostName(h) || "(no IP)", q)} <span class="gs-dim">no IP</span>`
-      : `<span class="mono">${mark(h.ip, q)}</span>${hostName(h) ? ` · <span${netNameAttr(h)}>${mark(hostName(h), q)}</span>` : ""}`;
+      : `<span class="mono">${mark(h.ip, q)}</span>${hostName(h) ? ` · <span>${mark(hostName(h), q)}</span>` : ""}`;
     const meta = page && h.device_type ? `<span class="tag tag-${escHtml(h.device_type)}">${escHtml(h.device_type)}</span>` : "";
     return `<div class="gs-item" role="option" data-i="${i}">${synthetic ? "" : livenessDot(h.online)}
       <div class="gs-text"><div class="gs-title">${title}</div><div class="gs-why">${hostWhy(h, q)}</div></div>${meta}</div>`;
@@ -127,14 +127,17 @@
 
   function setActive(i) {
     const els = $("gsResults").querySelectorAll(".gs-item");
-    els.forEach(e => e.classList.remove("active"));
+    els.forEach((e, k) => { e.classList.remove("active"); e.id = e.id || `gsOpt${k}`; e.setAttribute("aria-selected", "false"); });
     active = i;
     const el = els[i];
-    if (el) { el.classList.add("active"); el.scrollIntoView({ block: "nearest" }); }
+    if (el) { el.classList.add("active"); el.setAttribute("aria-selected", "true"); el.scrollIntoView({ block: "nearest" }); }
+    // S-32: a screen reader follows the highlighted result while the keyboard stays in the box
+    if (el) $("gsInput").setAttribute("aria-activedescendant", el.id); else $("gsInput").removeAttribute("aria-activedescendant");
   }
 
   function close(clear) {
     $("gsResults").hidden = true;
+    $("gsInput").removeAttribute("aria-activedescendant");
     $("gsInput").setAttribute("aria-expanded", "false");
     if (clear) $("gsInput").value = "";
     document.querySelector(".gsearch").classList.remove("open");
@@ -240,10 +243,14 @@
     document.addEventListener("click", e => {
       if (!e.target.closest(".gsearch")) { box.hidden = true; if (isPhone()) document.querySelector(".gsearch").classList.remove("open"); }
     });
+    // S-32 (WCAG 2.1.4): the one-key "/" shortcut can be switched off (Settings → General → Keyboard)
+    const slashOn = () => { try { return localStorage.getItem("boltarr.slashSearch") !== "off"; } catch (_) { return true; } };
+    const kbd = document.querySelector(".gs-kbd");
+    if (kbd && !slashOn()) kbd.hidden = true;
     document.addEventListener("keydown", e => {
       const t = e.target, typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); openBox(); }
-      else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openBox(); }
+      else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && slashOn()) { e.preventDefault(); openBox(); }
     });
   });
 })();

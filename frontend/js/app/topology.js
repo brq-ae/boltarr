@@ -60,15 +60,15 @@ function hierNodeHTML(ip, childrenMap, hostMap, tiers, connEdge, depth) {
     <div class="hier-node-row" data-click="showHostDetail" data-args="${dargs(ip)}">
       <span class="hier-tier-badge">${tierBadge}</span>
       <span class="hier-dot" style="background:${color}"></span>
-      <span class="hier-ip mono">${escHtml(ip)}</span>
-      <span class="hier-hostname">${hostName(host) ? escHtml(hostName(host)) : '<span style="color:var(--text-3)">—</span>'}</span>
+      <button type="button" class="hier-open" data-click="showHostDetail" data-args="${dargs(ip)}"><span class="hier-ip mono">${escHtml(ip)}</span>
+      <span class="hier-hostname">${hostName(host) ? escHtml(hostName(host)) : '<span style="color:var(--text-3)">—</span>'}</span></button>
       <span class="tag tag-${escHtml(dt)}" style="font-size:9px;padding:1px 5px;line-height:1.6">${escHtml(dt)}</span>
       ${pill}
       <span class="hier-node-actions">
         <button class="btn" style="font-size:10px;padding:2px 7px"
-          data-click="hierLinkFrom" data-args="${dargs(ip)}">Link</button>
+          data-click="hierLinkFrom" data-args="${dargs(ip)}" aria-label="${escHtml(`Link ${hostName(host) || ip} to another device`)}">Link</button>
         <button class="btn" style="font-size:10px;padding:2px 7px"
-          data-click="hierMultiLinkFrom" data-args="${dargs(ip)}">Multi</button>
+          data-click="hierMultiLinkFrom" data-args="${dargs(ip)}" aria-label="${escHtml(`Link ${hostName(host) || ip} to several devices`)}">Multi</button>
       </span>
     </div>
     ${children.length ? `<div class="hier-children">${children.map(c =>
@@ -252,7 +252,7 @@ function updateConnVlans(sectionId, portMode) {
           <span style="color:var(--text-2);font-size:11px">Tagged only — no native/untagged VLAN (hides white line)</span>
         </label>
       ` : ""}
-      <label>${isTrunk ? "VLANs — trunk (one line per VLAN, white line = native)" : "VLAN — access"}</label>
+      <label>${isTrunk ? `VLANs — trunk${tipBtn("The map draws one line per VLAN; the white line is the native (untagged) VLAN.", "trunk VLANs")}` : "VLAN — access"}</label>
       <div class="vlan-checklist">
         ${allVlans.length
           ? allVlans.map(v => `

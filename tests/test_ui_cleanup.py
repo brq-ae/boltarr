@@ -75,7 +75,7 @@ def test_column_fit_script_loaded(client):
     assert 'class="col-svc-name"' in page          # Services' flexible column
 
 
-APP_FILES = ["core", "levels", "hosts", "host-detail", "scans", "services", "services-detail", "maintenance",
+APP_FILES = ["core", "levels", "tips", "hosts", "host-detail", "scans", "services", "services-detail", "maintenance",
              "explain", "ai-actions", "topology", "subnets", "settings", "statuspage", "home", "ssh", "welcome", "boot"]
 
 
@@ -215,3 +215,17 @@ def test_service_dialog_and_toolbar_delete_buttons_are_separate():
     assert 'id="svcModalDeleteBtn" data-click="deleteServiceFromModal"' in html
     assert 'id="svcDeleteBtn"' in html and 'data-click="svcDeleteSelected"' in html
     assert js.count('getElementById("svcModalDeleteBtn")') == 2      # shown on Edit, hidden on Add
+
+
+def test_every_hosts_column_has_width_and_divider():
+    """A Hosts column missing from fitcols.js gets no divider, no width handle and a stretched width
+    (happened twice, last with 'Discovered as' in S-48). Every HOST_COLS key must be listed there."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent / "frontend" / "js"
+    cols = re.search(r"const HOST_COLS = \[([^\]]*)\]", (root / "app" / "hosts.js").read_text()).group(1)
+    keys = re.findall(r'"([a-z]+)"', cols)
+    fit = (root / "fitcols.js").read_text()
+    block = fit[fit.index("hostsTable: {"):fit.index("servicesTable: {")]
+    missing = [k for k in keys if not re.search(rf"\b{k}: \[", block)]
+    assert not missing, f"Hosts columns missing from fitcols.js: {missing}"

@@ -88,7 +88,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     "one click turns offline/online alerts back on (saves just that switch)");
   check(!/A real outage/.test(line.textContent) && /Alerts off: MAC change\./.test(line.textContent) && d.activeElement === line.querySelector("button")
     && /Offline\/online alerts are on again for demo-both/.test($("#_toast")?.textContent || ""), "the line updates, focus stays on the next button, a note confirms it");
-  check(/Alerts off: MAC change\./.test(ipCell("10.36.0.3").querySelector(".alert-off").title), "…and the 🔕 in the list follows");
+  check(/Alerts off: MAC change$/.test(ipCell("10.36.0.3").querySelector(".alert-off").title), "…and the 🔕 in the list follows");
   line.querySelector("button").click(); await sleep(40);
   check(line.hidden && !ipCell("10.36.0.3").querySelector(".alert-off") && !$("#sheetAlertsOff"), "all back on: the line and the 🔕 go away (the phone bar's too)");
 

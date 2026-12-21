@@ -170,7 +170,7 @@ const click = el => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }
   check(toggle(1).getAttribute("role") === "switch" && toggle(1).querySelector(".mon-switch-knob"), "monitor column is a switch");
   check(toggle(1).getAttribute("aria-checked") === "true" && toggle(1).classList.contains("on"), "monitored: switch on");
   click(toggle(1)); await sleep(20); await w.pauseTurnOff(); await sleep(30);
-  check(toggle(1).getAttribute("aria-checked") === "false" && /click to turn it on/.test(toggle(1).title), "off: switch off, tooltip says click to turn it on");
+  check(toggle(1).getAttribute("aria-checked") === "false" && /Monitoring off/.test(toggle(1).title), "off: switch off, its name says monitoring is off");
   click(toggle(1)); await sleep(30);
   check(toggle(1).getAttribute("aria-checked") === "true", "sliding it turns monitoring on");
   const pubBtn = () => toggle(1).closest("tr, .svc-row").querySelector('.col-svc-pub .mon-switch');
@@ -240,7 +240,7 @@ const click = el => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }
   // Pause button look + Accepted replies hints popup
   check($("svcDetailPauseBtn").querySelector(".pause-ico") && !/⏸/.test(d.body.innerHTML.replace(/<script[\s\S]*?<\/script>/g, "")),
     "pause buttons use the drawn bars, not the ⏸ symbol");
-  const hints = [...d.querySelectorAll('.hint-link[data-click="openCodesHelp"]')];
+  const hints = [...d.querySelectorAll('[data-click="openCodesHelp"]')];
   check(hints.length === 2, "a 'hints' link next to both Accepted replies boxes");
   click(hints[0]); await sleep(10);
   check($("codesHelpModal").classList.contains("open") && /502, 503/.test($("codesHelpModal").textContent), "hints popup opens and explains the numbers");

@@ -20,11 +20,9 @@ function otherMacsHtml(host) {
         + "for example Unraid's vhost0, a VM or a container. That's normal, not an IP conflict."
       : `Another real network card${m.vendor ? ` (${m.vendor})` : ""} answered for this address. If it's a second machine `
         + "on the same address, Boltarr warns about a possible IP conflict.";
-    return `<div class="mac-also">Also answers as <span class="mono">${escHtml(m.mac)}</span>
-      <button type="button" class="hint-q" title="${escHtml(why)}" aria-label="${escHtml(why)}" data-click="toggleNetNameWhy">?</button><span
-        class="net-name-why" hidden>${escHtml(why)}</span></div>`;
+    return `<div class="mac-also" data-tip-row>Also answers as <span class="mono">${escHtml(m.mac)}</span>${tipBtn(why, `the MAC ${m.mac}`)}</div>`;
   }).join("")
-    + (_conflictCheckOn === false ? `<div class="mac-also">Conflict check off: arp-scan isn't installed.</div>` : "");
+    + (_conflictCheckOn === false ? `<div class="mac-also" data-tip-row>Conflict check off: arp-scan isn't installed.${termTip("arp")}</div>` : "");
 }
 
 // "Possible IP conflict": two or more real network cards answered together, twice in a row
@@ -83,7 +81,7 @@ async function showHostDetail(ip) {
       <div class="sheet-pill"></div>
       <div class="sheet-handle-row">
         <span class="sheet-handle-label mono">${escHtml(sheetLabel)}${alertsOff(host).length ? `<span class="alert-off sheet-alert-off" id="sheetAlertsOff" aria-hidden="true" title="Alerts off: ${alertsOff(host).join(", ")}"> 🔕</span>` : ""}${host.maintenance ? `<span class="alert-off sheet-alert-off" aria-hidden="true" title="In planned maintenance"> 🛠</span>` : ""}</span>
-        <span class="sheet-handle-hint" id="sheetHint">tap to expand</span>
+        <button type="button" class="sheet-handle-hint" id="sheetHint" data-click="cycleSheetState" aria-expanded="false" aria-label="Show more of the device panel">tap to expand</button>
         <button class="btn-ghost sheet-close" data-click="hideHostDetail" aria-label="Close" style="font-size:17px;padding:1px 6px;line-height:1;flex-shrink:0">×</button>
       </div>
     </div>
@@ -95,7 +93,7 @@ async function showHostDetail(ip) {
       <span class="tag tag-${escHtml(dt)}" id="detailTypeTag" style="font-size:11px">${escHtml(dt)}</span>
       ${favStarHtml(host)}
       <div class="detail-header-right">
-        <select id="analyzeModel" data-needs="ai" style="font-size:11px;padding:4px 7px;background:var(--surface2);border:1px solid var(--border);color:var(--text-2);border-radius:var(--radius-sm)"></select>
+        <select id="analyzeModel" aria-label="AI model for Analyze" data-needs="ai" style="font-size:11px;padding:4px 7px;background:var(--surface2);border:1px solid var(--border);color:var(--text-2);border-radius:var(--radius-sm)"></select>
         <button class="btn btn-primary" style="font-size:11px;padding:5px 10px" data-needs="ai" data-click="analyzeHost" data-args="${dargs(ip)}">Analyze</button>
         <button class="btn" style="font-size:11px;padding:5px 10px" data-click="openEditHost" data-args="${dargs(ip)}">Edit</button>
         <button class="btn" style="font-size:11px;padding:5px 10px" data-click="openMergeHost" data-args="${dargs(ip)}" data-lvl="a">⇌ Merge</button>
@@ -103,7 +101,7 @@ async function showHostDetail(ip) {
         <button class="btn" style="font-size:11px;padding:5px 10px" data-click="probeHost" data-args="${dargs(ip)}" data-lvl="i">⟳ Probe</button>
         <button class="btn btn-danger" style="font-size:11px;padding:5px 10px" data-click="deleteHost" data-args="${dargs(ip)}" data-more="Delete host">Delete</button>
         <div class="more-wrap"><button class="btn more-btn" style="font-size:11px;padding:5px 10px" data-click="toggleMoreMenu" title="More" aria-label="More">⋯</button><div class="col-menu"></div></div>
-        <button class="btn-ghost" data-click="hideHostDetail" style="font-size:18px;padding:2px 8px">×</button>
+        <button class="btn-ghost" data-click="hideHostDetail" aria-label="Close the device panel" title="Close" style="font-size:18px;padding:2px 8px">×</button>
       </div>
     </div>
 
@@ -123,13 +121,12 @@ async function showHostDetail(ip) {
         ${dhcpWarnBox(ip)}
         ${conflictBox(host)}
         <div class="info-grid">
-          <div class="info-field"><label>IP Address</label><span class="mono">${escHtml(host.ip)}</span></div>
-          <div class="info-field"><label>MAC Address</label><span class="mono">${escHtml(host.mac||"—")}</span>${otherMacsHtml(host)}</div>
+          <div class="info-field"><label>IP Address${termTip("ip")}</label><span class="mono">${escHtml(host.ip)}</span></div>
+          <div class="info-field"><label>MAC Address${termTip("mac")}</label><span class="mono">${escHtml(host.mac||"—")}</span>${otherMacsHtml(host)}</div>
           <div class="info-field"><label>Vendor</label><span>${escHtml(host.vendor||"—")}</span></div>
-          <div class="info-field"><label>Hostname</label><span id="detailNameField"${netNameAttr(host, host.hostname)}>${escHtml(host.hostname||"—")}</span></div>
+          <div class="info-field"><label>Hostname</label><span id="detailNameField">${escHtml(host.hostname||"—")}</span>${netNameTip(host, host.hostname)}</div>
           <div class="info-field"><label>OS / Firmware</label><span>${escHtml(host.os_guess||"—")}</span></div>
-          <div class="info-field"><label>Device Type</label><span id="detailTypeField">${escHtml(deviceTypeLabel(host.device_type||"unknown"))}</span>
-            <span class="type-hint">${escHtml(deviceTypeHint(host.device_type))}</span></div>
+          <div class="info-field"><label>Device Type</label><span id="detailTypeField">${escHtml(deviceTypeLabel(host.device_type||"unknown"))}</span>${tipBtn(deviceTypeHint(host.device_type), "Device type")}</div>
           <div id="runsOnFields" style="display:contents">${runsOnFieldHtml(host)}</div>
           <div class="info-field"><label>First Seen</label><span class="mono">${escHtml(fmtLocalStamp(host.first_seen) || "—")}</span></div>
           <div class="info-field"><label>Last Seen</label><span class="mono">${escHtml(fmtLocalStamp(host.last_seen) || "—")}</span></div>
@@ -143,8 +140,8 @@ async function showHostDetail(ip) {
           <div class="alerts-off-line" id="alertsOffLine" ${alertsOff(host).length ? "" : "hidden"}>${alertsOffLineHtml(host)}</div>
           ${host.online === 0 && !host.no_offline_alert ? `<div class="away-line" id="awayLine">Not important to know when it's away (say, a printer you only use now and then)?
             <button type="button" class="btn" data-click="setAwayQuiet" data-args="${dargs(host.ip)}">Don't tell me when this device is away</button></div>` : ""}
-          ${host.maintenance ? `<div class="alerts-off-line" role="status"><span aria-hidden="true">🛠</span> In planned maintenance: <strong>${escHtml(host.maintenance.title)}</strong>
-            until ${escHtml(fmtLocal(host.maintenance.ends_at) || host.maintenance.ends_at)} — its offline/online alerts are held.</div>` : ""}
+          ${host.maintenance ? `<div class="alerts-off-line" role="status" data-tip-row><span aria-hidden="true">🛠</span> In planned maintenance: <strong>${escHtml(host.maintenance.title)}</strong>
+            until ${escHtml(fmtLocal(host.maintenance.ends_at) || host.maintenance.ends_at)}.${tipBtn("Its offline/online alerts are held while the maintenance runs, so a planned restart doesn't wake you.", "planned maintenance")}</div>` : ""}
           <div id="hostMaintNext">${host.maintenance ? "" : maintNextFor("host", host.id)}</div>
           <button class="btn maint-plan-btn" data-lvl="i" style="font-size:11px;padding:4px 10px;margin-top:6px"
                   data-click="maintPlanFor" data-args="${dargs("host", host.id)}">🗓 Plan maintenance for this</button>
@@ -158,7 +155,7 @@ async function showHostDetail(ip) {
             ${(host.aliases||[]).map(a => `
               <span class="alias-chip" title="${escHtml(aliasSeenTitle(host, a))}">
                 ${aliasDot(host, a)}<span class="mono">${escHtml(a)}</span>
-                <button class="btn-ghost" style="padding:0 3px;font-size:11px;line-height:1" data-click="removeAlias" data-args="${dargs(ip, a)}" title="Remove alias">×</button>
+                <button class="btn-ghost" style="padding:0 3px;font-size:11px;line-height:1" data-click="removeAlias" data-args="${dargs(ip, a)}" title="Remove alias" aria-label="${escHtml(`Remove the second address ${a}`)}">×</button>
               </span>`).join("")}
           </div>
         </div>` : ""}
@@ -218,7 +215,7 @@ async function showHostDetail(ip) {
         <div id="analysisResult">
           ${host.analyses?.length
             ? _analysisHtml(host.analyses[0], host.analyses.slice(1))
-            : `<div style="padding:16px 0;font-size:12px;color:var(--text-3)">No analysis yet. Click Analyze to run the LLM.</div>`
+            : `<div style="padding:16px 0;font-size:12px;color:var(--text-3)">No analysis yet. Click Analyze to ask the AI.</div>`
           }
         </div>
       </div>
@@ -228,7 +225,18 @@ async function showHostDetail(ip) {
   fillModelSelect(document.getElementById("analyzeModel"));
 
   panel.dataset.ip = ip;
+  // S-32: a named region; opened from a focused button/row anywhere, the keyboard moves in, and
+  // goes back there when it closes (the Hosts table's own Enter path keeps its row handling)
+  panel.setAttribute("role", "region");
+  panel.setAttribute("aria-label", `Device ${hostName(host) ? `${hostName(host)} (${host.ip})` : host.ip}`);
+  const opener = document.activeElement;
+  const fromOutside = opener && opener !== document.body && !panel.contains(opener);
+  if (fromOutside && !panel.classList.contains("open") && typeof _hostOpenedFromRow !== "undefined" && !_hostOpenedFromRow) {
+    panel._back = opener;
+    requestAnimationFrame(() => { if (panel.classList.contains("open") && !panel.contains(document.activeElement)) _focusIntoPanel(); });
+  }
   panel.classList.add("open");
+  markCurrentTabs();
   initSheetDrag();
   makeDesktopResizable(panel, "host");
   if (!host.ip.startsWith("node-")) loadHostUptime(ip);
@@ -272,7 +280,7 @@ function _portsByAddress(host, ip) {
       <span class="port-svc">${escHtml(p.service||"unknown")}</span>
       <span class="port-ver">${escHtml(p.version||"")}</span>
       ${p.manual ? '<span class="port-manual-tag">manual</span>' : p.state && p.state !== "open" ? `<span class="port-manual-tag">${escHtml(p.state)}</span>` : '<span></span>'}
-      ${removable ? `<button class="btn-ghost btn-danger" data-click="deletePort" data-args="${dargs(p.id, ip)}" style="font-size:12px;padding:2px 6px">✕</button>` : "<span></span>"}
+      ${removable ? `<button class="btn-ghost btn-danger" data-click="deletePort" data-args="${dargs(p.id, ip)}" aria-label="${escHtml(`Delete port ${p.port}`)}" title="Delete" style="font-size:12px;padding:2px 6px">✕</button>` : "<span></span>"}
     </div>`;
   const none = `<div style="padding:16px 10px;font-size:12px;color:var(--text-3)">No ports detected.</div>`;
   if (!second.length && !(host.aliases || []).length) return main.length ? main.map(p => row(p, true)).join("") : none;
@@ -293,6 +301,7 @@ function switchDetailTab(name) {
   document.querySelectorAll(".detail-tab-panel").forEach(p =>
     p.classList.toggle("active", p.id === `dtab-${name}`)
   );
+  markCurrentTabs();
 }
 
 // The SSH tab is Advanced, but shows (tagged) on a device with SSH access set up
@@ -384,9 +393,12 @@ onLevelChange(() => {
 
 function hideHostDetail() {
   const panel = document.getElementById("hostDetail");
+  const wasIn = panel.contains(document.activeElement);
   panel.classList.remove("open", "sheet-half", "sheet-full");
   if (!document.getElementById("panel-services")?.classList.contains("active")) stopMonitorPolling();
   window.hostsAfterDetailClose?.();          // keyboard users go back to the row they opened it from
+  const back = panel._back; panel._back = null;   // S-32: or to wherever else they opened it from
+  if (back && back.isConnected && wasIn && (document.activeElement === document.body || panel.contains(document.activeElement))) back.focus();
 }
 
 // ── Bottom sheet (mobile host detail) ─────────────────────────────────────────
@@ -397,7 +409,11 @@ function setSheetState(state) {
   panel.classList.remove("sheet-half", "sheet-full");
   if (state === "half") panel.classList.add("sheet-half");
   else if (state === "full") panel.classList.add("sheet-full");
-  if (hint) hint.textContent = state === "peek" ? "tap to expand" : "";
+  if (hint) {                                  // S-32: a real button, so the keyboard and screen readers can expand it too
+    hint.textContent = state === "peek" ? "tap to expand" : state === "half" ? "more" : "less";
+    hint.setAttribute("aria-expanded", String(state !== "peek"));
+    hint.setAttribute("aria-label", state === "full" ? "Show less of the device panel" : "Show more of the device panel");
+  }
 }
 
 function cycleSheetState() {
@@ -562,11 +578,10 @@ async function openEditHost(ip) {
   }
   document.getElementById("editHostname").placeholder = host.net_hostname
     ? `empty = the network's name (${host.net_hostname})` : "e.g. main-router";
-  const why = "This is what the device calls itself. A name you type here replaces it on screen, and a dotted "
-            + "underline marks a name that differs from it. Leave the box empty to use the network name.";
+  const why = "What the device calls itself on the network. A name you type here is shown instead, with an ⓘ after it "
+            + "that gives this one. Leave the box empty to use the network's name.";
   document.getElementById("editNetName").innerHTML = host.net_hostname
-    ? `Network name: <b>${escHtml(host.net_hostname)}</b> <button type="button" class="hint-q" title="${escHtml(why)}"
-         aria-label="${escHtml(why)}" data-click="toggleNetNameWhy">?</button><span class="net-name-why" hidden>${escHtml(why)}</span>`
+    ? `Network name: <b>${escHtml(host.net_hostname)}</b>${tipBtn(why, "Network name")}`
     : "The network hasn't reported a name for this device.";
   document.getElementById("editNotes").value      = host.notes || "";
   document.getElementById("editTierL1").checked   = host.tier === 1;
@@ -602,7 +617,6 @@ function onEditPublicToggle() {
 // ── S-44: which machine a container or VM runs on ─────────────────────────────
 // One stored thing (a Virtual link marked "runs on"); shown here next to Device type. The host's name
 // opens its panel; its address shows at Advanced only (same rule as Home).
-const _CONTAINER_HELP = "A container is an app running inside another machine, like Plex on your NAS. A VM is a whole computer running inside another one.";
 function _daysOff(h) { const d = _toDate(h.last_seen); return d ? Math.floor((Date.now() - d.getTime()) / 86400000) : null; }
 let _runsOnHost = null;                   // the open panel's device, to redraw these fields on a level change
 function runsOnFieldHtml(host) {
@@ -610,14 +624,13 @@ function runsOnFieldHtml(host) {
   const adv = viewLevel() === "advanced", out = [];
   if (host.can_run_on) {
     const r = host.runs_on, typeWord = (host.device_type === "vm" ? "VM" : "container");
-    out.push(`<div class="info-field runs-on-field"><label>Runs on <button type="button" class="hint-q" title="${escHtml(_CONTAINER_HELP)}"
-        aria-label="What's a container or VM?" data-click="runsOnHelp">?</button></label>${r
+    out.push(`<div class="info-field runs-on-field"><label>Runs on${tipBtn("A container is an app running inside another machine, like Plex on your NAS; a VM is a whole computer running inside another one. Containers that share their machine's own address show as its ports and services instead.", "Runs on")}</label>${r
       ? `<span>${livenessDot(r.online, false)}<button type="button" class="link-btn" data-click="showHostDetail" data-args="${dargs(r.ip)}">${escHtml(r.name)} →</button>
           <button type="button" class="link-btn run-change" data-click="openRunsOn" data-args="${dargs(host.ip)}">Change</button></span>
          ${adv ? `<span class="mono run-ip">${escHtml(r.ip)}</span>` : ""}
-         ${r.online === 0 && host.online === 0 ? `<span class="type-hint">${escHtml(r.name)} is offline, so this ${typeWord} is too.</span>` : ""}`
+         ${r.online === 0 && host.online === 0 ? `<span class="type-hint note">${escHtml(r.name)} is offline, so this ${typeWord} is too.</span>` : ""}`
       : `<span>? <button type="button" class="link-btn" data-click="openRunsOn" data-args="${dargs(host.ip)}">Which machine is this on?</button></span>`}
-      ${host.online === 0 && (_daysOff(host) ?? 0) >= 7 ? `<span class="type-hint">Offline ${_daysOff(host)} days. Gone for good?
+      ${host.online === 0 && (_daysOff(host) ?? 0) >= 7 ? `<span class="type-hint note">Offline ${_daysOff(host)} days. Gone for good?
         <button type="button" class="link-btn run-forget" data-click="deleteHost" data-args="${dargs(host.ip)}">Forget it</button></span>` : ""}</div>`);
   }
   const kids = host.runs_here || [];
@@ -631,7 +644,7 @@ function runsOnFieldHtml(host) {
     const words = [c ? `${c} container${c === 1 ? "" : "s"}` : "", v ? `${v} VM${v === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
     out.push(`<div class="info-field runs-on-field"><label>Running on this machine</label>
       <span><button type="button" class="link-btn" data-click="toggleRunsHere" aria-expanded="false">${words} →</button>${addBtn}</span>
-      ${off ? `<span class="type-hint">${off} of them ${off === 1 ? "is" : "are"} offline.</span>` : ""}
+      ${off ? `<span class="type-hint note">${off} of them ${off === 1 ? "is" : "are"} offline.</span>` : ""}
       <div class="runs-here-list" id="runsHereList" hidden>${kids.map(k => `<div class="runs-here-row">
         <span>${livenessDot(k.online, false)}<button type="button" class="link-btn" data-click="showHostDetail" data-args="${dargs(k.ip)}">${escHtml(k.name)}</button>
         ${adv ? `<span class="mono run-ip">${escHtml(k.ip)}</span>` : ""}</span>
@@ -639,7 +652,6 @@ function runsOnFieldHtml(host) {
   }
   return out.join("");
 }
-function runsOnHelp() { tell("Containers and VMs", _CONTAINER_HELP + " Containers that share their machine's own address aren't separate devices in Boltarr: they show as ports and services on that machine."); }
 function toggleRunsHere() {
   const l = document.getElementById("runsHereList"); if (!l) return;
   l.hidden = !l.hidden; this.setAttribute?.("aria-expanded", String(!l.hidden));
@@ -664,7 +676,7 @@ function _renderRunsOnList(q) {
   const rows = _runsOnChoices.filter(c => !q || c.name.toLowerCase().includes(q) || c.ip.includes(q)).slice(0, 60);
   document.getElementById("runsOnList").innerHTML = rows.map(c => `<button type="button" class="runs-on-choice" data-click="runsOnPick" data-args="${dargs(c.ip)}">
       ${livenessDot(c.online, false)}<span class="run-name">${escHtml(c.name)}${c.note ? `<span class="run-note">${escHtml(c.note)}</span>` : ""}</span>
-      <span class="mono run-ip">${escHtml(c.ip)}</span><span class="run-type">${escHtml(deviceTypeLabel(c.device_type))}</span></button>`).join("") || `<p class="text-3" style="margin:6px 2px">No machine matches.</p>`;
+      <span class="mono run-ip">${escHtml(c.ip)}</span><span class="run-type">${escHtml(deviceTypeLabel(c.device_type))}</span></button>`).join("") || `<p class="note" style="margin:6px 2px">No machine matches.</p>`;
 }
 function runsOnSearchTyped() { _renderRunsOnList(this.value); }
 async function runsOnPick(hostIp) {
@@ -704,7 +716,7 @@ async function openRunsHere(hostIp) {
       <input type="checkbox" value="${escHtml(h.ip)}" ${map[h.ip] === hostIp ? "checked disabled" : ""}>
       ${livenessDot(h.online, false)}<span>${escHtml(name(h.ip))}</span><span class="mono run-ip">${escHtml(h.ip)}</span>
       <span class="run-type">${map[h.ip] === hostIp ? "already here" : map[h.ip] ? "now on " + escHtml(name(map[h.ip])) : h.device_type === "vm" ? "VM" : "container"}</span></label>`).join("")
-    : `<p class="text-3">No devices have the type Container or VM yet. Give them that type in their Edit window first.</p>`;
+    : `<p class="note">No devices have the type Container or VM yet. Give them that type in their Edit window first.</p>`;
   document.getElementById("runsHereSearch").value = "";
   dialogOpen(document.getElementById("runsHereModal"), document.getElementById("runsHereSearch"));
 }
@@ -863,8 +875,7 @@ function _analysisHtml(a, earlier) {
 
 function _detailNameHtml(host) {
   if (host.ip.startsWith("node-")) return "";
-  return (hostName(host) ? `<div class="detail-hostname"><span${netNameAttr(host)}>${escHtml(hostName(host))}</span></div>` : "")
-    + (netNameHint(host) ? `<div class="net-name-line">Network name: ${escHtml(netNameHint(host))}</div>` : "");
+  return hostName(host) ? `<div class="detail-hostname" data-tip-row><span>${escHtml(hostName(host))}</span>${netNameTip(host)}</div>` : "";
 }
 
 // A name changed somewhere else (the Hosts table pen): update the open panel in place
@@ -874,7 +885,11 @@ function refreshDetailName(host) {
   const box = document.getElementById("detailNameBox");
   if (box) box.innerHTML = _detailNameHtml(host);
   const old = document.getElementById("detailNameField");
-  if (old) old.outerHTML = `<span id="detailNameField"${netNameAttr(host, host.hostname)}>${escHtml(host.hostname || "—")}</span>`;
+  if (old) {
+    old.nextElementSibling?.classList.contains("tip-name") && old.nextElementSibling.remove();
+    old.parentElement.querySelector(".tip-body")?.remove();
+    old.outerHTML = `<span id="detailNameField">${escHtml(host.hostname || "—")}</span>${netNameTip(host, host.hostname)}`;
+  }
 }
 
 function _showDetailType(dt) {
@@ -884,8 +899,11 @@ function _showDetailType(dt) {
   const field = document.getElementById("detailTypeField");
   if (field) {
     field.textContent = deviceTypeLabel(dt);
-    const hint = field.nextElementSibling;
-    if (hint?.classList.contains("type-hint")) hint.textContent = deviceTypeHint(dt);
+    const t = field.nextElementSibling;
+    if (t?.classList.contains("tip")) {
+      if (t.getAttribute("aria-expanded") === "true") tip.call(t);        // fold the old text first
+      t.dataset.tipText = deviceTypeHint(dt);
+    }
   }
 }
 
@@ -901,7 +919,7 @@ async function analyzeHost(ip) {
     _showDetailType(data.device_type);     // F-21: Analyze may have filled in an unknown type
     await loadHosts(); renderHostsTable(); await loadGraph();
   } catch (e) {
-    resultDiv.innerHTML = `<div class="analysis-box" style="color:var(--red)">Error: ${escHtml(e.message)}</div>`;
+    resultDiv.innerHTML = `<div class="analysis-box" style="color:var(--red-text)">Error: ${escHtml(e.message)}</div>`;
   }
 }
 
@@ -938,7 +956,7 @@ async function runNetworkAnalysis() {
     resultDiv.innerHTML = _analysisHtml({ ...data, created_at: new Date().toISOString() }, data.earlier);
   } catch (e) {
     delete resultDiv.dataset.state;
-    resultDiv.innerHTML = `<div class="analysis-box" style="color:var(--red)">Error: ${escHtml(e.message)}</div>`;
+    resultDiv.innerHTML = `<div class="analysis-box" style="color:var(--red-text)">Error: ${escHtml(e.message)}</div>`;
   }
 }
 
@@ -987,8 +1005,8 @@ registerActions({
   conflictAck, conflictUnack,
   turnAlertBackOn, setAwayQuiet, editTypeChanged,
   toggleFavourite,
-  openRunsOn, toggleRunsHere, runsOnHelp, openRunsHere, saveRunsHere, closeRunsHere, runsHereSearchTyped, useOldLinks, skipOldLinks, runsOnSearchTyped, runsOnPick, closeRunsOn,
-  toggleNetNameWhy: function () { const w = this.nextElementSibling; if (w) w.hidden = !w.hidden; },   // phones: tap for the explainer
+  cycleSheetState,
+  openRunsOn, toggleRunsHere, openRunsHere, saveRunsHere, closeRunsHere, runsHereSearchTyped, useOldLinks, skipOldLinks, runsOnSearchTyped, runsOnPick, closeRunsOn,
   openNetworkAnalysis, runNetworkAnalysis, closeNetworkAnalysis,
   showHostDetail, hideHostDetail, analyzeHost, openEditHost, openMergeHost, probeHost, deleteHost,
   switchDetailTab, removeAlias, deletePort, addPort,

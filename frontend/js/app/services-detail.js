@@ -282,7 +282,7 @@ function renderDepsModal(svcId) {
         <span style="flex:1;font-size:12px">${t ? escHtml(t.name) : `#${d.to_service_id}`}
           ${t ? `<span style="font-size:10px;color:var(--text-3)"> — ${escHtml(svcHostName(t) || t.ip)}</span>` : ""}
         </span>
-        <button class="btn-ghost btn-danger" style="font-size:11px;padding:2px 6px" data-click="removeSvcDep" data-args="[${d.id},${id}]">✕</button>
+        <button class="btn-ghost btn-danger" style="font-size:11px;padding:2px 6px" data-click="removeSvcDep" data-args="[${d.id},${id}]" aria-label="${escHtml(`Remove the dependency on ${t ? t.name : `#${d.to_service_id}`}`)}" title="Remove">✕</button>
       </div>`;
     }).join("");
   }
@@ -379,8 +379,20 @@ function showSvcDetail(id, fresh = false) {
 
   loadSvcUptime(id, !!s.monitored || svcPaused(s));
 
-  document.getElementById("svcDetailPanel").classList.add("open");
-  makeDesktopResizable(document.getElementById("svcDetailPanel"), "svc");
+  // S-32: a named region; opened from a focused element, the keyboard moves in and comes back on close
+  const sp = document.getElementById("svcDetailPanel");
+  sp.setAttribute("role", "region");
+  sp.setAttribute("aria-label", `Service ${s.name}`);
+  const opener = document.activeElement;
+  if (!sp.classList.contains("open") && opener && opener !== document.body && !sp.contains(opener)) {
+    sp._back = opener;
+    requestAnimationFrame(() => {
+      if (!sp.classList.contains("open") || sp.contains(document.activeElement)) return;
+      [...sp.querySelectorAll("button, [href], input, select, textarea")].find(x => !x.disabled && x.getClientRects().length)?.focus();
+    });
+  }
+  sp.classList.add("open");
+  makeDesktopResizable(sp, "svc");
 }
 
 function _uptimeClass(pct) {
@@ -499,8 +511,12 @@ async function toggleSvcMonitor() {
 }
 
 function hideSvcDetail() {
-  document.getElementById("svcDetailPanel")?.classList.remove("open");
+  const sp = document.getElementById("svcDetailPanel");
+  const wasIn = !!sp?.contains(document.activeElement);
+  sp?.classList.remove("open");
   svcDetailId = null;
+  const back = sp?._back; if (sp) sp._back = null;
+  if (back && back.isConnected && wasIn) back.focus();
 }
 
 function cycleSvcDetailStatus() {

@@ -10,12 +10,13 @@
 </head>
 <body>
 
+<button type="button" class="skip-link" data-click="skipToMain">Skip to content</button>
 <div class="shell">
 
   <!-- ── Sidebar ───────────────────────────────────────────────────────────── -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-brand">
-      <img src="/img/BoltarrLogo.svg" style="width:26px;height:26px;flex-shrink:0"> Boltarr
+      <img src="/img/BoltarrLogo.svg" alt="" style="width:26px;height:26px;flex-shrink:0"> Boltarr
       <span id="appVersion" class="app-version"></span>
     </div>
 
@@ -46,19 +47,19 @@
       </button>
       <button class="sidebar-nav-item" data-tab="settings" data-click="setTab" data-args='["settings"]' id="aiSettingsBtn">
         <span class="nav-icon">⚙</span> Settings
-        <span id="aiStatusDot" class="ai-status-dot ai-status-none" title="AI: grey = not set up, green = set up"></span>
+        <span id="aiStatusDot" class="ai-status-dot ai-status-none" title="AI not set up"><span class="sr-only">AI not set up</span></span>
       </button>
     </nav>
 
     <div class="sidebar-spacer"></div>
 
     <!-- View level (S-15): changes only what you see -->
-    <div class="sidebar-level" role="group" aria-label="View level">
-      <div class="sidebar-level-label">View</div>
+    <div class="sidebar-level" role="group" aria-label="View level" data-tip-row>
+      <div class="sidebar-level-label">View<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About view levels" data-tip-text="It only changes what you see; everything keeps working the same. Simple shows the essentials, Homelab adds schedules, the map's hierarchy and a status page, and Full shows every setting, column and tool."></button></div>
       <div class="level-seg">
-        <button data-level-pick="basic" data-click="setViewLevel" data-args='["basic"]' title="The essentials: what's on my network, and is it working?">Basic</button>
-        <button data-level-pick="intermediate" data-click="setViewLevel" data-args='["intermediate"]' title="Adds tools for running a homelab: schedules, hierarchy, status page.">Intermediate</button>
-        <button data-level-pick="advanced" data-click="setViewLevel" data-args='["advanced"]' title="Everything, with every option.">Advanced</button>
+        <button data-level-pick="basic" data-click="setViewLevel" data-args='["basic"]' aria-label="Simple view">Simple</button>
+        <button data-level-pick="intermediate" data-click="setViewLevel" data-args='["intermediate"]' aria-label="Homelab view">Homelab</button>
+        <button data-level-pick="advanced" data-click="setViewLevel" data-args='["advanced"]' aria-label="Full view">Full</button>
       </div>
     </div>
 
@@ -82,7 +83,7 @@
 
   <!-- ── Top bar ────────────────────────────────────────────────────────────── -->
   <header class="topbar">
-    <button class="btn-menu" id="menuBtn" data-click="toggleSidebar">☰</button>
+    <button class="btn-menu" id="menuBtn" data-click="toggleSidebar" aria-label="Menu" aria-controls="sidebar" aria-expanded="false">☰</button>
     <h1 class="topbar-title" id="topbarTitle" tabindex="-1">Topology</h1>
     <div class="topbar-spacer"></div>
     <div class="gsearch">
@@ -101,7 +102,7 @@
   </header>
 
   <!-- ── Content ────────────────────────────────────────────────────────────── -->
-  <div class="content-area">
+  <main class="content-area" id="mainContent" tabindex="-1" aria-labelledby="topbarTitle">
     <div class="content">
 
       <!-- Home (S-01): the answer first, then what needs you. Filled by js/app/home.js -->
@@ -111,7 +112,7 @@
 
       <!-- Topology tab -->
       <div class="tab-panel" id="panel-topology">
-        <div id="cy"></div>
+        <div id="cy" role="img" aria-label="Network map. To go through it with the keyboard or a screen reader, use the Hosts page, or Hierarchy here."></div>
 
         <div class="graph-toolbar">
           <div class="svc-subtabs topo-subtabs">
@@ -125,14 +126,14 @@
           <button class="btn btn-primary" id="multiConfirmBtn" data-click="openMultiConnModal" style="display:none">Link (0)</button>
           <button class="btn" id="undoMoveBtn" data-click="undoMove" disabled title="Undo last move (Ctrl+Z)" aria-label="Undo last map move" aria-keyshortcuts="Control+Z Meta+Z">↶ Undo</button>
           <div class="col-menu-wrap map-subnets-wrap">
-            <button class="btn" id="mapSubnetsBtn" title="Show or hide whole subnets on the map">⊞ Subnets ▾</button>
+            <button class="btn" id="mapSubnetsBtn" title="Subnets shown on the map">⊞ Subnets ▾</button>
             <div id="mapSubnetsMenu" class="col-menu"></div>
           </div>
           <span class="connect-hint" id="connectHint"></span>
         </div>
 
         <div class="graph-legend" id="graphLegend">
-          <div class="legend-toggle" data-click="toggleLegend">Legend <span id="legendChevron">▴</span></div>
+          <button type="button" class="legend-toggle" data-click="toggleLegend" aria-expanded="true" aria-controls="legendItems">Legend <span id="legendChevron" aria-hidden="true">▴</span></button>
           <div id="legendItems" class="legend-items">
           <div class="legend-item"><div class="legend-dot" style="background:#1a6fa8"></div>Router / GW</div>
           <div class="legend-item"><div class="legend-dot" style="background:#155a8a"></div>Switch / Firewall</div>
@@ -178,8 +179,8 @@
         </div>
         <div id="hosts-panel-list" class="hosts-sub">
         <div class="table-toolbar">
-          <input type="text" class="search-input" id="tableFilter" placeholder="Filter by IP, hostname, service…">
-          <select id="classFilter" class="search-input" style="max-width:150px;flex-shrink:0">
+          <input type="text" class="search-input" id="tableFilter" aria-label="Filter devices" placeholder="Filter by IP, hostname, service…">
+          <select id="classFilter" aria-label="Show which addresses" class="search-input" style="max-width:150px;flex-shrink:0">
             <option value="">All IPs</option>
             <option value="static">Static only</option>
             <option value="dynamic">Dynamic only</option>
@@ -189,12 +190,13 @@
             <option value="notype">No device type</option>
           </select>
           <span class="host-count" id="hostCount"></span>
-          <span class="filter-chip" id="hostsSubnetChip" hidden><span></span><button class="btn-icon" data-click="clearHostsSubnetFilter" title="Show all hosts">×</button></span>
+          <span class="filter-chip" id="hostsSubnetChip" hidden><span></span><button class="btn-icon" data-click="clearHostsSubnetFilter" title="Show all hosts" aria-label="Show all hosts">×</button></span>
           <span class="dhcp-pool-warn" id="dhcpPoolWarn" hidden></span>
           <div class="col-menu-wrap">
             <button class="btn" id="colMenuBtn" style="font-size:11px;padding:5px 11px">Columns ▾</button>
             <div id="colMenu" class="col-menu">
               <label><input type="checkbox" data-col="host" checked> Hostname</label>
+              <label><input type="checkbox" data-col="netname"> Discovered as</label>
               <label><input type="checkbox" data-col="mac" checked> MAC</label>
               <label><input type="checkbox" data-col="vendor" checked> Vendor</label>
               <label><input type="checkbox" data-col="type" checked> Type</label>
@@ -205,7 +207,7 @@
             </div>
           </div>
           <div class="export-wrap" data-more>
-            <button class="btn" data-export-btn style="font-size:11px;padding:5px 11px" title="Download the rows shown, all columns">⤓ Export ▾</button>
+            <button class="btn" data-export-btn style="font-size:11px;padding:5px 11px" title="Export the rows shown">⤓ Export ▾</button>
             <div class="col-menu">
               <button type="button" data-export="hosts" data-fmt="csv">CSV <span>spreadsheet</span></button>
               <button type="button" data-export="hosts" data-fmt="json">JSON <span>for scripts</span></button>
@@ -216,14 +218,15 @@
           <button class="btn btn-primary" style="font-size:11px;padding:5px 11px" data-click="openAddHost">+ Add Host</button>
         </div>
         <div class="table-wrap">
-          <div id="hostsKbHint" class="kb-hint" hidden>↑↓ move · Enter open · Space tick (Shift+↑↓ for several, Esc clears) · F2 or E rename</div>
+          <div id="hostsKbHint" class="kb-hint note" hidden>↑↓ move · Enter open · Space tick (Shift+↑↓ for several, Esc clears) · F2 or E rename</div>
           <div id="hostsLive" class="sr-only" aria-live="polite"></div>
           <table id="hostsTable">
             <thead>
               <tr>
-                <th class="td-check"><input type="checkbox" id="hostsSelectAll" data-change="hostsToggleAllBox" style="accent-color:var(--accent)"></th>
+                <th class="td-check"><input type="checkbox" id="hostsSelectAll" aria-label="Select all shown devices" data-change="hostsToggleAllBox" style="accent-color:var(--accent)"></th>
                 <th class="td-ip" data-click="sortTable" data-args='["ip"]'>IP</th>
                 <th class="td-host col-host" data-click="sortTable" data-args='["hostname"]'>Hostname</th>
+                <th class="col-netname" data-click="sortTable" data-args='["net_hostname"]'>Discovered as</th>
                 <th class="td-mac col-mac" data-click="sortTable" data-args='["mac"]'>MAC</th>
                 <th class="col-vendor" data-click="sortTable" data-args='["vendor"]'>Vendor</th>
                 <th class="td-type col-type" data-click="sortTable" data-args='["device_type"]'>Type</th>
@@ -241,15 +244,15 @@
         <!-- IP History: static-range IPs and how long since each last answered -->
         <div id="hosts-panel-iphistory" class="hosts-sub" style="display:none">
           <div class="table-toolbar">
-            <select id="iphSubnet" class="search-input" style="max-width:220px;flex-shrink:0" data-change="loadIpHistory"></select>
-            <input type="text" class="search-input" id="iphFilter" placeholder="Filter by IP, hostname, MAC…" data-input="renderIpHistory">
+            <select id="iphSubnet" aria-label="Network" class="search-input" style="max-width:220px;flex-shrink:0" data-change="loadIpHistory"></select>
+            <input type="text" class="search-input" id="iphFilter" aria-label="Filter addresses" placeholder="Filter by IP, hostname, MAC…" data-input="renderIpHistory">
             <span class="host-count" id="iphCount"></span>
             <div class="col-menu-wrap">
               <button class="btn" id="iphColMenuBtn" style="font-size:11px;padding:5px 11px">Columns ▾</button>
               <div id="iphColMenu" class="col-menu"></div>
             </div>
             <div class="export-wrap" data-more>
-              <button class="btn" data-export-btn style="font-size:11px;padding:5px 11px" title="Download the rows shown, all columns">⤓ Export ▾</button>
+              <button class="btn" data-export-btn style="font-size:11px;padding:5px 11px" title="Export the rows shown">⤓ Export ▾</button>
               <div class="col-menu">
                 <button type="button" data-export="iphistory" data-fmt="csv">CSV <span>spreadsheet</span></button>
                 <button type="button" data-export="iphistory" data-fmt="json">JSON <span>for scripts</span></button>
@@ -258,7 +261,7 @@
             <div class="more-wrap"><button class="btn more-btn" data-click="toggleMoreMenu" title="More" aria-label="More">⋯</button><div class="col-menu"></div></div>
           </div>
           <div class="iph-chips" id="iphChips"></div>
-          <div class="iph-note" id="iphNote"></div>
+          <div class="iph-note note" id="iphNote"></div>
           <div class="table-wrap">
             <table id="iphTable">
               <thead>
@@ -284,7 +287,7 @@
       <div class="tab-panel" id="panel-subnets">
         <div class="table-toolbar">
           <span class="host-count" id="subnetCount"></span>
-          <span class="text-3 subnets-hint">Click a row to edit it. Pool use counts addresses seen in the last 7 days.</span>
+          <span class="note" style="margin:0">Subnet<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Subnet?" data-tip="subnet"></button> · CIDR<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is CIDR?" data-tip="cidr"></button> · DHCP pool<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is DHCP pool?" data-tip="dhcp-pool"></button> · Pool use<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About pool use" data-tip-text="The bar counts the pool addresses seen in the last 7 days, so you can see how full it is."></button> — click a row to edit it.</span>
           <div class="col-menu-wrap" style="margin-left:auto">
             <button class="btn" id="subColMenuBtn" style="font-size:11px;padding:5px 11px">Columns ▾</button>
             <div id="subColMenu" class="col-menu"></div>
@@ -329,11 +332,11 @@
               <label>Profile</label>
               <div style="display:flex;gap:6px;flex:1">
                 <select id="scanProfile" data-change="applyScanProfile" style="flex:1"></select>
-                <button class="btn-icon" id="scanProfileDelete" data-lvl="a" data-click="deleteScanProfile" title="Delete profile" style="display:none;color:var(--text-3)">✕</button>
+                <button class="btn-icon" id="scanProfileDelete" data-lvl="a" data-click="deleteScanProfile" title="Delete profile" aria-label="Delete this scan profile" style="display:none;color:var(--text-3)">✕</button>
               </div>
             </div>
             <div class="form-row" data-lvl="i">
-              <label>Ports</label>
+              <label>Ports<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Port?" data-tip="port"></button></label>
               <div style="display:flex;gap:6px;flex-wrap:wrap;flex:1">
                 <select id="scanPorts" data-change="onScanFieldChange">
                   <option value="none">None — discovery only</option>
@@ -342,8 +345,8 @@
                   <option value="all">All 65,535</option>
                   <option value="custom">Custom range…</option>
                 </select>
-                <input type="number" id="scanTopN" value="100" min="1" max="65535" style="width:80px;display:none" data-input="updateScanPreview">
-                <input type="text" id="scanPortRange" placeholder="22,80,443,8000-8100" class="mono" style="flex:1;min-width:140px;display:none" data-input="updateScanPreview">
+                <input type="number" id="scanTopN" aria-label="How many of the most common ports" value="100" min="1" max="65535" style="width:80px;display:none" data-input="updateScanPreview">
+                <input type="text" id="scanPortRange" aria-label="Ports to scan" placeholder="22,80,443,8000-8100" class="mono" style="flex:1;min-width:140px;display:none" data-input="updateScanPreview">
               </div>
             </div>
             <div class="form-row" data-lvl="i">
@@ -351,7 +354,7 @@
               <div class="scan-checks">
                 <label><input type="checkbox" id="scanSv" data-change="onScanFieldChange"> Service+version (-sV)</label>
                 <label><input type="checkbox" id="scanOs" data-change="onScanFieldChange"> OS detection (-O)</label>
-                <label title="Don't ping first: every address gets the port scan (slower). For devices that ignore ping."><input type="checkbox" id="scanPn" data-change="updateScanPreview"> Skip discovery (-Pn)</label>
+                <label><input type="checkbox" id="scanPn" data-change="updateScanPreview"> Skip discovery (-Pn)<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Skip discovery" data-tip-text="Normally Boltarr first pings each address (a quick &quot;are you there?&quot;) and scans only those that answer. This scans every address, which is slower but finds devices that ignore ping."></button></label>
                 <label><input type="checkbox" id="scanUdp" data-change="updateScanPreview"> UDP (-sU)</label>
               </div>
             </div>
@@ -367,18 +370,17 @@
               </select>
             </div>
             <div class="form-row" data-lvl="a">
-              <label>Time limit per host <span style="color:var(--text-3);font-weight:400;text-transform:none">(minutes; 0 = no limit)</span></label>
-              <input type="number" id="scanHostTimeout" value="15" min="0" max="1440" style="width:80px" data-input="updateScanPreview"
-                     title="A host that takes longer is skipped (its ports are left as they were) and the scan carries on">
+              <label>Time limit per host<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Time limit per host" data-tip-text="A device that takes longer is skipped and the scan carries on. Its ports stay as they were."></button> <span class="note">(minutes; 0 = no limit)</span></label>
+              <input type="number" id="scanHostTimeout" value="15" min="0" max="1440" style="width:80px" data-input="updateScanPreview">
             </div>
             <div class="form-row" id="scanScriptsRow" data-lvl="a">
-              <label>NSE scripts <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
+              <label>NSE scripts <span class="note">(optional)</span></label>
               <input type="text" id="scanScripts" placeholder="e.g. snmp-info,http-title,ssl-cert" class="mono" data-input="updateScanPreview">
             </div>
           </div>
 
           <div class="scan-preview-wrap" data-lvl="a">
-            <div class="scan-preview-label">Command preview</div>
+            <div class="scan-preview-label">Command preview<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is nmap?" data-tip="nmap"></button></div>
             <code id="scanPreview" class="scan-preview">nmap …</code>
           </div>
 
@@ -391,8 +393,8 @@
 
         <!-- Schedules -->
         <div id="scan-panel-schedules" style="display:none">
-          <div class="scans-toolbar" style="padding:10px 16px">
-            <span style="font-size:11px;color:var(--text-3)">Automated scans — Boltarr runs these for you; findings flow into Changes &amp; alerts.</span>
+          <div class="scans-toolbar" style="padding:10px 16px;flex-wrap:wrap">
+            <span class="note" style="margin:0">Scans<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Scan?" data-tip="scan"></button> Boltarr runs for you on a timetable. What they find shows in Activity → Changes and in your alerts.</span>
             <span style="flex:1"></span>
             <button class="btn btn-primary" style="font-size:11px;padding:4px 10px" data-click="openScheduleEditor">＋ New schedule</button>
           </div>
@@ -425,13 +427,10 @@
             <span style="flex:1"></span>
             <button class="btn btn-danger" data-lvl="i" style="font-size:11px;padding:4px 10px" data-click="clearChanges">Clear all</button>
           </div>
-          <div id="changesList" style="padding:0 16px 16px"></div>
+          <div id="changesList" style="padding:0 16px 16px" tabindex="0" role="region" aria-label="Changes"></div>
         </div>
         <div id="act-panel-problems" role="tabpanel" aria-labelledby="actTabBtn-problems" style="display:none;padding:10px 16px 16px">
-          <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">
-            Things Boltarr tried to do for you and couldn't. Each one clears itself when it works again.
-            Copy one into a bug report — your addresses and names are left out unless you choose.
-          </p>
+          <p class="note" style="margin:0 0 8px">Things Boltarr tried to do for you and couldn't.<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Problems" data-tip-text="Each one clears itself when it works again. When you copy one into a bug report, your addresses and names are left out unless you choose."></button></p>
           <div id="problemsLive" class="problems-live"></div>
           <div class="scans-toolbar" style="padding:0 0 8px">
             <span id="problemsCountText" tabindex="-1" style="font-size:12px;color:var(--text-2)"></span>
@@ -450,7 +449,7 @@
             <button class="svc-subtab" id="svcTabBtn-topology" data-lvl="i" data-click="setSvcTab" data-args='["topology"]'>Topology</button>
             <button class="svc-subtab" id="svcTabBtn-maintenance" data-lvl="i" data-click="setSvcTab" data-args='["maintenance"]'>🗓 Maintenance</button>
           </div>
-          <select id="svcHostFilter" class="search-input" style="max-width:170px;flex-shrink:0">
+          <select id="svcHostFilter" aria-label="Show services of" class="search-input" style="max-width:170px;flex-shrink:0">
             <option value="">All hosts</option>
           </select>
           <input type="text" class="search-input" id="serviceFilter" placeholder="Filter by name, port…" style="flex:1;max-width:260px">
@@ -468,7 +467,7 @@
             </div>
           </div>
           <div class="export-wrap" data-more>
-            <button class="btn" data-export-btn style="font-size:11px;padding:5px 11px" title="Download the rows shown, all columns">⤓ Export ▾</button>
+            <button class="btn" data-export-btn style="font-size:11px;padding:5px 11px" title="Export the rows shown">⤓ Export ▾</button>
             <div class="col-menu">
               <button type="button" data-export="services" data-fmt="csv">CSV <span>spreadsheet</span></button>
               <button type="button" data-export="services" data-fmt="json">JSON <span>for scripts</span></button>
@@ -484,7 +483,7 @@
           <table id="servicesTable">
             <thead>
               <tr>
-                <th class="td-check"><input type="checkbox" id="svcSelectAll" data-change="svcToggleAllBox" style="accent-color:var(--accent)"></th>
+                <th class="td-check"><input type="checkbox" id="svcSelectAll" aria-label="Select all shown services" data-change="svcToggleAllBox" style="accent-color:var(--accent)"></th>
                 <th class="col-svc-icon"></th>
                 <th class="col-svc-name" data-click="sortServices" data-args='["name"]'>Service</th>
                 <th class="col-svc-host" data-click="sortServices" data-args='["ip"]'>Host</th>
@@ -502,7 +501,7 @@
             <button class="btn" style="font-size:11px;padding:4px 10px" data-click="toggleLinkHostsForm">↔ Link Hosts</button>
             <div id="linkHostsForm" style="display:none;align-items:center;gap:6px;flex-wrap:wrap">
               <select id="linkSrc" class="search-input" style="max-width:160px"></select>
-              <span style="color:var(--text-3);font-size:12px">→ nested in</span>
+              <span class="note" style="margin:0">→ nested in</span>
               <select id="linkDst" class="search-input" style="max-width:160px"></select>
               <button class="btn btn-primary" style="font-size:11px;padding:4px 10px" data-click="saveHostLink">Add</button>
               <button class="btn-ghost" style="font-size:11px;padding:4px 8px" data-click="toggleLinkHostsForm">Cancel</button>
@@ -517,9 +516,7 @@
         <!-- Bundle 3: Services → Maintenance (the planning form stays a pop-up) -->
         <div id="svc-panel-maintenance" style="display:none">
           <div class="maint-page-head">
-            <p class="maint-intro">Plan work ahead. While it runs, Boltarr pauses the services it covers (no alerts, no
-              downtime counted) and holds the devices' "went offline" alerts. Anything still down when it ends alerts as usual.
-              Public services and devices show it on the status page. Times in <b id="maintTz"></b>.</p>
+            <p class="maint-intro note">Plan work ahead: while it runs, Boltarr pauses the services it covers and holds the devices' "went offline" alerts. Times in <b id="maintTz"></b>.<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About planned maintenance" data-tip-text="Paused services send no alerts and count no downtime. Anything still down when the work ends alerts as usual, and public services and devices show the work on the status page."></button></p>
             <button class="btn btn-primary" data-click="maintNew">＋ Plan maintenance</button>
           </div>
           <div id="maintList"></div>
@@ -531,6 +528,7 @@
         <div class="table-toolbar" style="gap:10px;align-items:flex-start;flex-wrap:wrap">
           <div style="flex:1;min-width:260px">
             <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);margin-bottom:8px">Registered Public Keys</div>
+            <p class="note" style="margin:0 0 8px">Add the public half of each SSH key<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is SSH key?" data-tip="ssh-key"></button> you log in with. To put them on a device so you can log in over SSH<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is SSH?" data-tip="ssh"></button> without a password, open the device's SSH tab and run the deploy command it gives you.</p>
             <div id="sshKeysList" style="display:flex;flex-direction:column;gap:6px"></div>
             <div id="sshFoundList" class="ssh-found-overview" hidden></div>
           </div>
@@ -571,52 +569,51 @@
           <section class="set-card">
             <h3 class="set-card-title">🌍 Timezone</h3>
             <div class="form-row">
-              <label>Timezone</label>
+              <label>Timezone<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Timezone" data-tip-text="Boltarr uses it for schedule times, quiet hours, the daily digest and every time it shows you."></button></label>
               <div style="display:flex;gap:8px;flex:1;align-items:center">
                 <select id="setTimezone" data-change="updateTzPreview" style="flex:1"></select>
               </div>
             </div>
-            <p class="text-3" style="font-size:11px;line-height:1.5;margin:-6px 0 0">
-              Boltarr uses this for schedule times, quiet hours, the digest, and how times are shown. <span id="setTzPreview" style="color:var(--text-2)"></span>
-            </p>
+            <p class="note" style="margin:-6px 0 0"><span id="setTzPreview" style="color:var(--text-2)"></span></p>
           </section>
           <section class="set-card" id="setNamesCard" data-lvl="a">
             <h3 class="set-card-title">🏷️ Device names</h3>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
-              <input type="checkbox" id="setShortNames"> Short names
+              <input type="checkbox" id="setShortNames"> Short names<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Short names" data-tip-text="Shows phone-1 instead of phone-1.lan.example.com, in the app and in alerts. The full name is kept for the device panel and search, and names you set yourself always show as you typed them."></button>
             </label>
-            <p class="text-3" style="font-size:11px;line-height:1.5;margin:0">
-              Shows <span class="mono">phone-1</span> for <span class="mono">phone-1.lan.example.com</span>, in the app and in alerts.
-              The full name is kept, shown in the device panel, and found by search. Names you set yourself are always shown as you typed them.</p>
           </section>
           <section class="set-card" data-nosave>
-            <h3 class="set-card-title">👁 View level</h3>
-            <p class="text-3" style="font-size:11px;line-height:1.5;margin:0">How much Boltarr shows on screen. It only changes what you see: everything keeps working the same.
-              Saved on this browser only, and applies straight away.</p>
+            <h3 class="set-card-title">👁 View level<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About View level" data-tip-text="How much Boltarr shows on screen. It only changes what you see; everything keeps working the same."></button></h3>
+            <p class="note" style="margin:0">Saved on this browser only, and applies straight away.</p>
             <div class="level-choices">
               <button class="level-choice" data-level-pick="basic" data-click="setViewLevel" data-args='["basic"]'>
-                <b>Basic</b><span>The essentials: what's on my network, and is it working?</span></button>
+                <b>Simple</b><span>What's on my network, and is it working?</span></button>
               <button class="level-choice" data-level-pick="intermediate" data-click="setViewLevel" data-args='["intermediate"]'>
-                <b>Intermediate</b><span>Adds tools for running a homelab: schedules, hierarchy, status page.</span></button>
+                <b>Homelab</b><span>Adds schedules, the map's hierarchy and a status page.</span></button>
               <button class="level-choice" data-level-pick="advanced" data-click="setViewLevel" data-args='["advanced"]'>
-                <b>Advanced</b><span>Everything, with every option.</span></button>
+                <b>Full</b><span>Every setting, column and tool. Nothing hidden.</span></button>
             </div>
           </section>
           <section class="set-card" data-nosave id="setStartCard">
             <h3 class="set-card-title">🚪 Start page</h3>
             <div class="form-row">
-              <label for="setStartPage">Open Boltarr on</label>
+              <label for="setStartPage">Open Boltarr on<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Start page" data-tip-text="Your phone can start on Home while your computer starts on Services. A bookmark to a page always opens that page."></button></label>
               <select id="setStartPage" data-change="setStartPage">
                 <option value="home">Home</option><option value="topology">Map</option><option value="services">Services</option>
                 <option value="hosts">Hosts</option><option value="activity">Activity</option>
               </select>
             </div>
-            <p class="text-3" style="font-size:11px;line-height:1.5;margin:-6px 0 0">Saved on this browser only, and applies straight away:
-              your phone can start on Home while your computer starts on Services. A bookmark to a page always opens that page.</p>
+            <p class="note" style="margin:-6px 0 0">Saved on this browser only, and applies straight away.</p>
           </section>
           <section class="set-card" data-nosave>
-            <h3 class="set-card-title">👋 Welcome</h3>
-            <p class="text-3" style="font-size:11px;line-height:1.5;margin:0">The window new installs see first: timezone, view level and your network.</p>
+            <h3 class="set-card-title">⌨ Keyboard</h3>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
+              <input type="checkbox" id="setSlashSearch" data-change="setSlashSearch" checked> Press / to search<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About the / key" data-tip-text="Turn it off if you use voice control or a keyboard where / is easy to hit by accident. Ctrl+K (⌘K on a Mac) always opens search."></button>
+            </label>
+            <p class="note" style="margin:0">Saved on this browser only.</p>
+          </section>
+          <section class="set-card" data-nosave>
+            <h3 class="set-card-title">👋 Welcome<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About the welcome" data-tip-text="The window a new install shows first, to set your timezone, view level and network."></button></h3>
             <button class="btn" style="align-self:flex-start" data-click="openWelcome">Show the welcome again</button>
           </section>
         </div>
@@ -625,11 +622,11 @@
         <div class="set-pane" id="set-pane-alerts" hidden>
           <div class="alerts-off-summary" id="alertsOffSummary" data-lvl="i" hidden></div>
           <section class="set-card" id="setNtfyCard">
-            <h3 class="set-card-title">📱 Where alerts go (ntfy)</h3>
+            <h3 class="set-card-title">📱 Where alerts go (ntfy)<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is ntfy?" data-tip="ntfy"></button></h3>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
               <input type="checkbox" id="setNtfyEnabled"> Enabled
             </label>
-            <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">
+            <p class="note" style="margin:0">
               Boltarr sends alerts to your phone via <a href="https://ntfy.sh" target="_blank" style="color:var(--accent)">ntfy</a>.
               Subscribe to your topic in the ntfy app to receive them.
             </p>
@@ -642,7 +639,7 @@
               <input id="setNtfyTopic" type="text" placeholder="my-secret-topic" class="mono">
             </div>
             <div class="form-row">
-              <label>Access token</label>
+              <label>Access token<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Token?" data-tip="token"></button></label>
               <input id="setNtfyToken" data-input="secretMoveCheck" type="password" placeholder="(optional — only if your ntfy needs a login)">
             </div>
             <label id="setNtfyMoveRow" class="secret-move" hidden>
@@ -661,11 +658,11 @@
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
               <input type="checkbox" id="setTgEnabled"> Enabled
             </label>
-            <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">
+            <p class="note" style="margin:0">
               The same alerts as ntfy, sent to a Telegram chat by your own bot. Boltarr only sends; it never reads your chat, except once, when you press Find my chat ID.
               <a href="https://github.com/brq-ae/boltarr/wiki/Notifications#telegram" target="_blank" rel="noopener" style="color:var(--accent)">How to set it up</a>
             </p>
-            <p class="tg-privacy">⚠ Alerts sent to Telegram pass through Telegram's servers and are <b>not end-to-end encrypted</b>: Telegram can read them and keeps them until you delete them. They include device names, IP addresses and, if those alerts are on, open ports. For alerts that never leave your network, use self-hosted ntfy.</p>
+            <p class="note warn">⚠ Alerts sent to Telegram pass through Telegram's servers and are <b>not end-to-end encrypted</b>: Telegram can read them and keeps them until you delete them. They include device names, IP addresses and, if those alerts are on, open ports. For alerts that never leave your network, use self-hosted ntfy.</p>
             <div class="form-row">
               <label>Bot token</label>
               <input id="setTgToken" type="password" class="mono" autocomplete="off" placeholder="123456789:ABC… from @BotFather">
@@ -686,18 +683,15 @@
           <section class="set-card">
             <h3 class="set-card-title">◈ Service alerts</h3>
             <div class="form-row" style="flex-wrap:wrap;gap:8px">
-              <label>Alert after service down for</label>
+              <label>Alert after service down for<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Alert after" data-tip-text="How often services are checked is set under Monitoring → Service checks. An alert can&#x27;t fire faster than one check."></button></label>
               <input id="setAlertAfter" type="number" min="0" style="width:64px" value="5">
-              <span style="font-size:11px;color:var(--text-3)">minutes (0 = alert immediately)</span>
+              <span class="note" style="margin:0">minutes (0 = alert immediately)</span>
             </div>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer" title="When a host is offline, its services' down-alerts are held — you get one host-offline alert instead of many">
-                <input type="checkbox" id="setSuppressHostDown"> Suppress service-down alerts when the host is offline
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
+                <input type="checkbox" id="setSuppressHostDown"> Suppress service-down alerts when the host is offline<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Suppress service-down alerts" data-tip-text="When a device goes offline, you get one device-offline alert instead of one for each of its services."></button>
               </label>
             </div>
-            <p class="text-3" style="font-size:10px;line-height:1.5;margin:0">
-              How often services are checked is set under Monitoring → Service checks; an alert can't fire faster than one check.
-            </p>
           </section>
 
           <section class="set-card" data-fold-form>
@@ -705,9 +699,7 @@
               <h3 class="set-card-title">🔔 Device &amp; network alerts</h3>
               <label><input type="checkbox" id="setCaEnabled"> Enabled</label>
             </div>
-            <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">
-              Which recorded changes send an alert, plus the scan summary and the daily digest. Needs ntfy or Telegram set up (above). Changes are recorded under Monitoring → Changes history; everything stays in the Changes feed regardless.
-            </p>
+            <p class="note" style="margin:0">Which changes send an alert, plus the scan summary and the daily digest. Needs ntfy or Telegram set up (above).<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Device &amp; network alerts" data-tip-text="What gets recorded is set under Monitoring → Changes history. Everything recorded stays in Activity → Changes, whatever you pick here."></button></p>
             <div class="form-row" data-fold="i" style="flex-wrap:wrap;gap:8px">
               <label>Alert for</label>
               <select id="setCaScope" style="max-width:220px">
@@ -715,7 +707,7 @@
                 <option value="dynamic">Dynamic hosts only</option>
                 <option value="all">All hosts (static + dynamic)</option>
               </select>
-              <span style="font-size:11px;color:var(--text-3)">unknown-classified hosts never alert</span>
+              <span class="note" style="margin:0">unknown-classified hosts never alert</span>
             </div>
             <div class="scan-checks" style="padding-left:2px">
               <label><input type="checkbox" id="setCaHostNew"> New host</label>
@@ -729,20 +721,20 @@
               <label><input type="checkbox" id="setCaOnline"> Host online</label>
             </div>
             <div class="scan-checks" data-fold="a" style="padding-left:2px">
-              <label title="A roaming device keeps its MAC across IPs/APs"><input type="checkbox" id="setCaIncludeMac"> Attach device MAC to alerts (offline/online, scan summary, digest)</label>
-              <label title="A host's extra IPs are pinged on their own. Untick to keep their offline/online in the Changes feed without sending alerts."><input type="checkbox" id="setCaIncludeAliases" data-fold-default="1"> Include alias IPs in offline/online alerts</label>
+              <label><input type="checkbox" id="setCaIncludeMac"> Attach device MAC to alerts (offline/online, scan summary, digest)<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Attach device MAC" data-tip-text="Helps you recognise a device that moves around: it keeps its MAC address when its IP address or Wi-Fi access point changes."></button></label>
+              <label><input type="checkbox" id="setCaIncludeAliases" data-fold-default="1"> Include alias IPs in offline/online alerts<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About alias IPs" data-tip-text="A device&#x27;s extra IP addresses are pinged on their own. Untick to keep their offline/online in Activity → Changes without sending alerts."></button></label>
             </div>
             <div class="settings-sub">Scan summary &amp; daily digest</div>
             <div class="scan-checks" style="padding-left:2px">
               <label><input type="checkbox" id="setCaOnScan"> Summary after each scan</label>
               <label><input type="checkbox" id="setCaDigest"> Daily digest at</label>
-              <input id="setCaDigestTime" type="time" value="08:00" style="width:110px">
-              <label title="Monitored services that were down in the last 24 hours, or are down now. Instant down/recovered alerts are set under Service alerts above."><input type="checkbox" id="setCaDigestServices"> Include service outages</label>
+              <input id="setCaDigestTime" aria-label="Daily digest time" type="time" value="08:00" style="width:110px">
+              <label><input type="checkbox" id="setCaDigestServices"> Include service outages<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About service outages in the digest" data-tip-text="Lists monitored services that were down in the last 24 hours or are down now. Instant down and recovered alerts are set under Service alerts above."></button></label>
             </div>
             <div class="scan-checks" style="padding-left:2px">
-              <label data-needs="ai" title="Uses your AI server (Settings → AI). If it doesn't answer within 60 seconds, the digest is sent without the summary."><input type="checkbox" id="setCaDigestAi"> Add a short AI summary to the digest</label>
-              <select id="setCaDigestAiModel" data-needs="ai" title="Which AI model writes the summary" style="font-size:12px;max-width:200px"></select>
-              <button class="btn btn-primary" style="font-size:12px" data-click="previewDigest" title="Shows what the digest would say right now. Nothing is sent.">Preview digest</button>
+              <label data-needs="ai"><input type="checkbox" id="setCaDigestAi"> Add a short AI summary to the digest<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About the AI summary" data-tip-text="Uses your AI server (Settings → AI). If it doesn&#x27;t answer within 60 seconds, the digest goes out without the summary."></button></label>
+              <select id="setCaDigestAiModel" data-needs="ai" title="AI model for the summary" style="font-size:12px;max-width:200px"></select>
+              <button class="btn btn-primary" style="font-size:12px" data-click="previewDigest">Preview digest</button><button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Preview digest" data-tip-text="Shows what the digest would say right now. Nothing is sent."></button>
             </div>
             <div id="digestPreview" class="digest-preview" hidden></div>
             <div id="pastDigests"></div>
@@ -752,19 +744,15 @@
             <h3 class="set-card-title">🌙 Quiet hours</h3>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
-                <input type="checkbox" id="setQuietEnabled" data-change="onQuietToggle"> Quiet hours (mute alerts)
+                <input type="checkbox" id="setQuietEnabled" data-change="onQuietToggle"> Quiet hours (mute alerts)<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Quiet hours" data-tip-text="Alerts are held during these hours (your local time). Anything still down when they end alerts you then; devices going offline or online and services coming back arrive in one summary."></button>
               </label>
               <span id="setQuietRange" style="display:none;align-items:center;gap:6px">
-                <span style="font-size:11px;color:var(--text-3)">from</span>
-                <input id="setQuietStart" type="time" value="02:00">
-                <span style="font-size:11px;color:var(--text-3)">to</span>
-                <input id="setQuietEnd" type="time" value="05:00">
+                <span class="note" style="margin:0">from</span>
+                <input id="setQuietStart" aria-label="Quiet hours from" type="time" value="02:00">
+                <span class="note" style="margin:0">to</span>
+                <input id="setQuietEnd" aria-label="Quiet hours to" type="time" value="05:00">
               </span>
             </div>
-            <p class="text-3" style="font-size:10px;line-height:1.5;margin:0">
-              During quiet hours (your local time) alerts are held. Anything still down when the window ends alerts you then;
-              devices going offline or online and services coming back are sent together in one summary.
-            </p>
           </section>
         </div>
 
@@ -781,40 +769,32 @@
                 <option value="15">15 minutes</option><option value="60">1 hour</option></select>
             </div>
             <div class="form-row">
-              <label for="setInetTargets">Public addresses to try (up to 3)</label>
+              <label for="setInetTargets">Public addresses to try (up to 3)<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About the internet check" data-tip-text="Boltarr briefly connects to these and sends nothing about your network. It says &quot;down&quot; only when all of them fail 3 times in a row, and shows it on Home and in Activity."></button></label>
               <input id="setInetTargets" type="text" class="mono" placeholder="1.1.1.1, 9.9.9.9" style="flex:1">
             </div>
-            <p class="text-3" style="font-size:11px;line-height:1.5;margin:-6px 0 0">Boltarr briefly connects to these addresses and closes the connection.
-              Nothing about your network is sent. It says "down" only when all of them fail 3 times in a row, and shows it on Home and in
-              Activity. Addresses only (no names), so a DNS or Pi-hole problem can't fool it. Off until you turn it on.</p>
+            <p class="note" style="margin:-6px 0 0">Addresses only, not names, so a DNS<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is DNS?" data-tip="dns"></button> or Pi-hole problem can't fool it.</p>
             <p id="setInetState" class="health-line" hidden></p>
           </section>
           <section class="set-card" data-fold-form>
             <h3 class="set-card-title">◈ Service checks</h3>
             <div class="form-row" data-fold="i" style="flex-wrap:wrap;gap:8px">
-              <label>Probe each service every</label>
+              <label>Probe each service every<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About the check interval" data-tip-text="It&#x27;s also the width of one &quot;1 hour&quot; tick on the status page. Shorter notices an outage sooner but adds load, and a blip shorter than this can be missed."></button></label>
               <input id="setCheckSeconds" type="number" min="15" max="600" style="width:64px" value="60">
-              <span style="font-size:11px;color:var(--text-3)">seconds (15–600)</span>
+              <span class="note" style="margin:0">seconds (15–600)</span>
             </div>
-            <p class="text-3" data-fold="i" style="font-size:10px;line-height:1.5;margin:0">
-              How often monitored services are checked, and the width of one “1 hour” tick on the status page. Longer = lighter load but slower to notice an outage — detection is accurate to about ±this interval, and a blip shorter than it can be missed. The down-alert grace (Alerts → Service alerts) can’t fire faster than one probe.
-            </p>
           </section>
 
           <section class="set-card" data-fold-form>
-            <h3 class="set-card-title">📡 Device up/down (liveness)</h3>
+            <h3 class="set-card-title">📡 Device up/down (liveness)<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About device up/down" data-tip-text="A light background ping sweep marks each known device online or offline (the dot in the Hosts table). Those changes feed the Changes history and the alerts on the Alerts tab."></button></h3>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
               <input type="checkbox" id="setLvEnabled"> Enabled
             </label>
-            <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">
-              A light background ping sweep marks each known host online/offline (the dot in the Hosts table). Offline/online transitions feed the Changes history below and the alerts on the Alerts tab.
-            </p>
             <div class="form-row" data-fold="i" style="flex-wrap:wrap;gap:8px">
               <label>Sweep every</label>
               <input id="setLvInterval" type="number" min="1" style="width:64px" value="3">
-              <span style="font-size:11px;color:var(--text-3)">min · offline after</span>
-              <input id="setLvOfflineAfter" type="number" min="1" style="width:64px" value="3">
-              <span style="font-size:11px;color:var(--text-3)">missed sweeps</span>
+              <span class="note" style="margin:0">min · offline after</span>
+              <input id="setLvOfflineAfter" aria-label="Offline after this many missed sweeps" type="number" min="1" style="width:64px" value="3">
+              <span class="note" style="margin:0">missed sweeps</span>
             </div>
           </section>
 
@@ -823,9 +803,7 @@
               <h3 class="set-card-title">🔔 Changes history</h3>
               <label><input type="checkbox" id="setCtEnabled"> Enabled</label>
             </div>
-            <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">
-              What each scan finds changed vs. before (new hosts, opened/closed ports, MAC/hostname changes), recorded to the Changes feed (Activity → Changes). Which of these also alert you is set on the Alerts tab.
-            </p>
+            <p class="note" style="margin:0">What each scan finds changed since the last one, kept in Activity → Changes.<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Changes history" data-tip-text="For example new devices, opened or closed ports, and changed MAC addresses or names. Which of these also alert you is set on the Alerts tab."></button></p>
             <div class="scan-checks" data-fold="i" style="padding-left:2px">
               <label><input type="checkbox" id="setCtHostNew" data-fold-default="1"> New host</label>
               <label><input type="checkbox" id="setCtPortOpened" data-fold-default="1"> Port opened</label>
@@ -838,21 +816,18 @@
             <div class="form-row" style="flex-wrap:wrap;gap:8px">
               <label>Keep history for</label>
               <input id="setCtRetention" type="number" min="1" style="width:70px" value="90">
-              <span style="font-size:11px;color:var(--text-3)">days</span>
+              <span class="note" style="margin:0">days</span>
             </div>
           </section>
 
           <section class="set-card" id="setIphCard" data-lvl="a">
-            <h3 class="set-card-title">🕓 IP History</h3>
-            <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">
-              Hosts → IP History lists every static-range IP (outside the DHCP pool) and how long since it last answered. These decide when an unseen IP reads as stale (probably free) or gone (safe to reuse).
-            </p>
+            <h3 class="set-card-title">🕓 IP History<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About IP History" data-tip-text="Hosts → IP History lists every fixed-range address (outside the DHCP pool) and how long since it last answered. These decide when an unseen address reads as stale (probably free) or gone (safe to reuse)."></button></h3>
             <div class="form-row" style="flex-wrap:wrap;gap:8px">
               <label>Stale after</label>
               <input id="setIphStale" type="number" min="1" style="width:64px" value="30">
-              <span style="font-size:11px;color:var(--text-3)">days · gone after</span>
-              <input id="setIphGone" type="number" min="1" style="width:64px" value="60">
-              <span style="font-size:11px;color:var(--text-3)">days</span>
+              <span class="note" style="margin:0">days · gone after</span>
+              <input id="setIphGone" aria-label="Gone after (days)" type="number" min="1" style="width:64px" value="60">
+              <span class="note" style="margin:0">days</span>
             </div>
           </section>
         </div>
@@ -860,33 +835,28 @@
         <!-- ── Status page ── -->
         <div class="set-pane" id="set-pane-statuspage" hidden>
           <section class="set-card" id="setSpCard">
-            <h3 class="set-card-title">🌐 Public status page</h3>
+            <h3 class="set-card-title">🌐 Public status page<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About the public status page" data-tip-text="Boltarr sends a cleaned-up status of the services you mark &quot;public&quot; to a separate status app on your home network."></button></h3>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
               <input type="checkbox" id="setSpEnabled"> Enabled
             </label>
-            <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">
-              Boltarr pushes a sanitized status of services you mark "public" to a separate status app over your LAN.
-            </p>
             <div class="form-row">
               <label>Status app URL</label>
               <input id="setSpUrl" data-input="secretMoveCheck" type="text" placeholder="http://192.168.1.20:12102">
             </div>
             <div class="form-row" style="flex-wrap:wrap;gap:8px">
-              <label>Token</label>
+              <label>Token<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Token?" data-tip="token"></button></label>
               <input id="setSpToken" data-input="secretMoveCheck" type="password" placeholder="shared secret" style="flex:1;min-width:160px">
-              <button class="btn" type="button" data-click="generateStatusToken" title="Generate a random token, then copy it into the status app's .env">Generate</button>
+              <button class="btn" type="button" data-click="generateStatusToken">Generate</button>
             </div>
             <label id="setSpMoveRow" class="secret-move" hidden>
               <input type="checkbox" id="setSpMoveOk"> <span><b>Send my saved status page token to this new address.</b>
               Your status page token is hidden, so it isn't sent to a new address unless you tick this — or type it again. It stays saved either way.</span>
             </label>
-            <p class="text-3" style="font-size:10px;line-height:1.5;margin:0">
-              The same token must be set in the status app's <code>.env</code> (<code>STATUS_TOKEN</code>).
-            </p>
+            <p class="note" style="margin:0">The same token must be set in the status app's <code>.env</code> (<code>STATUS_TOKEN</code>): press Generate for a random one, then copy it there.</p>
             <div class="form-row">
               <label>Show "Status unknown" after</label>
               <div style="display:flex;align-items:center;gap:6px">
-                <input id="setSpStale" type="number" min="1" max="1440" style="width:80px"> <span class="text-3" style="font-size:11px">minutes without an update from Boltarr</span>
+                <input id="setSpStale" type="number" min="1" max="1440" style="width:80px"> <span class="note" style="margin:0">minutes without an update from Boltarr</span>
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:10px">
@@ -898,15 +868,14 @@
 
           <!-- Status page bundle: everything visitors see is set here (the status page has no admin panel) -->
           <section class="set-card" id="spLookCard" data-nosave>
-            <h3 class="set-card-title">🎨 Look</h3>
-            <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">How your status page looks to visitors. Pick a theme, then change any colour if you like — your page, your colours.</p>
+            <h3 class="set-card-title">🎨 Look<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About the status page look" data-tip-text="How your status page looks to visitors. Pick a theme, then change any colour you like."></button></h3>
             <div class="sp-look">
               <div class="sp-look-form">
                 <div class="sp-themes" id="spThemes" role="radiogroup" aria-label="Theme"></div>
                 <div id="spColours"></div>
                 <div class="sp-row2">
                   <label>Page name <input id="spName" type="text" maxlength="60" data-input="spLookEdited"></label>
-                  <label><span>Tagline <span class="text-3">(optional)</span></span> <input id="spTagline" type="text" maxlength="120" data-input="spLookEdited"></label>
+                  <label><span>Tagline <span class="note">(optional)</span></span> <input id="spTagline" type="text" maxlength="120" data-input="spLookEdited"></label>
                 </div>
                 <div class="sp-row2">
                   <label>Font
@@ -948,14 +917,14 @@
                     <button class="btn" data-click="spPreviewState" data-args='["unknown"]' aria-pressed="false">Unknown</button>
                   </span></div>
                 <div id="spPreview" aria-hidden="true"></div>
-                <p class="text-3" style="font-size:11px;line-height:1.5;margin:6px 0 0">Changes show here straight away. <b>Save look</b> sends them to your status page; visitors see them within a minute.</p>
+                <p class="note" style="margin:6px 0 0">Changes show here straight away. <b>Save look</b> sends them to your status page; visitors see them within a minute.</p>
               </div>
             </div>
           </section>
 
           <section class="set-card" id="spNoticesCard" data-nosave>
             <h3 class="set-card-title">📣 Notices</h3>
-            <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">Messages for visitors, e.g. "New router on Friday — short drops 09:00–10:00". Planned work that pauses your services goes in <a href="#" data-click="openMaintModal">Services → 🗓 Maintenance</a> instead; it shows on the status page by itself.</p>
+            <p class="note" style="margin:0">Messages for visitors, e.g. "New router on Friday — short drops 09:00–10:00". Planned work that pauses your services goes in <a href="#" data-click="openMaintModal">Services → 🗓 Maintenance</a> instead; it shows on the status page by itself.</p>
             <div id="spNotices"></div>
             <div class="sp-notice-form" id="spNoticeForm">
               <div class="sp-row2">
@@ -963,10 +932,10 @@
                 <label>Kind
                   <select id="spNoticeKind"><option value="info">Info</option><option value="maintenance">Maintenance</option><option value="critical">Important</option></select></label>
               </div>
-              <label><span>Text <span class="text-3">(optional)</span></span> <textarea id="spNoticeBody" rows="2" maxlength="600" placeholder="Short drops are possible between 09:00 and 10:00."></textarea></label>
+              <label><span>Text <span class="note">(optional)</span></span> <textarea id="spNoticeBody" rows="2" maxlength="600" placeholder="Short drops are possible between 09:00 and 10:00."></textarea></label>
               <div class="sp-row2">
-                <label><span>Show from <span class="text-3">(optional)</span></span> <input id="spNoticeStarts" type="datetime-local"></label>
-                <label><span>Until <span class="text-3">(optional — empty keeps it up)</span></span> <input id="spNoticeEnds" type="datetime-local"></label>
+                <label><span>Show from <span class="note">(optional)</span></span> <input id="spNoticeStarts" type="datetime-local"></label>
+                <label><span>Until <span class="note">(optional — empty keeps it up)</span></span> <input id="spNoticeEnds" type="datetime-local"></label>
               </div>
               <div class="sp-actions">
                 <button class="btn btn-primary" data-click="spSaveNotice" id="spNoticeSaveBtn">Add notice</button>
@@ -976,8 +945,7 @@
           </section>
 
           <section class="set-card" id="spVisitorsCard" data-nosave>
-            <h3 class="set-card-title">👁 What visitors see</h3>
-            <p class="text-3" style="font-size:11px;line-height:1.6;margin:0">Only what's ticked here is ever sent to your status page — the rest never leaves your home. To check private things when you're away, open Boltarr itself through a VPN (for example Tailscale) rather than opening Boltarr to the internet.</p>
+            <h3 class="set-card-title">👁 What visitors see<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About what visitors see" data-tip-text="Only what you tick here is ever sent to your status page; the rest never leaves your home. To check private things when you&#x27;re away, reach Boltarr through a VPN like Tailscale instead of opening it to the internet."></button></h3>
             <div id="spVisitors"></div>
           </section>
         </div>
@@ -985,12 +953,7 @@
         <!-- ── AI ── -->
         <div class="set-pane" id="set-pane-ai" hidden>
           <section class="set-card" id="setAiCard">
-            <h3 class="set-card-title">🤖 AI server</h3>
-            <p class="text-3" style="font-size:11px;line-height:1.6">
-              Settings are saved to <code>data/config.yaml</code>.<br>
-              Environment variables (<code>LLM_PROVIDER</code>, <code>LLM_BASE_URL</code>,
-              <code>LLM_API_KEY</code>, <code>LLM_MODEL</code>) override this file when set.
-            </p>
+            <h3 class="set-card-title">🤖 AI server<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About the AI server settings" data-tip-text="These settings are saved in data/config.yaml. The environment variables LLM_PROVIDER, LLM_BASE_URL, LLM_API_KEY and LLM_MODEL override them when they&#x27;re set."></button></h3>
             <div class="form-row">
               <label>Provider</label>
               <select id="setProvider" data-change="onSettingsProviderChange">
@@ -1013,8 +976,8 @@
               Your AI key is hidden, so it isn't sent to a new address unless you tick this — or type it again. It stays saved either way.</span>
             </label>
             <div class="form-row">
-              <label>Default Model</label>
-              <input id="setModel" type="text" list="setModelList" autocomplete="off" title="Pick a model from your AI server, or type any name" placeholder="Pick from the list or type a name">
+              <label>Default Model<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is AI model?" data-tip="llm"></button></label>
+              <input id="setModel" type="text" list="setModelList" autocomplete="off" placeholder="Pick from the list or type a name">
               <datalist id="setModelList"></datalist>
             </div>
             <div class="form-2col">
@@ -1028,33 +991,29 @@
               </div>
             </div>
             <div id="setCtxRow" class="form-row" style="flex-wrap:wrap;gap:8px">
-              <label>Context&nbsp;(tokens)</label>
+              <label>Context&nbsp;(tokens)<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Context size?" data-tip="context"></button></label>
               <input id="setNumCtx" type="number" style="width:90px" min="0" step="1024" value="8192" data-input="showCtxInfo">
-              <span class="text-3" style="font-size:11px">How much the model may read at once. Too small cuts off the chat's network notes; bigger uses more GPU memory. 0 = Ollama's default.</span>
-              <p class="settings-hint ctx-info" id="setCtxInfo" hidden></p>
+              <span class="note" style="margin:0">0 = Ollama's default. Too small cuts off the chat's network notes; bigger uses more GPU memory.</span>
+              <p class="note ctx-info" id="setCtxInfo" hidden></p>
             </div>
             <div id="setTestResult" class="settings-test-result" style="display:none"></div>
             <button class="btn btn-primary" style="font-size:12px;align-self:flex-start" data-click="testLLMConnection">⚡ Test AI</button>
           </section>
 
           <section class="set-card">
-            <h3 class="set-card-title">🗂 AI history</h3>
-            <p class="text-3" style="font-size:11px;line-height:1.5;margin:0">
-              Keeps earlier AI results — host Analyze, Analyze Network, Explain on outages and digest summaries —
-              so you can open them again under "Earlier", and a record of the chat's AI actions you did or cancelled.
-            </p>
+            <h3 class="set-card-title">🗂 AI history<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About AI history" data-tip-text="Keeps earlier AI results (host Analyze, Analyze Network, Explain on outages and digest summaries) so you can open them again under &quot;Earlier&quot;. It also keeps a record of the chat&#x27;s AI actions you did or cancelled."></button></h3>
             <div class="scan-checks" style="padding-left:2px">
               <label><input type="checkbox" id="setAiHistEnabled" data-change="aiHistoryChanged"> Save AI results</label>
             </div>
             <div class="form-row" style="flex-wrap:wrap;gap:8px">
               <label>Keep up to</label>
               <input id="setAiHistKeep" type="number" style="width:70px" min="1" max="1000" value="10" data-input="aiHistoryChanged">
-              <span class="text-3" style="font-size:11px">per item</span>
+              <span class="note" style="margin:0">per item</span>
             </div>
             <div class="form-row" style="flex-wrap:wrap;gap:8px">
               <label>Delete after</label>
               <input id="setAiHistDays" type="number" style="width:70px" min="0" max="3650" value="90" data-input="aiHistoryChanged">
-              <span class="text-3" style="font-size:11px">days (0 = no time limit)</span>
+              <span class="note" style="margin:0">days (0 = no time limit)</span>
             </div>
             <div id="aiHistOffNote" class="ai-hist-note" hidden></div>
             <div class="ai-hist-clean" data-nosave>
@@ -1076,7 +1035,7 @@
             <h3 class="set-card-title">🔒 Login</h3>
             <!-- login off (an action: Turn on login) -->
             <div id="loginOff" data-nosave>
-              <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 10px">
+              <p class="note warn" style="margin:0 0 10px">
                 Login is <strong style="color:var(--text-2)">off</strong> — anyone who can reach Boltarr on your network can see and change everything, including your saved tokens. Set a password to require a login.
               </p>
               <div class="form-row"><label>Username</label><input id="loginNewUser" type="text" value="admin" autocomplete="username"></div>
@@ -1086,8 +1045,8 @@
             </div>
             <!-- login on -->
             <div id="loginOn" hidden>
-              <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 10px">
-                Login is <strong style="color:var(--green)">on</strong> for <span id="loginUserName" class="mono" style="color:var(--text-2)"></span>. A browser stays logged in until 60 days without a visit (or until the browser closes, if you untick “Keep me logged in”). Restore, factory reset and a few security settings ask for your password again.
+              <p class="note" style="margin:0 0 10px">
+                Login is <strong style="color:var(--green)">on</strong> for <span id="loginUserName" class="mono" style="color:var(--text-2)"></span>.<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About staying logged in" data-tip-text="A browser stays logged in until 60 days without a visit, or until it closes if you untick &quot;Keep me logged in&quot;. Restore, factory reset and a few security settings ask for your password again."></button>
                 Forgot it? Run <code>reset-password</code> in the container console.
               </p>
               <div class="set-group" data-nosave>
@@ -1096,19 +1055,15 @@
                 <div class="form-row"><label>New password</label><input id="loginChgPw" type="password" data-peek autocomplete="new-password"></div>
                 <div class="form-row"><label>Repeat new password</label><input id="loginChgPw2" type="password" data-peek autocomplete="new-password"></div>
                 <button class="btn btn-primary" style="font-size:12px;align-self:flex-start" data-click="changeLoginPassword">Change password</button>
-                <p class="text-3" style="font-size:11px;margin:-6px 0 0">Other browsers are logged out when you change it.</p>
+                <p class="note" style="margin:-6px 0 0">Other browsers are logged out when you change it.</p>
               </div>
 
               <div id="loginProxyPart" data-lvl="a" style="display:contents">
-              <div class="settings-sub">Login service in front (optional)</div>
-              <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">
-                If Boltarr sits behind Authelia, Authentik or similar, it can trust that service's login so you only sign in once.
-                Only requests from the addresses below are trusted.
-              </p>
+              <div class="settings-sub">Login service in front (optional)<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About a login service in front" data-tip-text="If Boltarr sits behind Authelia, Authentik or similar, it can trust that service&#x27;s login so you sign in only once. Only requests from the addresses listed under Reverse proxies are trusted."></button></div>
               <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;margin-bottom:8px">
                 <input type="checkbox" id="loginTrustProxy" style="accent-color:var(--accent)"> Trust the login service
               </label>
-              <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px" id="loginProxyWho">
+              <p class="note" style="margin:0 0 8px" id="loginProxyWho">
                 Which address may say who is logged in: add your login service under
                 <a href="#" data-click="goReverseProxies">Reverse proxies</a> below and tick <b>may also say who is logged in</b>.
               </p>
@@ -1124,11 +1079,10 @@
           </section>
 
           <section class="set-card" id="setApiKeysSection" data-nosave data-lvl="a">
-            <h3 class="set-card-title">🔑 API keys</h3>
-            <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">
-              Let another app (a dashboard widget, Home Assistant, a script) read your hosts, services, subnets and changes.
-              A key can only read, and "Only from" can limit where it may be used. Send it as
-              <span class="mono">Authorization: Bearer &lt;key&gt;</span> to <span class="mono">/api/v1/…</span>.
+            <h3 class="set-card-title">🔑 API keys<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is API key?" data-tip="api-key"></button></h3>
+            <p class="note" style="margin:0 0 8px">
+              Lets another app (a dashboard widget, Home Assistant, a script) read your hosts, services, subnets and changes. A key can only read.
+              Send it as <span class="mono">Authorization: Bearer &lt;key&gt;</span> to <span class="mono">/api/v1/…</span>.
             </p>
             <p id="apiKeysLoginOff" class="secret-move" role="status" hidden>
               <span>Login is off, so other apps can already read Boltarr without a key — and so can anything else on your network.
@@ -1150,7 +1104,7 @@
                   <option value="home">Home network</option>
                   <option value="some">Only these addresses…</option></select></div>
               <div class="form-row" id="apiKeyIpRow" hidden><label for="apiKeyIp">Addresses</label><input id="apiKeyIp" type="text" class="mono" placeholder="192.168.1.20, 10.0.10.0/24"></div>
-              <p class="text-3" id="apiKeyFromHint" style="font-size:11px;line-height:1.5;margin:0 0 8px"></p>
+              <p class="note" id="apiKeyFromHint" style="margin:0 0 8px"></p>
               <div class="form-row"><label for="apiKeyExpires">Expires</label>
                 <select id="apiKeyExpires"><option value="">Never</option><option value="30">In 30 days</option>
                   <option value="90">In 90 days</option><option value="365">In a year</option></select></div>
@@ -1158,13 +1112,8 @@
             </div>
           </section>
           <section class="set-card" id="setProxiesSection" data-nosave data-lvl="a">
-            <h3 class="set-card-title">🔀 Reverse proxies</h3>
-            <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">
-              If you reach Boltarr through Nginx Proxy Manager, Traefik, Caddy, Cloudflare Tunnel or similar, Boltarr sees
-              the proxy's address instead of the real device. List the proxy here and Boltarr believes the address it passes on
-              (<span class="mono">X-Forwarded-For</span>) — only from these addresses, never from anything else.
-              That's what makes "Only from" on an API key work through a proxy.
-            </p>
+            <h3 class="set-card-title">🔀 Reverse proxies<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Reverse proxy?" data-tip="proxy"></button></h3>
+            <p class="note" style="margin:0 0 8px">If you reach Boltarr through a proxy (Nginx Proxy Manager, Traefik, Caddy, Cloudflare Tunnel…), for example to give it a name and HTTPS<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is HTTPS / TLS?" data-tip="https"></button>, list it here.<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About listing a proxy" data-tip-text="Behind a proxy, Boltarr sees the proxy&#x27;s address instead of the real device&#x27;s. It believes the real address (X-Forwarded-For) only from the proxies listed here, which is what makes &quot;Only from&quot; on an API key work through a proxy."></button></p>
             <p id="proxiesLoginOff" class="secret-move" role="status" hidden><span>Turn on login to add reverse proxies.</span></p>
             <div id="proxiesList" class="api-keys-list"></div>
             <div id="proxyNew">
@@ -1174,7 +1123,7 @@
           </section>
           <section class="set-card" id="setAddressesSection" data-nosave data-lvl="a">
             <h3 class="set-card-title">🌐 Addresses</h3>
-            <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px" id="addrStatus">
+            <p class="note" style="margin:0 0 8px" id="addrStatus">
               Boltarr opens at IP addresses, local names (like <span class="mono">nas</span> or <span class="mono">nas.local</span>)
               and the addresses below. This stops other websites from reaching it through your browser.
               Only allow names <strong>you</strong> type into the address bar.
@@ -1190,23 +1139,20 @@
             <button class="btn btn-primary" style="font-size:12px" data-click="addAddress">Allow</button>
           </section>
           <section class="set-card" id="setSecuritySection" data-lvl="a">
-            <h3 class="set-card-title">🛡 Allowed dashboards</h3>
-            <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">
-              Other sites can't show Boltarr inside a frame — that stops click-trick attacks.
-              To embed Boltarr in a dashboard (Homarr, Organizr, Home Assistant…), add the dashboard's address here,
+            <h3 class="set-card-title">🛡 Allowed dashboards<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About allowed dashboards" data-tip-text="Other sites can&#x27;t show Boltarr inside a frame, which stops click-trick attacks. The sites you list here can."></button></h3>
+            <p class="note" style="margin:0 0 8px">
+              To embed Boltarr in a dashboard (Homarr, Organizr, Home Assistant…), add the dashboard's address
               exactly as it appears in your browser's address bar. Several? Separate them with commas.
             </p>
             <div class="form-row"><label>Dashboard addresses</label><input id="setFrameOrigins" type="text" class="mono" placeholder="https://homarr.example, http://10.0.0.5:7575"></div>
-            <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 4px">
+            <p class="note" style="margin:0 0 4px">
               With login on, the dashboard should be on the same domain as Boltarr (e.g. both under <code>example.com</code>), otherwise browsers won't keep you logged in inside the frame.
             </p>
           </section>
 
           <section class="set-card" data-nosave data-lvl="a">
-            <h3 class="set-card-title">🛡 Strict mode</h3>
-            <p class="text-3" id="cspModeText" style="font-size:11px;line-height:1.5;margin:0 0 8px">
-              Strict mode is on: your browser refuses to run code written into the page, so code slipped into a hostname or note can't run. Anything it blocks is listed here.
-            </p>
+            <h3 class="set-card-title">🛡 Strict mode<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Strict mode" data-tip-text="Your browser refuses to run code written into the page, so code slipped into a hostname or note can&#x27;t run."></button></h3>
+            <p class="note" id="cspModeText" style="margin:0 0 8px">Strict mode is on. Anything it blocks is listed here.</p>
             <div id="cspSummary" class="text-3" style="font-size:12px;margin-bottom:6px">—</div>
             <div id="cspList" class="csp-list" hidden></div>
             <div style="display:flex;gap:6px;margin-top:6px">
@@ -1219,24 +1165,19 @@
         <!-- ── Data ── (each part acts straight away with its own button) -->
         <div class="set-pane" id="set-pane-data" hidden data-nosave>
           <form class="set-card" id="backupForm">
-            <h3 class="set-card-title">⬇ Backup</h3>
-            <p class="text-3" style="font-size:12px;line-height:1.55;margin:0">
-              A backup holds your whole Boltarr: hosts, services, history and settings — including your ntfy, Telegram and status-page tokens, AI key and login.
-            </p>
+            <h3 class="set-card-title">⬇ Backup<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About backups" data-tip-text="A backup holds your whole Boltarr: hosts, services, history and settings, including your ntfy, Telegram and status-page tokens, AI key and login."></button></h3>
             <p id="backupLoginOff" class="secret-move" role="status" hidden>
               <span>Login is off, so anyone on your network can download a backup like this one, tokens included.
               <a href="#" data-click="openLoginSettings">Turn on login</a> to keep it private.</span>
             </p>
             <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer">
               <input type="checkbox" id="backupProtect" checked style="accent-color:var(--accent);width:14px;height:14px" data-change="onBackupProtectChange">
-              <span>Protect with a password <span class="text-3">(recommended)</span></span>
+              <span>Protect with a password <span class="note">(recommended)</span></span>
             </label>
             <div id="backupPwRows">
               <div class="form-row"><label for="backupPw">Password (8+ characters)</label><input id="backupPw" type="password" autocomplete="new-password"></div>
               <div class="form-row"><label for="backupPw2">Repeat password</label><input id="backupPw2" type="password" autocomplete="new-password"></div>
-              <p class="text-3" style="font-size:11px;line-height:1.5;margin:-4px 0 0">
-                You'll need this password to restore. It can't be recovered — keep it somewhere safe. The file is a standard encrypted zip (7-Zip/WinRAR can open it too).
-              </p>
+              <p class="note warn" style="margin:-4px 0 0">You'll need this password to restore. It can't be recovered, so keep it somewhere safe.<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About the backup file" data-tip-text="The file is a standard encrypted zip, so 7-Zip or WinRAR can open it too."></button></p>
             </div>
             <div id="backupNoPwWarn" class="restore-warn" hidden>Without a password, anyone who gets this file can read your tokens and keys. Keep it private.</div>
             <div class="login-error" id="backupErr" role="alert"></div>
@@ -1244,11 +1185,8 @@
           </form>
 
           <section class="set-card" id="exportAllCard">
-            <h3 class="set-card-title">📄 Export everything</h3>
-            <p class="set-hint" style="margin:0">All your data as spreadsheets you can open without Boltarr (Excel, Numbers, LibreOffice):
-              devices, ports, links, services, history, schedules, SSH access and settings — with a README that explains each file.
-              Your passwords, tokens and keys are never included. It's for reading and keeping, not for restoring (use Backup for that).</p>
-            <p class="set-hint" style="margin:0">It still holds your network map (addresses, names, notes), so keep it somewhere private.</p>
+            <h3 class="set-card-title">📄 Export everything<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Export everything" data-tip-text="All your data as spreadsheets you can open without Boltarr (Excel, Numbers, LibreOffice), with a README that explains each file. Your passwords, tokens and keys are never included."></button></h3>
+            <p class="note" style="margin:0">For reading and keeping, not for restoring (use Backup for that). It still holds your network map (addresses, names, notes), so keep it somewhere private.</p>
             <div style="display:flex;align-items:center;gap:10px">
               <button class="btn btn-primary" id="exportAllBtn" data-click="exportEverything" style="align-self:flex-start">📄 Download export</button>
               <span class="login-error" id="exportAllErr" role="alert"></span>
@@ -1257,7 +1195,7 @@
 
           <section id="setRestoreCard" class="set-card">
             <h3 class="set-card-title">⬆ Restore</h3>
-            <p class="text-3" style="font-size:12px;line-height:1.55;margin:0">
+            <p class="note" style="margin:0">
               Replaces everything in Boltarr with a backup. Pick the file first: Boltarr checks it and shows what's in it — nothing changes until you press Restore now.
             </p>
             <div>
@@ -1266,12 +1204,12 @@
             </div>
             <div id="restoreBox" class="restore-box" hidden>
               <div id="restoreUpload">
-                <p class="text-3" style="font-size:12px;margin:0 0 8px">Uploading and checking <span id="restoreFileName" class="mono"></span>… nothing is changed yet.</p>
+                <p class="note" style="margin:0 0 8px">Uploading and checking <span id="restoreFileName" class="mono"></span>… nothing is changed yet.</p>
                 <div class="restore-bar"><div id="restoreUploadBar"></div></div>
                 <div id="restoreUploadPct" class="text-3 mono" style="font-size:11px;margin-top:6px">0%</div>
               </div>
               <form id="restorePwBox" hidden>
-                <p style="font-size:12px;margin:0 0 10px">🔒 <span id="restorePwMsg">This backup is password-protected.</span></p>
+                <p style="margin:0 0 10px">🔒 <span id="restorePwMsg">This backup is password-protected.</span></p>
                 <div class="form-row"><label for="restorePw">Backup password</label><input id="restorePw" type="password" autocomplete="off"></div>
                 <button class="btn btn-primary" type="submit" style="font-size:12px">Unlock</button>
               </form>
@@ -1314,19 +1252,19 @@
           <section class="set-card set-danger" data-lvl="a">
             <h3 class="set-card-title">⚠ Danger zone</h3>
             <div class="settings-sub" style="margin-top:0;padding-top:0;border-top:none">Reset all uptime</div>
-            <p class="text-3" style="font-size:12px;line-height:1.55;margin:0">
+            <p class="note" style="margin:0">
               Clears every outage record for all services and devices and restarts their uptime percentages from now. Your hosts and services stay.
             </p>
             <button class="btn btn-danger" style="font-size:12px;align-self:flex-start" data-click="resetAllUptime">↺ Reset all uptime</button>
 
             <div class="settings-sub">Factory reset</div>
-            <p class="text-3" style="font-size:12px;line-height:1.6;margin:0">
+            <p class="note warn" style="margin:0">
               This permanently deletes <strong>all network data</strong> — hosts, ports, services, subnets, scans,
               schedules, change history, uptime history, connections, VLANs, and SSH keys. It cannot be undone.
             </p>
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px">
               <input type="checkbox" id="resetKeepSettings" checked style="accent-color:var(--accent);width:14px;height:14px">
-              <span style="color:var(--text-2)">Keep settings <span style="color:var(--text-3)">(ntfy, Telegram, status page, timezone, AI). Uncheck to reset everything to a fresh install.</span></span>
+              <span style="color:var(--text-2)">Keep settings <span class="note">(ntfy, Telegram, status page, timezone, AI). Uncheck to reset everything to a fresh install.</span></span>
             </label>
             <div class="form-row" style="margin:0">
               <label>Type <code>DELETE</code> to confirm</label>
@@ -1358,16 +1296,14 @@
       <!-- Topology → Hierarchy sub-tab (its own panel; the nav shows it as Topology) -->
       <div class="tab-panel" id="panel-hierarchy">
         <div class="hierarchy-wrap">
-          <div class="hierarchy-toolbar">
+          <div class="hierarchy-toolbar" style="flex-wrap:wrap">
           <div class="svc-subtabs topo-subtabs">
             <button class="svc-subtab" data-click="setTab" data-args='["topology"]'>Graph</button>
             <button class="svc-subtab active" data-lvl="i" data-click="setTab" data-args='["hierarchy"]'>Hierarchy</button>
           </div>
             <button class="btn" data-click="loadHierarchy">↻ Recalculate</button>
             <button class="btn" data-click="printPage">⎙ Print / PDF</button>
-            <span style="font-size:11px;color:var(--text-3);margin-left:4px">
-              L1 = manual (set in Edit Host). L2+ derived from connections.
-            </span>
+            <span class="note" style="margin:0 0 0 4px">Levels<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About hierarchy levels" data-tip-text="L1 is the level you set by hand in Edit Host. L2 and below are worked out from the links between devices."></button></span>
           </div>
           <div id="hierarchyWrap"></div>
         </div>
@@ -1380,16 +1316,17 @@
       <div class="chat-header">
         <span class="chat-title">Network Assistant</span>
         <div style="display:flex;gap:4px;align-items:center;min-width:0">
-          <select id="chatModel" style="font-size:11px;padding:4px 7px;max-width:120px;min-width:0;background:var(--surface2);border:1px solid var(--border);color:var(--text-2);border-radius:var(--radius-sm)"></select>
+          <select id="chatModel" aria-label="AI model for the chat" style="font-size:11px;padding:4px 7px;max-width:120px;min-width:0;background:var(--surface2);border:1px solid var(--border);color:var(--text-2);border-radius:var(--radius-sm)"></select>
           <button class="btn-ghost chat-hbtn" id="chatNew" title="New chat (clears this conversation)">＋</button>
           <button class="btn-ghost chat-hbtn" id="chatCopyAll" data-more="⧉ Copy whole chat" title="Copy the whole conversation">⧉</button>
           <button class="btn-ghost chat-hbtn" id="chatDownload" data-more="⤓ Download chat (.md)" title="Download the conversation (.md)">⤓</button>
           <div class="more-wrap"><button class="btn-ghost chat-hbtn more-btn" data-click="toggleMoreMenu" title="More" aria-label="More">⋯</button><div class="col-menu"></div></div>
           <button class="btn-ghost chat-hbtn chat-wide-btn" id="chatWide" title="Wider chat">⤢</button>
-          <button class="btn-ghost" data-click="toggleChat" style="font-size:16px;padding:2px 6px">×</button>
+          <button class="btn-ghost" data-click="toggleChat" aria-label="Close the chat" title="Close" style="font-size:16px;padding:2px 6px">×</button>
         </div>
       </div>
-      <div class="chat-messages" id="chatMessages">
+      <div id="chatLive" class="sr-only" aria-live="polite"></div>
+      <div class="chat-messages" id="chatMessages" role="log" aria-live="off" aria-label="Chat messages">
         <div class="msg msg-assistant">Hi. I have full context on your network. Ask me about devices, services, topology, or security posture.</div>
       </div>
       <div class="chat-input-row">
@@ -1401,7 +1338,7 @@
     <!-- Host detail panel — inside content-area so it respects the sidebar boundary -->
     <div class="detail-panel" id="hostDetail"></div>
 
-  </div><!-- .content-area -->
+  </main><!-- .content-area -->
 
 </div><!-- .shell -->
 
@@ -1442,7 +1379,7 @@
       <input type="text" id="schedName" placeholder="e.g. Nightly deep scan">
     </div>
     <div class="form-row">
-      <label>Subnet</label>
+      <label>Subnet<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Subnet?" data-tip="subnet"></button></label>
       <select id="schedSubnet"></select>
     </div>
     <div class="form-row">
@@ -1454,7 +1391,7 @@
         <option value="unknown">Unknown only (known hosts)</option>
       </select>
     </div>
-    <p id="schedFilterNote" class="text-3" style="font-size:11px;line-height:1.5;margin:-4px 0 0;display:none">
+    <p id="schedFilterNote" class="note" style="margin:-4px 0 0;display:none">
       Only scans hosts Boltarr already knows in this class — it won't discover brand-new devices. Use "Whole range" for discovery.
     </p>
     <div class="form-row">
@@ -1477,16 +1414,16 @@
     <div class="form-row" id="schedIntervalRow">
       <label>Interval</label>
       <div style="display:flex;align-items:center;gap:8px;flex:1">
-        <span style="font-size:12px;color:var(--text-3)">every</span>
+        <span class="note" style="margin:0">every</span>
         <input type="number" id="schedInterval" min="0.25" step="0.25" value="6" style="width:80px">
-        <span style="font-size:12px;color:var(--text-3)">hours</span>
+        <span class="note" style="margin:0">hours</span>
       </div>
     </div>
     <div class="form-row" id="schedAnchorRow">
-      <label>Starting at <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
+      <label>Starting at <span class="note">(optional)</span></label>
       <div style="display:flex;align-items:center;gap:8px;flex:1">
         <input type="time" id="schedAnchor" style="width:120px">
-        <span style="font-size:11px;color:var(--text-3)">blank = start from now; a time aligns fires to the clock (cleanest for 2/3/4/6/8/12h)</span>
+        <span class="note" style="margin:0">blank = start from now; a time aligns fires to the clock (cleanest for 2/3/4/6/8/12h)</span>
       </div>
     </div>
     <div id="schedWeeklyRows" style="display:none">
@@ -1502,17 +1439,14 @@
 
     <div class="sidebar-divider" style="margin:6px 0" data-fold="a"></div>
     <div class="form-row" data-fold="a" style="flex-wrap:wrap;gap:8px">
-      <label>Active window <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
+      <label>Active window<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Active window" data-tip-text="Outside this window a due scan is skipped until it reopens; it can cross midnight, like 22:00–06:00. It doesn&#x27;t affect Run now or the device up/down checks."></button> <span class="note">(optional; blank = any time)</span></label>
       <div style="display:flex;align-items:center;gap:8px;flex:1;flex-wrap:wrap">
-        <span style="font-size:12px;color:var(--text-3)">only run between</span>
+        <span class="note" style="margin:0">only run between</span>
         <input type="time" id="schedWinStart" style="width:120px">
-        <span style="font-size:12px;color:var(--text-3)">and</span>
+        <span class="note" style="margin:0">and</span>
         <input type="time" id="schedWinEnd" style="width:120px">
       </div>
     </div>
-    <p class="text-3" data-fold="a" style="font-size:11px;line-height:1.5;margin:-4px 0 0">
-      Leave blank to run any time. Outside this window a due scan is silently skipped until it reopens (crosses midnight fine, e.g. 22:00–06:00). Doesn't affect Run now or liveness.
-    </p>
 
     <div class="form-row">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400">
@@ -1523,12 +1457,9 @@
     <div class="form-row" data-fold="a">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400">
         <input type="checkbox" id="schedSilent" style="accent-color:var(--accent);width:14px;height:14px">
-        <span style="color:var(--text-2)">🔕 Silent: record changes, send no alert</span>
+        <span style="color:var(--text-2)">🔕 Silent: record changes, send no alert</span><button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Silent" data-tip-text="Changes still show in Activity → Changes and in the daily digest. This applies to Run now too."></button>
       </label>
     </div>
-    <p class="text-3" data-fold="a" style="font-size:11px;line-height:1.5;margin:-4px 0 0">
-      Changes still show in Activity → Changes and in the daily digest. Applies to Run now too.
-    </p>
 
     <div class="modal-actions">
       <button class="btn" data-click="closeScheduleEditor">Cancel</button>
@@ -1546,17 +1477,17 @@
       <input type="text" id="subnetName" placeholder="e.g. Home LAN">
     </div>
     <div class="form-row">
-      <label>CIDR</label>
+      <label>CIDR<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is CIDR?" data-tip="cidr"></button></label>
       <input type="text" id="subnetCidr" placeholder="e.g. 192.168.1.0/24" class="mono">
     </div>
     <div class="form-row">
-      <label>Description <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
+      <label>Description <span class="note">(optional)</span></label>
       <input type="text" id="subnetDesc" placeholder="e.g. Main home network">
     </div>
     <div class="form-row" style="flex-wrap:wrap;gap:8px">
-      <label>DHCP range <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional — IPs in this range are "dynamic")</span></label>
+      <label>DHCP range<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is DHCP pool?" data-tip="dhcp-pool"></button> <span class="note">(optional — IPs in this range are "dynamic")</span></label>
       <input type="text" id="subnetDhcpStart" placeholder="192.168.1.100" class="mono" style="flex:1;min-width:120px">
-      <span style="color:var(--text-3);font-size:12px">to</span>
+      <span class="note" style="margin:0">to</span>
       <input type="text" id="subnetDhcpEnd" placeholder="192.168.1.254" class="mono" style="flex:1;min-width:120px">
     </div>
     <div class="modal-actions">
@@ -1592,26 +1523,23 @@
       <select id="welcomeTz"></select>
     </div>
     <div class="form-row">
-      <label>How much to show <span class="welcome-sub">(change it any time under View)</span></label>
+      <label>How much to show <span class="welcome-sub note">(change it any time under View)</span></label>
       <div class="level-choices">
         <button class="level-choice" data-level-pick="basic" data-click="setViewLevel" data-args='["basic"]'>
-          <b>Basic</b><span>The essentials: what's on my network, and is it working?</span></button>
+          <b>Simple</b><span>What's on my network, and is it working?</span></button>
         <button class="level-choice" data-level-pick="intermediate" data-click="setViewLevel" data-args='["intermediate"]'>
-          <b>Intermediate</b><span>Adds tools for running a homelab: schedules, hierarchy, status page.</span></button>
+          <b>Homelab</b><span>Adds schedules, the map's hierarchy and a status page.</span></button>
         <button class="level-choice" data-level-pick="advanced" data-click="setViewLevel" data-args='["advanced"]'>
-          <b>Advanced</b><span>Everything, with every option.</span></button>
+          <b>Full</b><span>Every setting, column and tool. Nothing hidden.</span></button>
       </div>
     </div>
     <div class="form-row">
-      <label for="welcomeNet">Your network <button type="button" class="hint-link" data-click="toggleWelcomeNetHelp" aria-label="What is this?">(?)</button></label>
+      <label for="welcomeNet">Your network<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About your network" data-tip-text="The range of addresses Boltarr scans for your devices: 192.168.1.0/24 means every address from 192.168.1.1 to .254. It&#x27;s filled in from Boltarr&#x27;s own network, so most people can leave it; you can add more later on Subnets."></button></label>
       <input type="text" id="welcomeNet" class="mono" placeholder="e.g. 192.168.1.0/24">
-      <p class="welcome-help" id="welcomeNetHelp" hidden>The range of addresses Boltarr will scan to find your devices. We filled it in from the network
-        Boltarr itself is on, so most people can leave it as it is. <b>192.168.1.0/24</b> means every address from 192.168.1.1 to
-        192.168.1.254. Change it only if your devices are on a different network. You can add more networks later on the Subnets page.</p>
     </div>
     <div class="modal-actions welcome-actions">
       <a class="welcome-wiki" href="https://github.com/brq-ae/boltarr/wiki" target="_blank" rel="noopener">📖 Learn how to use Boltarr</a>
-      <button class="btn-ghost" data-click="skipWelcome">Skip</button>
+      <button class="btn-ghost" data-click="skipWelcome" data-esc>Skip</button>
       <button class="btn btn-primary" id="welcomeStartBtn" data-click="welcomeStart">Add my network</button>
     </div>
   </div>
@@ -1622,7 +1550,7 @@
   <div class="modal" style="width:420px">
     <div class="modal-title">Merge Hosts</div>
     <input type="hidden" id="mergePrimaryIp">
-    <p style="font-size:12px;color:var(--text-2);margin:0 0 14px">
+    <p class="note warn" style="margin:0 0 14px">
       The selected host will be <strong>deleted</strong>. Its connections, ports, services,
       and any aliases will transfer to the primary host.
     </p>
@@ -1647,7 +1575,7 @@
     <div class="modal-title" id="runsOnTitle">Which machine is this on?</div>
     <input type="search" id="runsOnSearch" placeholder="Search by name or address" aria-label="Search machines" data-input="runsOnSearchTyped" style="width:100%;margin:6px 0 8px">
     <div id="runsOnList" class="runs-on-list"></div>
-    <p class="type-hint">Boltarr draws a dotted link to it on the map too.</p>
+    <p class="type-hint note">Boltarr draws a dotted link to it on the map too.</p>
     <div class="modal-actions"><button class="btn" data-click="closeRunsOn">Cancel</button></div>
   </div>
 </div>
@@ -1655,7 +1583,7 @@
 <div class="modal-overlay" id="runsHereModal">
   <div class="modal" style="width:480px" role="dialog" aria-modal="true" aria-labelledby="runsHereTitle">
     <div class="modal-title" id="runsHereTitle">What runs on this machine?</div>
-    <p class="type-hint" style="margin:0 0 8px">Tick its containers and VMs. Containers that share this machine's own address aren't listed: they show as its ports and services.</p>
+    <p class="type-hint note" style="margin:0 0 8px">Tick its containers<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Container?" data-tip="container"></button> and VMs<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is VM?" data-tip="vm"></button>. Containers that share this machine's own address aren't listed: they show as its ports and services.</p>
     <input type="search" id="runsHereSearch" placeholder="Search by name or address" aria-label="Search containers and VMs" data-input="runsHereSearchTyped" style="width:100%;margin:0 0 8px">
     <div id="runsHereRows" class="runs-on-list"></div>
     <div class="modal-actions"><button class="btn" data-click="closeRunsHere">Cancel</button><button class="btn btn-primary" data-click="saveRunsHere">Save</button></div>
@@ -1665,10 +1593,10 @@
 <div class="modal-overlay" id="oldLinksModal">
   <div class="modal" style="width:480px" role="dialog" aria-modal="true" aria-labelledby="oldLinksTitle">
     <div class="modal-title" id="oldLinksTitle">Draw these containers and VMs inside their machine?</div>
-    <p class="type-hint" style="margin:0 0 8px">These dotted Virtual links join a container or VM to another device. Boltarr can treat them as "runs on":
+    <p class="type-hint note" style="margin:0 0 8px">These dotted Virtual links join a container or VM to another device. Boltarr can treat them as "runs on":
       the machine is drawn as a box with them inside, and their panel says where they run. Untick any that mean something else.</p>
     <div id="oldLinksRows" class="runs-on-list"></div>
-    <div class="modal-actions"><button class="btn" data-click="skipOldLinks">Not now</button><button class="btn btn-primary" data-click="useOldLinks">Use the ticked ones</button></div>
+    <div class="modal-actions"><button class="btn" data-click="skipOldLinks" data-esc>Not now</button><button class="btn btn-primary" data-click="useOldLinks">Use the ticked ones</button></div>
   </div>
 </div>
 
@@ -1679,7 +1607,7 @@
     <div class="modal-title">Add Host</div>
     <div class="form-2col">
       <div class="form-row">
-        <label>IP Address <span style="color:var(--text-3);font-weight:400;text-transform:none">(leave blank if no IP)</span></label>
+        <label>IP Address<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is IP address?" data-tip="ip"></button> <span class="note">(leave blank if no IP)</span></label>
         <input type="text" id="addHostIp" placeholder="192.168.1.x or blank" class="mono">
       </div>
       <div class="form-row">
@@ -1699,7 +1627,7 @@
     </div>
     <div class="form-2col">
       <div class="form-row">
-        <label>MAC Address</label>
+        <label>MAC Address<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is MAC address?" data-tip="mac"></button></label>
         <input type="text" id="addHostMac" placeholder="aa:bb:cc:dd:ee:ff" class="mono" maxlength="17">
       </div>
       <div class="form-row">
@@ -1724,26 +1652,26 @@
     <input type="hidden" id="editIp">
     <div class="form-2col">
       <div class="form-row">
-        <label>IP address</label>
+        <label>IP address<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is IP address?" data-tip="ip"></button></label>
         <input type="text" id="editIpNew" class="mono" placeholder="192.168.1.50">
       </div>
       <div class="form-row">
         <label>Hostname / Label</label>
         <input type="text" id="editHostname" placeholder="e.g. main-router">
-        <p class="settings-hint net-name-hint" id="editNetName"></p>
+        <p class="net-name-hint note" id="editNetName"></p>
       </div>
     </div>
     <div class="form-2col">
       <div class="form-row">
         <label>Device Type</label>
         <select id="editDeviceType" data-change="editTypeChanged"></select>
-        <p class="type-hint" id="editTypeHint"></p>
+        <p class="type-hint note" id="editTypeHint"></p>
       </div>
       <div class="form-row"></div>
     </div>
     <div class="form-2col">
       <div class="form-row">
-        <label>MAC Address</label>
+        <label>MAC Address<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is MAC address?" data-tip="mac"></button></label>
         <input type="text" id="editMac" placeholder="empty = the one the scan finds" class="mono" maxlength="17">
       </div>
       <div class="form-row">
@@ -1777,22 +1705,22 @@
       <div class="form-row">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400;padding-top:18px">
           <input type="checkbox" id="editIsDns" style="accent-color:#4a9ae0;width:14px;height:14px">
-          <span style="color:var(--text-2)">DNS Server</span>
+          <span style="color:var(--text-2)">DNS Server</span><button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is DNS?" data-tip="dns"></button>
         </label>
       </div>
       <div class="form-row">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400;padding-top:18px">
           <input type="checkbox" id="editIsDhcp" style="accent-color:#e07820;width:14px;height:14px" data-change="editDhcpToggled">
-          <span style="color:var(--text-2)">DHCP Server</span>
+          <span style="color:var(--text-2)">DHCP Server</span><button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is DHCP?" data-tip="dhcp"></button>
         </label>
       </div>
     </div>
     <div class="form-row" data-fold="i" id="editDhcpPoolRow" style="display:none">
-      <label>DHCP Pool <span style="color:var(--text-3);font-weight:400;text-transform:none">(e.g. 192.168.1.100-192.168.1.254)</span></label>
+      <label>DHCP Pool <span class="note">(e.g. 192.168.1.100-192.168.1.254)</span></label>
       <input type="text" id="editDhcpPool" placeholder="192.168.1.100-192.168.1.254" class="mono">
     </div>
     <div class="form-row" data-fold="a">
-      <label>Classification <span style="color:var(--text-3);font-weight:400;text-transform:none">(static / dynamic)</span></label>
+      <label>Classification <span class="note">(static / dynamic)</span><button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Fixed (static) address?" data-tip="static"></button></label>
       <select id="editStaticOverride">
         <option value="">Auto (from subnet DHCP range)</option>
         <option value="static">Force static</option>
@@ -1808,19 +1736,19 @@
     <div class="form-row" data-fold="i">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400">
         <input type="checkbox" id="editNoOfflineAlert" style="accent-color:var(--accent);width:14px;height:14px">
-        <span style="color:var(--text-2)">Don't tell me when this device is away <span style="color:var(--text-3)">(no phone alerts, and it isn't listed on Home; still monitored)</span></span>
+        <span style="color:var(--text-2)">Don't tell me when this device is away <span class="note">(no phone alerts, and it isn't listed on Home; still monitored)</span></span>
       </label>
     </div>
     <div class="form-row" data-fold="a">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400">
         <input type="checkbox" id="editNoDhcpWarn" style="accent-color:var(--accent);width:14px;height:14px">
-        <span style="color:var(--text-2)">Don't show DHCP warnings for this device <span style="color:var(--text-3)">(e.g. it has a DHCP reservation)</span></span>
+        <span style="color:var(--text-2)">Don't show DHCP warnings for this device</span><button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About DHCP warnings" data-tip-text="For example when it has a DHCP reservation in your router, so its fixed address is expected."></button>
       </label>
     </div>
     <div class="form-row" data-fold="i" data-needs="sp">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400">
         <input type="checkbox" id="editPublic" data-change="onEditPublicToggle" style="accent-color:var(--accent);width:14px;height:14px">
-        <span style="color:var(--text-2)">Show on public status page <span style="color:var(--text-3)">(only the name, up/down &amp; uptime — never the IP)</span></span>
+        <span style="color:var(--text-2)">Show on public status page <span class="note">(only the name, up/down &amp; uptime — never the IP)</span></span>
       </label>
     </div>
     <div class="form-row" data-fold="i" id="editPublicNameRow" style="display:none">
@@ -1830,7 +1758,7 @@
     <div class="form-row" data-fold="i">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400">
         <input type="checkbox" id="editTierL1" style="accent-color:var(--accent);width:14px;height:14px">
-        <span><strong style="color:var(--text)">Gateway (Level 1)</strong> — root of network hierarchy</span>
+        <span><strong style="color:var(--text)">Gateway (Level 1)</strong> — root of network hierarchy</span><button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Gateway?" data-tip="gateway"></button>
       </label>
     </div>
     <div class="modal-actions">
@@ -1844,6 +1772,7 @@
 <div class="modal-overlay" id="connModal">
   <div class="modal" style="width:380px">
     <div class="modal-title">Link Devices</div>
+    <p class="note" style="margin:0 0 10px">Only the link type is needed. Port mode picks the VLANs this link carries; speed shows on the map line when it has no label.</p>
     <div class="conn-endpoints">
       <span id="connSrc" style="color:var(--accent)"></span>
       <span class="conn-arrow">→</span>
@@ -1862,7 +1791,7 @@
         </select>
       </div>
       <div class="form-row">
-        <label>Port mode</label>
+        <label>Port mode<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Access port?" data-tip="access"></button><button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Trunk port?" data-tip="trunk"></button></label>
         <select id="connPortMode" data-change="connPortModeChanged" data-args='["connVlanSection"]'>
           <option value="">— none —</option>
           <option value="access">Access</option>
@@ -1872,7 +1801,7 @@
     </div>
     <div class="form-2col">
       <div class="form-row">
-        <label>Speed <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
+        <label>Speed <span class="note">(optional)</span></label>
         <select id="connSpeed">
           <option value="">— not set —</option>
           <option>10Mbps</option>
@@ -1888,7 +1817,7 @@
         </select>
       </div>
       <div class="form-row">
-        <label>Label <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
+        <label>Label <span class="note">(optional)</span></label>
         <input type="text" id="connLabel" placeholder="e.g. uplink, mgmt">
       </div>
     </div>
@@ -1924,7 +1853,7 @@
         <input type="text" id="svcName" placeholder="e.g. Plex, OpenWebUI">
       </div>
       <div class="form-row" data-fold="i" data-fold-ignore>
-        <label>Status <span id="svcStatusAuto" style="color:var(--text-3);font-weight:400;text-transform:none" hidden>(set automatically while monitored)</span></label>
+        <label>Status <span id="svcStatusAuto" class="note" hidden>(set automatically while monitored)</span></label>
         <select id="svcStatus">
           <option value="unknown">Unknown</option>
           <option value="running">Running</option>
@@ -1934,7 +1863,7 @@
     </div>
     <div class="form-2col">
       <div class="form-row">
-        <label>Port <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
+        <label>Port<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Port?" data-tip="port"></button> <span class="note">(optional)</span></label>
         <input type="number" id="svcPort" placeholder="8080" class="mono" data-input="autoFillSvcUrlModal">
       </div>
       <div class="form-row" data-fold="i">
@@ -1943,7 +1872,7 @@
       </div>
     </div>
     <div class="form-row" data-fold="i">
-      <label>Monitor check <span style="color:var(--text-3);font-weight:400;text-transform:none">(how it's probed)</span></label>
+      <label>Monitor check<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is HTTP check?" data-tip="http"></button><button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is TCP check?" data-tip="tcp"></button><button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Ping?" data-tip="ping"></button></label>
       <select id="svcCheckType" data-change="svcCheckTypeChanged">
         <option value="http">HTTP(S) — request a URL</option>
         <option value="tcp">TCP — connect to a port</option>
@@ -1951,19 +1880,19 @@
       </select>
     </div>
     <div class="form-row" data-fold="a" id="svcTargetRow">
-      <label>Monitor target IP <span style="color:var(--text-3);font-weight:400;text-transform:none">(defaults to the host)</span></label>
+      <label>Monitor target IP <span class="note">(defaults to the host)</span></label>
       <input type="text" id="svcContainerIp" class="mono" placeholder="e.g. 192.168.1.42 — the container's own IP">
     </div>
     <div class="form-row" id="svcUrlRow">
-      <label>URL <span style="color:var(--text-3);font-weight:400;text-transform:none">(used by HTTP check)</span></label>
+      <label>URL <span class="note">(used by HTTP check)</span></label>
       <input type="text" id="svcUrl" placeholder="http://192.168.1.10:8080" data-input="svcUrlTyped">
     </div>
     <div class="form-row" data-fold="a" id="svcCodesRow">
-      <label>Accepted replies <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional; empty = any reply below 500 is up)</span> <button type="button" class="hint-link" data-click="openCodesHelp">hints</button></label>
+      <label>Accepted replies <span class="note">(optional; empty = any reply below 500 is up)</span> <button type="button" class="btn-link" data-click="openCodesHelp">hints</button></label>
       <input type="text" id="svcCodes" class="mono" maxlength="100" placeholder="e.g. 200-299 or 200,404">
     </div>
     <div class="form-row">
-      <label>Description <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
+      <label>Description <span class="note">(optional)</span></label>
       <input type="text" id="svcDesc" placeholder="Brief description">
     </div>
     <div class="form-2col">
@@ -1984,10 +1913,10 @@
       <label class="form-check">
         <input type="checkbox" id="svcModalQuiet"> <span>🔕 Quiet — keep checking, but don't send instant alerts</span>
       </label>
-      <div style="margin:2px 0 0 22px;font-size:11px;line-height:1.5;color:var(--text-2)">Uptime, Activity → Changes, the daily digest and the status page stay as they are. For a service that drops often and doesn't matter much.</div>
+      <div class="note" style="margin:2px 0 0 22px">Uptime<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Uptime?" data-tip="uptime"></button>, Activity → Changes, the daily digest and the status page stay as they are. For a service that drops often and doesn't matter much.</div>
     </div>
     <div class="form-row" id="svcModalPublicNameRow" style="display:none">
-      <label>Public name <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
+      <label>Public name <span class="note">(optional)</span></label>
       <input type="text" id="svcModalPublicName" placeholder="Defaults to the service name">
     </div>
     <div class="modal-actions">
@@ -2004,17 +1933,18 @@
     <div class="modal-title" id="pauseTitle">Pause monitoring</div>
     <input type="hidden" id="pauseSvcId">
     <div class="form-row">
-      <label>Reason <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional, shown on the status page)</span></label>
+      <label>Reason <span class="note">(optional, shown on the status page)</span></label>
       <input type="text" id="pauseReason" maxlength="200" placeholder="e.g. Updating to the new version">
     </div>
     <div class="form-row">
-      <label>Until <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional, at most 30 days)</span></label>
+      <label>Until <span class="note">(optional, at most 30 days)</span></label>
       <input type="datetime-local" id="pauseUntil">
     </div>
-    <p class="settings-hint" style="margin:2px 0 12px">No alerts while paused, and the time isn't counted in uptime.
+    <p class="note" style="margin:2px 0 4px">No alerts while paused, and the time isn't counted in uptime.
       With a reason, a public service shows <b>Maintenance</b> and your note on the status page; without one, <b>Paused</b>.</p>
+    <p class="note" style="margin:0 0 12px"><b>Turn monitoring off</b> stops it for good, and it leaves the status page.</p>
     <div class="modal-actions">
-      <button class="btn-ghost" data-click="pauseTurnOff" style="margin-right:auto" title="Stop monitoring for good: it leaves the status page">Turn monitoring off</button>
+      <button class="btn-ghost" data-click="pauseTurnOff" style="margin-right:auto">Turn monitoring off</button>
       <button class="btn" data-click="closePauseModal">Cancel</button>
       <button class="btn btn-primary" data-click="pauseSubmit"><span class="pause-ico"></span>Pause</button>
     </div>
@@ -2033,11 +1963,11 @@
         <label><input type="radio" name="maintScope" value="all"> <span>Every time — <b id="maintScopeRule"></b></span></label>
       </fieldset>
       <div class="form-row">
-        <label>Title <span style="color:var(--text-3);font-weight:400;text-transform:none">(shown on the status page)</span></label>
+        <label>Title <span class="note">(shown on the status page)</span></label>
         <input type="text" id="maintTitle" maxlength="100" placeholder="e.g. NAS disk upgrade">
       </div>
       <div class="form-row">
-        <label>Note <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional, also shown on the status page)</span></label>
+        <label>Note <span class="note">(optional, also shown on the status page)</span></label>
         <textarea id="maintNote" maxlength="500" rows="2" placeholder="e.g. Files and photos are unavailable meanwhile"></textarea>
       </div>
       <div class="form-2col">
@@ -2059,9 +1989,8 @@
           <legend>Days</legend><label class="maint-day"><input type="checkbox" name="maintRepDay" value="0"> Mon</label><label class="maint-day"><input type="checkbox" name="maintRepDay" value="1"> Tue</label><label class="maint-day"><input type="checkbox" name="maintRepDay" value="2"> Wed</label><label class="maint-day"><input type="checkbox" name="maintRepDay" value="3"> Thu</label><label class="maint-day"><input type="checkbox" name="maintRepDay" value="4"> Fri</label><label class="maint-day"><input type="checkbox" name="maintRepDay" value="5"> Sat</label><label class="maint-day"><input type="checkbox" name="maintRepDay" value="6"> Sun</label>
         </fieldset>
         <div class="form-row" id="maintRepMonthDay" hidden>
-          <label for="maintRepDayNum">Day of the month</label>
+          <label for="maintRepDayNum">Day of the month<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Day of the month" data-tip-text="If the month is shorter, like 31 in February, it runs on the month&#x27;s last day."></button></label>
           <input type="number" id="maintRepDayNum" min="1" max="31" value="1" style="max-width:90px" data-input="maintRepeatChanged">
-          <span class="maint-dim">Past the month's end (e.g. 31 in February) = its last day</span>
         </div>
         <div class="form-2col" id="maintRepNth" hidden>
           <div class="form-row"><label for="maintRepNthNum">Which</label>
@@ -2071,15 +2000,15 @@
             <select id="maintRepNthDay" data-change="maintRepeatChanged"><option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option><option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option></select></div>
         </div>
         <div class="form-row" id="maintRepUntilRow" hidden>
-          <label for="maintRepUntil">Until <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional — leave empty to keep repeating)</span></label>
+          <label for="maintRepUntil">Until <span class="note">(optional; empty = keeps repeating)</span></label>
           <input type="date" id="maintRepUntil" style="max-width:180px" data-change="maintRepeatChanged">
         </div>
-        <p class="maint-dim" id="maintRepHint" hidden>The start sets the time of day and the first date; the end sets how long each run lasts.
+        <p class="maint-dim note" id="maintRepHint" hidden>The start sets the time of day and the first date; the end sets how long each run lasts.
           Each run lasts exactly that long, even on the nights the clocks change.</p>
       </details>
       <div class="form-2col maint-pickers">
         <div class="form-row">
-          <label>Devices <span style="color:var(--text-3);font-weight:400;text-transform:none">(all their services)</span>
+          <label>Devices <span class="note">(all their services)</span>
             <span class="maint-count" id="maintHostCount"></span></label>
           <input type="text" id="maintHostFilter" placeholder="Filter devices…" data-input="maintFilterPick" data-args='["host"]'>
           <div class="maint-pick" id="maintHostPick"></div>
@@ -2090,7 +2019,7 @@
           <div class="maint-pick" id="maintSvcPick"></div>
         </div>
       </div>
-      <p class="settings-hint" id="maintActiveHint" style="display:none;margin:2px 0 10px">In progress: you can change the title,
+      <p class="note" id="maintActiveHint" style="display:none;margin:2px 0 10px">In progress: you can change the title,
         note and end. What it covers stays as it was when it started.</p>
       <div class="modal-actions">
         <button class="btn" data-click="maintCancelForm">Cancel</button>
@@ -2104,6 +2033,7 @@
 <div class="modal-overlay" id="editConnModal">
   <div class="modal" style="width:380px">
     <div class="modal-title">Edit Link</div>
+    <p class="note" style="margin:0 0 10px">Only the link type is needed. Port mode picks the VLANs this link carries; speed shows on the map line when it has no label.</p>
     <div class="conn-endpoints" style="margin-bottom:12px">
       <span id="editConnSrc" style="color:var(--accent)"></span>
       <span class="conn-arrow">→</span>
@@ -2123,7 +2053,7 @@
         </select>
       </div>
       <div class="form-row">
-        <label>Port mode</label>
+        <label>Port mode<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Access port?" data-tip="access"></button><button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Trunk port?" data-tip="trunk"></button></label>
         <select id="editConnPortMode" data-change="connPortModeChanged" data-args='["editConnVlanSection"]'>
           <option value="">— none —</option>
           <option value="access">Access</option>
@@ -2133,7 +2063,7 @@
     </div>
     <div class="form-2col">
       <div class="form-row">
-        <label>Speed <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
+        <label>Speed <span class="note">(optional)</span></label>
         <select id="editConnSpeed">
           <option value="">— not set —</option>
           <option>10Mbps</option>
@@ -2149,7 +2079,7 @@
         </select>
       </div>
       <div class="form-row">
-        <label>Label <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
+        <label>Label <span class="note">(optional)</span></label>
         <input type="text" id="editConnLabel" placeholder="e.g. uplink, mgmt">
       </div>
     </div>
@@ -2166,6 +2096,7 @@
 <div class="modal-overlay" id="multiConnModal">
   <div class="modal" style="width:400px">
     <div class="modal-title">Multi-Link Devices</div>
+    <p class="note" style="margin:0 0 10px">Links the source to every target with the same settings. Only the link type is needed; port mode picks the VLANs, and speed shows on the map line when there's no label.</p>
     <div style="margin-bottom:10px">
       <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">Source</div>
       <span id="multiConnSrc" style="color:var(--accent);font-family:var(--font-mono);font-size:12px"></span>
@@ -2186,7 +2117,7 @@
         </select>
       </div>
       <div class="form-row">
-        <label>Port mode</label>
+        <label>Port mode<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Access port?" data-tip="access"></button><button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Trunk port?" data-tip="trunk"></button></label>
         <select id="multiConnPortMode" data-change="connPortModeChanged" data-args='["multiConnVlanSection"]'>
           <option value="">— none —</option>
           <option value="access">Access</option>
@@ -2196,7 +2127,7 @@
     </div>
     <div class="form-2col">
       <div class="form-row">
-        <label>Speed <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
+        <label>Speed <span class="note">(optional)</span></label>
         <select id="multiConnSpeed">
           <option value="">— not set —</option>
           <option>10Mbps</option>
@@ -2212,7 +2143,7 @@
         </select>
       </div>
       <div class="form-row">
-        <label>Label <span style="color:var(--text-3);font-weight:400;text-transform:none">(optional)</span></label>
+        <label>Label <span class="note">(optional)</span></label>
         <input type="text" id="multiConnLabel" placeholder="e.g. uplink, mgmt">
       </div>
     </div>
@@ -2229,8 +2160,10 @@
   <div class="modal" style="width:420px">
     <div class="modal-title" style="display:flex;justify-content:space-between;align-items:center">
       <span>VLAN Manager</span>
-      <button class="btn-ghost" data-click="closeVlanPanel" style="font-size:18px;padding:2px 7px">×</button>
+      <button class="btn-ghost" data-click="closeVlanPanel" aria-label="Close" title="Close" style="font-size:18px;padding:2px 7px">×</button>
     </div>
+
+    <p class="note" style="margin:0 0 12px">The VLANs<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is VLAN?" data-tip="vlan"></button> on your network, each with its tag number from your switch or router. You pick them on a link's port mode: an access<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Access port?" data-tip="access"></button> port carries one, a trunk<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Trunk port?" data-tip="trunk"></button> port several, and the map draws the link in their colours.</p>
 
     <!-- VLAN list -->
     <div id="vlanList" style="margin-bottom:16px;min-height:32px"></div>
@@ -2290,7 +2223,7 @@
       <div style="display:flex;gap:8px;align-items:center">
         <select id="netAnalyzeModel" style="font-size:11px;padding:4px 7px;background:var(--surface2);border:1px solid var(--border);color:var(--text-2);border-radius:var(--radius-sm)"></select>
         <button class="btn btn-primary" style="font-size:11px;padding:5px 10px" data-click="runNetworkAnalysis">↻ Run Analysis</button>
-        <button class="btn-ghost" data-click="closeNetworkAnalysis" style="font-size:18px;padding:2px 7px">×</button>
+        <button class="btn-ghost" data-click="closeNetworkAnalysis" aria-label="Close" title="Close" style="font-size:18px;padding:2px 7px">×</button>
       </div>
     </div>
     <div id="networkAnalysisResult" style="min-height:120px;max-height:65vh;overflow-y:auto;margin-top:4px">
@@ -2311,7 +2244,7 @@
       <button class="btn-ghost" style="font-size:11px;padding:3px 8px" data-click="editSvcDetail" title="Open the full edit dialog">✎ Edit</button>
       <button class="btn btn-primary" style="font-size:11px;padding:4px 11px" data-click="saveSvcDetail">Save</button>
       <button class="btn-ghost btn-danger" style="font-size:12px;padding:3px 8px" data-click="deleteSvcDetail">Delete</button>
-      <button class="btn-ghost" data-click="hideSvcDetail" style="font-size:17px;padding:1px 7px;line-height:1">×</button>
+      <button class="btn-ghost" data-click="hideSvcDetail" aria-label="Close the service panel" title="Close" style="font-size:17px;padding:1px 7px;line-height:1">×</button>
     </div>
   </div>
   <div class="svc-detail-body">
@@ -2339,14 +2272,14 @@
       <label>Monitor target IP</label>
       <input type="text" id="svcDetailContainerIp" class="mono" placeholder="defaults to host" style="width:130px">
     </div>
-    <div class="svc-detail-field" id="svcDetailCodesField" title="Empty = any reply below 500 counts as up">
-      <label>Accepted replies <button type="button" class="hint-link" data-click="openCodesHelp">hints</button></label>
+    <div class="svc-detail-field" id="svcDetailCodesField">
+      <label>Accepted replies <button type="button" class="btn-link" data-click="openCodesHelp">hints</button></label>
       <input type="text" id="svcDetailCodes" class="mono" maxlength="100" placeholder="below 500" style="width:110px">
     </div>
     <div class="svc-detail-field">
       <label>Monitor</label>
       <div style="display:flex;align-items:center;gap:7px;height:26px">
-        <label class="mon-switch" id="svcDetailMonSwitch" title="Slide off to pause or turn off monitoring">
+        <label class="mon-switch" id="svcDetailMonSwitch" title="Monitoring on or off">
           <input type="checkbox" class="switch-input" id="svcDetailMonitored" data-change="toggleSvcMonitor"><span class="mon-switch-track"><span class="mon-switch-knob"></span></span>
         </label>
         <span id="svcDetailMonitorDot" class="mon-dot mon-unknown"></span>
@@ -2361,9 +2294,9 @@
     </div>
     <div class="svc-detail-field" data-needs="sp">
       <label>Public status page</label>
-      <label class="mon-switch" style="height:26px;text-transform:none;font-weight:400;font-size:11px;letter-spacing:0" title="Show this service on the public status page (requires Monitor on)">
+      <label class="mon-switch" style="height:26px;text-transform:none;font-weight:400;font-size:11px;letter-spacing:0">
         <input type="checkbox" class="switch-input" id="svcDetailPublic" data-change="toggleSvcPublicName"><span class="mon-switch-track"><span class="mon-switch-knob"></span></span>
-        <span>show publicly</span>
+        <span>show publicly</span> <span class="note" style="margin:0">(needs Monitor on)</span>
       </label>
     </div>
     <div class="svc-detail-field svc-detail-field-wide" id="svcDetailPublicNameRow" style="display:none">
@@ -2383,7 +2316,7 @@
       <div id="svcDetailDeps" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center"></div>
     </div>
     <div class="svc-detail-field svc-detail-field-wide" id="svcDetailUptimeWrap" style="display:none">
-      <label>Uptime (last 30 days)</label>
+      <label>Uptime (last 30 days)<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Uptime?" data-tip="uptime"></button></label>
       <div id="svcDetailUptime"></div>
     </div>
   </div>
@@ -2393,7 +2326,7 @@
 <div class="modal-overlay" id="bulkAddModal">
   <div class="modal" style="max-width:480px">
     <div class="modal-title">Bulk add container hosts</div>
-    <p style="font-size:11px;color:var(--text-3);margin:0 0 14px">Select containers and the host they run on. Name and URL are pre-filled — edit individually after.</p>
+    <p class="note" style="margin:0 0 14px">Pick the containers<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is Container?" data-tip="container"></button> and the machine they run on.<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About bulk add" data-tip-text="Each one gets its name and URL filled in for you. You can edit them one by one afterwards."></button></p>
     <div class="form-row" style="margin-bottom:14px">
       <label>Runs on</label>
       <select id="bulkHostIp"></select>
@@ -2415,10 +2348,7 @@
   <div class="modal" style="max-width:420px">
     <div class="modal-title">Dependencies — <span id="depsModalSvcName"></span></div>
     <input type="hidden" id="depsModalSvcId">
-    <p style="font-size:11px;color:var(--text-3);margin:0 0 12px">
-      Services this one depends on (e.g. app → database).
-    </p>
-    <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);margin-bottom:6px">Depends on</div>
+    <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);margin-bottom:6px">Depends on<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About dependencies" data-tip-text="The services this one needs in order to work, for example an app and its database."></button></div>
     <div id="depsList" style="margin-bottom:12px"></div>
     <div style="display:flex;gap:8px;margin-bottom:4px">
       <select id="depsAddSelect" class="search-input" style="flex:1"></select>
@@ -2436,7 +2366,7 @@
 <div class="modal-overlay" id="problemReportModal">
   <div class="modal" style="width:620px" role="dialog" aria-modal="true" aria-labelledby="problemReportTitle">
     <div class="modal-title" id="problemReportTitle">Copy for a bug report</div>
-    <p class="text-3" style="font-size:11px;line-height:1.5;margin:0 0 8px">This is exactly what gets copied — you can edit it. Nothing is sent anywhere.</p>
+    <p class="note" style="margin:0 0 8px">This is exactly what gets copied, and you can edit it. Nothing is sent anywhere.</p>
     <textarea id="problemReportText" rows="12" class="mono" style="width:100%;font-size:11px" aria-label="Report text"></textarea>
     <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:8px 0">
       <input type="checkbox" id="problemReportReal" data-change="problemReportRealChange"> Include my real addresses and device names</label>
@@ -2467,7 +2397,7 @@
       <span class="mono">200,301,302</span>, or both <span class="mono">200-299,401</span>. Numbers 100–599.</p>
     <p><b>When to use it:</b> to be stricter, e.g. <span class="mono">200-299</span> so a login page or
       redirect counts as down — or to allow a number that is normal for your app.</p>
-    <p class="settings-hint">Only used by the HTTP(S) check — TCP and Ping checks ignore it.</p>
+    <p class="note">Only used by the HTTP(S) check; TCP and Ping checks ignore it.</p>
     <div class="modal-actions">
       <button class="btn btn-primary" data-click="closeCodesHelp">Got it</button>
     </div>
@@ -2495,6 +2425,7 @@
 <script src="/js/peek.js"></script>
 <script src="/js/app/core.js"></script>
 <script src="/js/app/levels.js"></script>
+<script src="/js/app/tips.js"></script>
 <script src="/js/app/hosts.js"></script>
 <script src="/js/app/host-detail.js"></script>
 <script src="/js/app/scans.js"></script>

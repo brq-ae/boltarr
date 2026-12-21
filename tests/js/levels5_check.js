@@ -42,14 +42,14 @@ async function boot(level, data = {}, store = {}) {
   let b = await boot("basic");
   check(b.hh() === "mac,os,ports,notes", `Basic Hosts: MAC, OS, Ports, Notes hidden (${b.hh()})`);
   check(b.sh() === "desc", `Basic Services: only the description line hidden (${b.sh()})`);
-  check(b.menuOrder("colMenu") === "host,vendor,type,seen,|,mac,os,ports,notes", `Basic Columns ▾: hidden ones under a heading (${b.menuOrder("colMenu")})`);
-  check(b.d.querySelector("#colMenu .col-menu-head").textContent === "More at Intermediate", "…the heading says More at Intermediate");
+  check(b.menuOrder("colMenu") === "host,netname,vendor,type,seen,|,mac,os,ports,notes", `Basic Columns ▾: hidden ones under a heading (${b.menuOrder("colMenu")})`);
+  check(b.d.querySelector("#colMenu .col-menu-head").textContent === "More in Homelab view", "…the heading says More at Intermediate");
   check(!b.ticked("colMenu", "ports") && b.ticked("colMenu", "vendor"), "…unticked under it, ticked above");
   check(b.menuOrder("svcColMenu") === "icon,host,ps,mon,pub,url,|,desc", `Basic Services Columns ▾ (${b.menuOrder("svcColMenu")})`);
 
   b.w.setViewLevel("intermediate");
   check(b.hh() === "" && b.sh() === "", "Intermediate: every column shows");
-  check(b.menuOrder("colMenu") === "host,mac,vendor,type,os,ports,seen,notes" && !b.d.querySelector(".col-menu-head"), "Intermediate: Columns ▾ back in its usual order, no heading");
+  check(b.menuOrder("colMenu") === "host,netname,mac,vendor,type,os,ports,seen,notes" && !b.d.querySelector(".col-menu-head"), "Intermediate: Columns ▾ back in its usual order, no heading");
   b.w.setViewLevel("advanced");
   check(b.hh() === "" && b.sh() === "" && b.ticked("colMenu", "mac"), "Advanced: every column shows, all ticked");
 
@@ -81,7 +81,7 @@ async function boot(level, data = {}, store = {}) {
   check(b.hh() === "mac,os,ports", `Basic: Notes shows once a device has a note (${b.hh()})`);
   check(b.sh() === "", "Basic: the description line shows once a service has one");
   const tag = b.d.querySelector('#colMenu input[data-col="notes"]').parentElement.querySelector(".lvl-tag");
-  check(tag && tag.textContent === "Intermediate" && !b.menuOrder("colMenu").endsWith("notes"), "…Notes is ticked above the heading, with the grey tag");
+  check(tag && tag.textContent === "Homelab" && !b.menuOrder("colMenu").endsWith("notes"), "…Notes is ticked above the heading, with the grey tag");
   b.D.hosts[0].notes = ""; await b.w.loadHosts(); b.w.renderHostsTable();
   check(b.hh() === "mac,os,ports,notes", "removing the last note hides Notes again at Basic");
   b.w.setViewLevel("intermediate");

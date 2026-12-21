@@ -998,7 +998,7 @@ function renderGraph(nodes, edges, fold) {
       cy.one("layoutstop", () => _queueSave(_spots()));   // the first layout is saved, so every browser shows the same one
       cy.layout({
         name:             "cose",
-        animate:          true,
+        animate:          !(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches),   // S-32
         animationDuration: 700,
         nodeRepulsion:    () => 12000,
         idealEdgeLength:  () => 130,

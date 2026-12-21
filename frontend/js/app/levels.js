@@ -17,7 +17,8 @@
 //  - Advanced shows everything, exactly as Boltarr looked before levels.
 
 const VIEW_LEVELS = ["basic", "intermediate", "advanced"];
-const LEVEL_NAMES = { basic: "Basic", intermediate: "Intermediate", advanced: "Advanced" };
+// S-21 (debate + owner, 2026-12-20): the words were Basic / Intermediate / Advanced; the keys stay.
+const LEVEL_NAMES = { basic: "Simple", intermediate: "Homelab", advanced: "Full" };
 const _LVL_KEY = "boltarr.viewLevel";
 const _LVL_NOTE_KEY = "boltarr.levelNoteSeen";
 const _READY_KEY = "boltarr.ready";
@@ -165,9 +166,9 @@ function levelTag(own) {
   tag.className = "lvl-tag";
   tag.dataset.tagFor = own;
   const full = own === "a" ? LEVEL_NAMES.advanced : LEVEL_NAMES.intermediate;
-  tag.textContent = full.charAt(0);                     // S-20: one letter (A / I); the full words on hover
-  tag.title = "Shown because you use it. It belongs to the " + full + " level.";
-  tag.setAttribute("aria-label", full + " level (shown because you use it)");
+  tag.textContent = full.charAt(0);                     // S-20: one letter (F / H); the full words on hover
+  tag.title = full + " view, in use";                    // S-48: titles only name things; the why is in aria-label
+  tag.setAttribute("aria-label", full + " view (shown because you use it)");
   return tag;
 }
 
@@ -186,6 +187,7 @@ const _LEVEL_COLS = {
   hostsTable: {
     hiddenKey: "boltarr.hostsHiddenCols", shownKey: "boltarr.hostsShownCols", menu: "colMenu",
     basic: ["mac", "os", "ports", "notes"],
+    optIn: ["netname"],          // S-48: "Discovered as" — hidden at every level until you tick it
     inUse: { notes: () => (typeof allHosts !== "undefined" ? allHosts : []).some(h => (h.notes || "").trim()) },
   },
   servicesTable: {
@@ -269,7 +271,8 @@ function levelHiddenCols(table) {
 function hiddenColsFor(table) {
   const c = _LEVEL_COLS[table];
   const shown = _colList(c.shownKey), hidden = _colList(c.hiddenKey);
-  return [...new Set([...hidden, ...levelHiddenCols(table).filter(k => !shown.includes(k))])];
+  const optIn = (c.optIn || []).filter(k => !shown.includes(k));
+  return [...new Set([...hidden, ...optIn, ...levelHiddenCols(table).filter(k => !shown.includes(k))])];
 }
 
 function chooseColumn(table, key, visible) {
@@ -277,7 +280,7 @@ function chooseColumn(table, key, visible) {
   let hidden = _colList(c.hiddenKey), shown = _colList(c.shownKey);
   if (visible) {
     hidden = hidden.filter(k => k !== key);
-    if (levelHiddenCols(table).includes(key) && !shown.includes(key)) shown.push(key);
+    if ((levelHiddenCols(table).includes(key) || (c.optIn || []).includes(key)) && !shown.includes(key)) shown.push(key);
   } else {
     if (!hidden.includes(key)) hidden.push(key);
     shown = shown.filter(k => k !== key);
@@ -299,7 +302,7 @@ function syncLevelColMenu(table) {
   if (!head) {
     head = document.createElement("div");
     head.className = "col-menu-head";
-    head.textContent = "More at " + LEVEL_NAMES.intermediate;
+    head.textContent = "More in " + LEVEL_NAMES.intermediate + " view";
   }
   const main = labels.filter(l => !byLevel.includes(l.querySelector("input").dataset.col));
   const more = labels.filter(l => byLevel.includes(l.querySelector("input").dataset.col));
@@ -316,7 +319,7 @@ function syncLevelColMenu(table) {
       const tag = document.createElement("span");
       tag.className = "lvl-tag"; tag.dataset.tagFor = "i";
       tag.textContent = LEVEL_NAMES.intermediate;
-      tag.title = "Shown because you use it. It belongs to the " + LEVEL_NAMES.intermediate + " level.";
+      tag.title = LEVEL_NAMES.intermediate + " view, in use";
       l.querySelector("input").nextSibling.after(tag);
     }
   });
@@ -398,6 +401,7 @@ function toggleMoreMenu() {
     });
   });
   menu.classList.add("open");
+  popMenu(menu, this);
 }
 
 function _closeMoreMenus() {
@@ -431,8 +435,8 @@ function showLevelNote() {
   const bar = document.createElement("div");
   bar.className = "restored-banner level-banner";
   bar.setAttribute("role", "status");
-  bar.innerHTML = `<span>✨ New: view levels. You're on <b>Advanced</b>, so everything looks as before.
-    Try <b>Basic</b> for a simpler view. Change it any time under <b>View</b> at the bottom of the side menu
+  bar.innerHTML = `<span>✨ New: view levels. You're on <b>Full</b>, so everything looks as before.
+    Try <b>Simple</b> for a simpler view. Change it any time under <b>View</b> at the bottom of the side menu
     (☰ on a phone), or in Settings → General.</span>
     <button class="btn btn-primary" data-click="dismissLevelNote">Got it</button>`;
   bannerStack().prepend(bar);

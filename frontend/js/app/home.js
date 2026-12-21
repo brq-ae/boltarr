@@ -6,7 +6,7 @@
 // boxes, recent changes, least reliable services, coming up. Advanced also shows addresses.
 
 let _home = null, _homeTag = null, _homeLoading = false;
-const _HOME_NOTE = "boltarr.homeNoteSeen", _SETUP_SKIP = "boltarr.setupSkips";
+const _HOME_NOTE = "boltarr.homeNoteSeen", _SETUP_SKIP = "boltarr.setupSkips", _TIP_NOTE = "boltarr.tipNoteSeen", _RENAME_NOTE = "boltarr.levelRenameSeen";
 
 function _homeLvl() { const l = viewLevel(); return l === "basic" ? 0 : l === "intermediate" ? 1 : 2; }
 function _homeIp(ip) { return ip && _homeLvl() === 2 ? ` <span class="mono home-ip">${escHtml(ip)}</span>` : ""; }
@@ -249,11 +249,17 @@ function renderHome() {
   if (!d.setup.devices) { el.innerHTML = _homeSetup(d, true); return; }
   const lvl = _homeLvl(), a = _homeAnswer(d);
   // One note, not several (top-lines debate): "now opens on Home", plus the old view-level note when it's still due
-  const lvlNote = window._levelNoteWanted && !_homeGet("boltarr.levelNoteSeen");
+  const lvlNote = window._levelNoteWanted && !_homeGet("boltarr.levelNoteSeen") && viewLevel() === "advanced";   // it says "you're on Advanced"
   const homeNote = !_homeGet(_HOME_NOTE);
-  const note = homeNote || lvlNote ? `<div class="home-note" role="status"><span>✨ ${homeNote ? `<b>New: Boltarr now opens on Home.</b> Prefer to start somewhere else, like the map or Services?
+  // S-48: at Basic only, once — how to read Boltarr's explanations (owner: off at Intermediate/Advanced)
+  const tipNote = viewLevel() === "basic" && !_homeGet(_TIP_NOTE);
+  // S-21: once, in a browser that used Boltarr before (it pressed "Got it" on an earlier note), say the new names
+  const renameNote = !_homeGet(_RENAME_NOTE) && !!(_homeGet(_HOME_NOTE) || _homeGet("boltarr.levelNoteSeen"));
+  const note = homeNote || lvlNote || tipNote || renameNote ? `<div class="home-note" role="status"><span>✨ ${homeNote ? `<b>New: Boltarr now opens on Home.</b> Prefer to start somewhere else, like the map or Services?
       Pick it in <button type="button" class="home-more" data-click="homeOpenStartPage">Settings → General → Start page</button>.` : ""}
-      ${lvlNote ? ` <b>View levels:</b> you're on Advanced, so everything looks as before. Try Basic for a simpler view, under View at the bottom of the side menu (☰ on a phone).` : ""}</span>
+      ${lvlNote ? ` <b>View levels:</b> you're on Full, so everything looks as before. Try Simple for a simpler view, under View at the bottom of the side menu (☰ on a phone).` : ""}
+      ${renameNote ? ` <b>New names for the views:</b> Basic, Intermediate and Advanced are now called Simple, Homelab and Full. Nothing else changed.` : ""}
+      ${tipNote ? ` <b>Tip:</b> tap <span class="tip tip-demo" aria-hidden="true"></span> next to anything to see what it means.` : ""}</span>
       <button class="btn" data-click="homeNoteSeen">Got it</button></div>` : "";
   const answer = `<section class="home-answer ${a.cls}" aria-labelledby="homeTitle">
       <span class="home-mark" aria-hidden="true">${a.mark}</span>
@@ -290,7 +296,7 @@ function homeOpenUntyped() {
   if (f) { f.value = "notype"; f.dispatchEvent(new Event("change")); }
 }
 function homeOpenStartPage() { setTab("settings"); setSettingsTab("general"); document.getElementById("setStartCard")?.scrollIntoView({ block: "center" }); }
-function homeNoteSeen() { _homeSet(_HOME_NOTE, "1"); _homeSet("boltarr.levelNoteSeen", "1"); window._levelNoteWanted = false; renderHome(); }
+function homeNoteSeen() { _homeSet(_HOME_NOTE, "1"); _homeSet(_RENAME_NOTE, "1"); if (viewLevel() === "basic") _homeSet(_TIP_NOTE, "1"); _homeSet("boltarr.levelNoteSeen", "1"); window._levelNoteWanted = false; renderHome(); }
 function homeLoginNotNow() { snoozeNoPwBanner(); renderHome(); }
 function homeSkipStep(id) { const s = _skips(); if (!s.includes(id)) s.push(id); _homeSet(_SETUP_SKIP, JSON.stringify(s)); renderHome(); }
 async function homeFirstScan() {

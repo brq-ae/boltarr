@@ -24,13 +24,16 @@ async function openWelcome(w) {
   if (want && ![...tz.options].some(o => o.value === want)) tz.add(new Option(want, want));
   tz.value = want;
   document.getElementById("welcomeNet").value = w.network || "";
-  document.getElementById("welcomeNetHelp").hidden = true;
+  const help = document.getElementById("welcomeNetHelp");      // the old "(?)" text, if the page still has it
+  if (help) help.hidden = true;
+  // S-48: an ⓘ left open from last time starts folded again
+  document.querySelectorAll('#welcomeModal .tip[aria-expanded="true"]').forEach(b => tip.call(b));
   document.getElementById("welcomeModal").classList.add("open");
 }
 
 function toggleWelcomeNetHelp() {
   const h = document.getElementById("welcomeNetHelp");
-  h.hidden = !h.hidden;
+  if (h) h.hidden = !h.hidden;
 }
 
 async function _welcomeFinish() {

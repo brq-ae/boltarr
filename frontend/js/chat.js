@@ -84,6 +84,14 @@ function toggleChat() {
   document.getElementById("chatPanel").classList.toggle("open");
 }
 
+function _chatSay(text) {
+  const l = document.getElementById("chatLive");
+  if (!l) return;
+  const t = (text || "").replace(/\s+/g, " ").trim();
+  l.textContent = "";
+  setTimeout(() => { l.textContent = t.length > 700 ? t.slice(0, 700) + "… (the full reply is in the chat)" : t; }, 50);
+}
+
 function appendMsg(role, content) {
   const msgs = document.getElementById("chatMessages");
   const div = document.createElement("div");
@@ -160,6 +168,7 @@ async function sendChat() {
     if (err) div.insertAdjacentHTML("beforeend", `<div class="msg-error-line">AI error: ${escHtml(err)} — the reply above may be cut off.</div>`);
     chatHistory.push({ role: "assistant", content: reply });
     attachActionCards(div, reply, chatHistory.length - 1);
+    _chatSay(div.textContent);                 // S-32: screen readers hear the finished reply once (not every streamed word)
   } catch (e) {
     thinking.remove();
     if (epoch !== chatEpoch) return;       // New chat was clicked: drop this reply

@@ -50,9 +50,10 @@ async function boot(welcome) {
   check(b.$("#welcomeTz").options.length > 10 && b.$("#welcomeTz").value === guess, `…and the browser's timezone picked (${b.$("#welcomeTz").value})`);
   check(b.$('#welcomeModal [data-level-pick="basic"]').classList.contains("active") || b.$('#welcomeModal [data-level-pick="basic"]').getAttribute("aria-pressed") === "true", "…with Basic shown as chosen");
   check(b.$('#welcomeModal a[href*="/wiki"]') && b.$('#welcomeModal a[href*="/wiki"]').target === "_blank", "a link to the wiki, opening in a new tab");
-  check(b.$("#welcomeNetHelp").hidden, "the (?) help starts closed");
-  await b.click('#welcomeModal [data-click="toggleWelcomeNetHelp"]');
-  check(!b.$("#welcomeNetHelp").hidden && /every address/.test(b.$("#welcomeNetHelp").textContent), "(?) shows what the network field means");
+  const netTip = b.$('#welcomeModal label[for="welcomeNet"] .tip');
+  check(netTip && netTip.getAttribute("aria-expanded") === "false" && !b.$("#welcomeModal .tip-body"), "the network field's ⓘ starts folded");
+  await b.click('#welcomeModal label[for="welcomeNet"] .tip');
+  check(netTip.getAttribute("aria-expanded") === "true" && /every address/.test((b.$("#welcomeModal .tip-body") || {}).textContent || ""), "the ⓘ unfolds what the network field means");
   await b.click('#welcomeModal [data-level-pick="intermediate"]');
   check(b.d.documentElement.dataset.level === "intermediate", "picking a level applies it straight away");
   b.$("#welcomeTz").value = "Europe/Berlin";

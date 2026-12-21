@@ -21,8 +21,7 @@ function renderSshFound(groups) {
   if (!Array.isArray(groups)) groups = [];
   el.hidden = !groups.length;
   if (!groups.length) { el.innerHTML = ""; return; }
-  el.innerHTML = `<div class="ssh-found-overview-head">Keys found on devices, not in Boltarr
-      <span class="text-3">· as each device last reported · not checked</span></div>` +
+  el.innerHTML = `<div class="ssh-found-overview-head">Keys found on devices, not in Boltarr${tipBtn("This is what each device reported the last time it ran the deploy command. Boltarr shows it as reported and doesn't check it.", "keys found on devices")}</div>` +
     groups.map(g => `<div class="ssh-found-row">
       <div class="ssh-found-name">${g.comment ? escHtml(g.comment) : '<span class="text-3">(no name)</span>'}
         <span class="mono text-3">${_sshType(g.type)} ${_sshFp(g.fp)}</span>
@@ -59,11 +58,11 @@ function renderSshKeys() {
       </div>
       <div class="ssh-key-inline-actions">
         <button class="btn-icon" title="${eyeTitle}" data-click="toggleSshKeyView" data-args="[${k.id}]">${eyeIcon}</button>
-        <button class="btn-icon" title="Copy key" data-click="copySshKey" data-args="[${k.id}]">⎘</button>
-        <button class="btn-icon btn-danger" title="Remove" data-click="deleteSshKey" data-args="[${k.id}]">✕</button>
+        <button class="btn-icon" title="Copy key" data-click="copySshKey" data-args="[${k.id}]" aria-label="${escHtml(`Copy the key ${k.name}`)}">⎘</button>
+        <button class="btn-icon btn-danger" title="Remove" data-click="deleteSshKey" data-args="[${k.id}]" aria-label="${escHtml(`Remove the key ${k.name}`)}">✕</button>
       </div>
       <div class="ssh-key-kebab-wrap">
-        <button class="svc-kebab" data-click="toggleSshKeyMenu" data-args="[${k.id}]" title="Actions">⋮</button>
+        <button class="svc-kebab" data-click="toggleSshKeyMenu" data-args="[${k.id}]" title="Actions" aria-label="${escHtml(`Actions for the key ${k.name}`)}" aria-haspopup="true" aria-expanded="false">⋮</button>
         <div class="svc-menu" id="sshkmenu-${k.id}">
           <button class="svc-menu-item" data-click="sshKeyMenuView" data-args="[${k.id}]">${eyeIcon} ${eyeTitle}</button>
           <button class="svc-menu-item" data-click="sshKeyMenuCopy" data-args="[${k.id}]">⎘ Copy key</button>
@@ -112,7 +111,7 @@ function toggleSshKeyMenu(id) {
   if (!menu) return;
   const wasOpen = menu.classList.contains("open");
   closeSshKeyMenus();
-  if (!wasOpen) menu.classList.add("open");
+  if (!wasOpen) { menu.classList.add("open"); popMenu(menu, this?.classList?.contains("svc-kebab") ? this : menu.previousElementSibling); }
 }
 
 function closeSshKeyMenus() {
@@ -175,8 +174,8 @@ function _sshStateLine(st) {
 
 function _sshFoundRow(ip, user, f) {
   const name = f.comment ? escHtml(f.comment) : '<span class="text-3">(no name)</span>';
-  const tags = (f.cert_authority ? ' <span class="ssh-tag warn" title="Trusts every key signed by this certificate authority">certificate authority</span>' : "")
-             + (f.has_options && !f.cert_authority ? ' <span class="ssh-tag" title="This line has extra settings (like from= or command=); Boltarr never sees them">extra settings</span>' : "");
+  const tags = (f.cert_authority ? ` <span class="ssh-tag warn">certificate authority</span>${tipBtn("This line trusts every key signed by this certificate authority, not just one key.", "certificate authority")}` : "")
+             + (f.has_options && !f.cert_authority ? ` <span class="ssh-tag">extra settings</span>${tipBtn("This line has extra settings (like from= or command=) that Boltarr never sees.", "extra settings")}` : "");
   const also = f.also_on.length ? `<div class="text-3 ssh-also">Also on ${f.also_on.map(o => escHtml(_sshDevice(o.ip, o.label))).join(", ")}</div>` : "";
   const a = dargs(ip, user, f.fp);
   let actions;
@@ -187,7 +186,7 @@ function _sshFoundRow(ip, user, f) {
       <button class="btn-ghost btn-danger" data-click="markFoundKey" data-args="${dargs(ip, user, f.fp, "remove")}">Remove from device</button>
       ${f.has_options || f.cert_authority ? "" : `<button class="btn-link" data-click="adoptFoundKey" data-args="${a}">Add to Boltarr…</button>`}`;
   return `<div class="ssh-found-row">
-    <div class="ssh-found-name">${name} <span class="mono text-3">${_sshType(f.type)} ${_sshFp(f.fp)}</span>${tags}${also}</div>
+    <div class="ssh-found-name" data-tip-row>${name} <span class="mono text-3">${_sshType(f.type)} ${_sshFp(f.fp)}</span>${tags}${also}</div>
     <div class="ssh-found-actions">${actions}</div></div>`;
 }
 
@@ -200,7 +199,7 @@ function _sshFoundHTML(ip, st) {
   for (const f of mine) {
     const k = f.boltarr_key;
     parts.push(f.granted_here
-      ? `<div class="ssh-found-note text-3"><strong>${escHtml(k.name)}</strong> is also here with extra settings; left as it is.</div>`
+      ? `<div class="ssh-found-note note"><strong>${escHtml(k.name)}</strong> is also here with extra settings; left as it is.</div>`
       : `<div class="ssh-found-note"><strong>${escHtml(k.name)}</strong> is on this device but not assigned to ${escHtml(st.user)} here.
            <button class="btn-ghost" data-click="assignFoundKey" data-args="${dargs(ip, st.user, k.id)}">Assign here</button></div>`);
   }
@@ -211,8 +210,7 @@ function _sshFoundHTML(ip, st) {
     ? `Also on this device, not from Boltarr: ${other.length} key${other.length === 1 ? "" : "s"}`
     : "No other keys on this device ✓";
   return `<div class="ssh-found">
-    <div class="ssh-found-head">${head}
-      <span class="text-3">· seen when the command last ran${st.done_at ? ", " + escHtml(fmtLocal(st.done_at)) : ""} · reported by the device, not checked</span></div>
+    <div class="ssh-found-head">${head}${tipBtn(`Seen when the deploy command last ran${st.done_at ? ", " + fmtLocal(st.done_at) : ""}. The device reports this itself; Boltarr doesn't check it.`, "keys on this device")}</div>
     ${parts.join("")}
     ${other.map(f => _sshFoundRow(ip, st.user, f)).join("")}
     ${known.length ? `<details class="ssh-known"><summary>${known.length} key${known.length === 1 ? "" : "s"} you marked as known</summary>
@@ -220,7 +218,7 @@ function _sshFoundHTML(ip, st) {
         <span class="mono text-3">${_sshType(f.type)} ${_sshFp(f.fp)}</span></div>
         <div class="ssh-found-actions"><button class="btn-ghost" data-click="markFoundKey" data-args="${dargs(ip, st.user, f.fp, null)}">Not known</button></div></div>`).join("")}
       </details>` : ""}
-    ${extra.length ? `<div class="text-3 ssh-found-extra">${escHtml(extra.join(" · "))}</div>` : ""}
+    ${extra.length ? `<div class="note ssh-found-extra">${escHtml(extra.join(" · "))}</div>` : ""}
   </div>`;
 }
 
@@ -229,8 +227,8 @@ function _sshResultsHTML(st) {
   for (const r of st.removed) out.push(`<div class="ssh-state ok">✓ ${escHtml(r.name)} removed ${escHtml(fmtLocal(st.done_at))}</div>`);
   for (const r of st.not_removed) out.push(`<div class="ssh-state warn">⚠ ${escHtml(r.name)} is still on the device: ${escHtml(r.why)}.</div>`);
   for (const n of st.broken) out.push(`<div class="ssh-state warn">⚠ <strong>${escHtml(n)}</strong> isn't a valid public key, so it can't be installed. Remove it and add it again.</div>`);
-  if (st.add_only) out.push(`<div class="ssh-state text-3">The key file on this device is a link to another file, so the command only adds keys there, never removes.</div>`);
-  if (st.sender) out.push(`<div class="ssh-state text-3">The last report came from ${escHtml(st.sender)}, not this device's address.</div>`);
+  if (st.add_only) out.push(`<div class="ssh-state note">The key file on this device is a link to another file, so the command only adds keys there, never removes.</div>`);
+  if (st.sender) out.push(`<div class="ssh-state note">The last report came from ${escHtml(st.sender)}, not this device's address.</div>`);
   return out.join("");
 }
 
@@ -256,19 +254,20 @@ async function loadHostSshSection(ip) {
       <div style="display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--border)">
         <div style="flex:1;font-size:12px;color:var(--text)">${escHtml(a.name)}</div>
         <div style="font-size:10px;font-family:monospace;color:var(--text-3);flex:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(a.fingerprint || "")}</div>
-        <button class="btn-ghost btn-danger" style="font-size:11px;padding:2px 6px" data-click="removeHostSshAccess" data-args="${dargs(a.id, ip)}" title="Take this key off ${escHtml(user)} (the next deploy run removes it from the device)">✕</button>
+        <button class="btn-ghost btn-danger" style="font-size:11px;padding:2px 6px" data-click="removeHostSshAccess" data-args="${dargs(a.id, ip)}" title="Take this key off" aria-label="Take ${escHtml(a.name)} off ${escHtml(user)}">✕</button>
       </div>`).join("");
     return `
       <div class="ssh-user-group" data-user="${escHtml(user)}" style="margin-bottom:16px">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
           <span style="font-size:11px;font-weight:600;color:var(--accent);font-family:monospace">${escHtml(user)}</span>
-          <button class="btn" style="font-size:10px;padding:2px 8px" data-click="copySshCurl" data-args="${dargs(ip, user)}" title="Copies a command to run on the device (as root or with sudo) within 10 minutes. It installs these keys in ${escHtml(user)}'s ~/.ssh/authorized_keys and reports back.">Copy deploy cmd</button>
-          <button class="btn" style="font-size:10px;padding:2px 8px" data-click="downloadAuthorizedKeys" data-args="${dargs(ip, user)}" title="Only Boltarr's keys for this user, as a file (not recorded as installed)">Download</button>
+          <button class="btn" style="font-size:10px;padding:2px 8px" data-click="copySshCurl" data-args="${dargs(ip, user)}" >Copy deploy cmd</button>
+          <button class="btn" style="font-size:10px;padding:2px 8px" data-click="downloadAuthorizedKeys" data-args="${dargs(ip, user)}">Download</button>
         </div>
+        <p class="note" data-tip-row>Run the copied command on the device as root or with sudo, within 10 minutes.${tipBtn(`The command installs these keys in ${user}'s ~/.ssh/authorized_keys and reports back. Download gives only Boltarr's keys for ${user} as a file, and isn't recorded as installed.`, "Copy deploy cmd and Download")}</p>
         ${st ? _sshStateLine(st) + _sshResultsHTML(st) : ""}
         <div class="ssh-run-preview" hidden></div>
         <textarea class="ssh-cmd-box mono" readonly hidden rows="4"></textarea>
-        ${rows || `<div class="text-3" style="font-size:12px;padding:4px 0">No keys from Boltarr for ${escHtml(user)}. The next run removes the ones it installed before.</div>`}
+        ${rows || `<div class="note" style="padding:4px 0">No keys from Boltarr for ${escHtml(user)}. The next run removes the ones it installed before.</div>`}
         ${st ? _sshFoundHTML(ip, st) : ""}
       </div>`;
   }).join("");
@@ -279,7 +278,7 @@ async function loadHostSshSection(ip) {
     ${usersHTML || `<div style="font-size:12px;color:var(--text-3);padding:8px 0;margin-bottom:12px">No SSH access configured for this host yet.</div>`}
     <div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px;display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
       <div class="field" style="flex:2;min-width:120px">
-        <label style="font-size:10px">Key</label>
+        <label style="font-size:10px">Key${termTip("ssh-key")}</label>
         <select id="sshAccessKey" style="width:100%">
           ${keyOptions || '<option value="">— no keys registered —</option>'}
         </select>

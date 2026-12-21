@@ -61,20 +61,23 @@ const click = el => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }
   await sleep(700);
   require("./told")(w, errors);   // a failure in Boltarr's own window counts too (S-34)
 
-  // ── F-20: the network's name on hover ──
+  // ── F-20 → S-48: Hosts table = just your name (+ an opt-in "Discovered as" column); the panel's ⓘ: "Discovered as: X" ──
   await w.loadHosts(); w.renderHostsTable(); await sleep(20);
   const rows = [...d.querySelectorAll("#hostsTable tbody tr")];
   const tv = rows.find(r => /Living room TV/.test(r.textContent)), same = rows.find(r => /same\.lan/.test(r.textContent));
-  const tip = tv && tv.querySelector(".col-host .has-net-name");
-  check(tip && tip.title === "Network name: lgwebos-7731.lan", "Hosts table: hover shows the network's name");
-  check(same && !same.querySelector(".has-net-name"), "…no hint when the names are the same");
+  check(tv && !tv.querySelector(".col-host .tip") && /Living room TV/.test(tv.querySelector(".col-host").textContent) && !/lgwebos/.test(tv.querySelector(".col-host").textContent), "Hosts table: just your name, no ⓘ (" + (tv && tv.querySelector(".col-host").textContent.trim()) + ")");
+  check(tv.querySelector(".col-netname")?.textContent.trim() === "lgwebos-7731.lan", "…the 'Discovered as' column holds the network's name");
+  check($("hostsTable").classList.contains("hide-netname"), "…and that column is hidden until you tick it");
+  w.setColumn("netname", true); await sleep(10);
+  check(!$("hostsTable").classList.contains("hide-netname"), "…ticking it shows it");
+  w.setColumn("netname", false); await sleep(10);
 
   await w.showHostDetail("10.9.1.10"); await sleep(40);
   const panel = $("hostDetail");
-  check(panel.querySelector(".detail-hostname .has-net-name")?.title === "Network name: lgwebos-7731.lan", "host panel heading: hover hint");
-  check(/Network name: lgwebos-7731\.lan/.test(panel.querySelector(".net-name-line")?.textContent || ""), "phones: a grey 'Network name' line");
-  check([...panel.querySelectorAll(".info-field")].some(f => /Hostname/.test(f.textContent) && f.querySelector(".has-net-name")),
-    "Info tab Hostname field: hover hint");
+  check(panel.querySelector(".detail-hostname .tip-name")?.dataset.tipText === "Discovered as: lgwebos-7731.lan", "host panel heading: ⓘ after the name");
+  check(!panel.querySelector(".net-name-line, .has-net-name"), "…no dotted underline or phone-only line any more");
+  check([...panel.querySelectorAll(".info-field")].some(f => /Hostname/.test(f.textContent) && f.querySelector(".tip-name")),
+    "Info tab Hostname field: ⓘ after the name");
 
   // search
   const items = () => [...d.querySelectorAll("#gsResults .gs-item, .gs-item")];
@@ -82,7 +85,7 @@ const click = el => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }
   if (gs) {
     gs.value = "lgwebos"; gs.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(250);
     const hit = items().find(i => /10\.9\.1\.10/.test(i.textContent));
-    check(hit && /network name/.test(hit.textContent) && hit.querySelector(".has-net-name"), "search finds the network name and shows the hint");
+    check(hit && /network name/.test(hit.textContent), "search finds the network name");
   } else check(false, "search box found");
 
   // Edit Host: only changed fields are sent

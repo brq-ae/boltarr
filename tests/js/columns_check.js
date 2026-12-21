@@ -106,7 +106,7 @@ async function page({ server = {}, local = {}, fine = true, width = 1400 }) {
   // Columns ▾: one row per column: show · pin · width
   const menu = $("#colMenu");
   const rows = [...menu.querySelectorAll(":scope > .cm-row")].map(r => r.dataset.col);
-  check(rows.join(",") === "ip,host,mac,vendor,type,os,ports,seen,notes", `one row per column, in table order (${rows})`);
+  check(rows.join(",") === "ip,host,netname,mac,vendor,type,os,ports,seen,notes", `one row per column, in table order (${rows})`);
   const row = k => menu.querySelector(`.cm-row[data-col="${k}"]`);
   check(!row("ip").querySelector("input") && row("ip").querySelector(".cw-ctl") && row("host").querySelector("input") && row("host").querySelector(".cw-ctl")
     && !row("host").classList.contains("is-filler"), "IP: width only (always shown); Hostname: show and width like the rest");

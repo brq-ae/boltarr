@@ -52,7 +52,7 @@ async function boot(level, data = {}) {
 (async () => {
   let b = await boot("basic");
   await b.type("vlan");
-  check(b.feats().length === 1 && b.feats()[0].startsWith("VLANs") && b.feats()[0].includes("Advanced"), `Basic: "vlan" finds VLANs, tagged Advanced (${b.feats()})`);
+  check(b.feats().length === 1 && b.feats()[0].startsWith("VLANs") && b.feats()[0].includes("Full"), `Basic: "vlan" finds VLANs, tagged Advanced (${b.feats()})`);
   check(b.$("#gsResults").textContent.includes("Features"), "…under a Features group");
   check(b.$("#gsResults").textContent.includes("See 1 result on the Search page"), "one match: \"See 1 result\" (not \"1 results\")");
   await b.type("v");

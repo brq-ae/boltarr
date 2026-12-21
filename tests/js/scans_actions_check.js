@@ -93,7 +93,8 @@ const w = dom.window, d = w.document;
   check(d.querySelector('.prob-row[data-pid="4"] .prob-state').textContent.includes("Still failing"), "a retried problem says 'Still failing'");
   check(d.querySelector('.prob-row[data-pid="5"] .prob-state').textContent.includes("Not seen since"), "one that went quiet doesn't claim it was fixed");
   check(!d.querySelector('.prob-row[data-pid="4"] [data-click="dismissProblem"]'), "an alert-sending problem has no Hide button");
-  check(d.querySelector('.prob-row[data-pid="4"] .prob-why summary')?.textContent.includes("Why can't I hide this?"), "…and says why (ⓘ), with how to make it go away");
+  const why = d.querySelector('.prob-row[data-pid="4"] .prob-why');   // S-48: how to clear it stays visible, why is behind the ⓘ
+  check(why?.classList.contains("note") && /Settings → Alerts/.test(why.textContent) && /phone may not hear/.test(why.querySelector(".tip")?.dataset.tipText || ""), "…and says why (ⓘ), with how to make it go away");
   check(!d.querySelector('.prob-row[data-pid="6"] [data-click="goProblem"]'), "an unknown place gets no button");
   const ug = spy("goProblem"); d.querySelector('.prob-row[data-pid="4"] [data-click="goProblem"]').click(); ug();
   check(JSON.stringify(calls.pop()?.slice(2)) === '["alerts.ntfy",null,null]', "Check ntfy settings → goProblem('alerts.ntfy')");

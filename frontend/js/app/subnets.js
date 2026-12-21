@@ -22,8 +22,8 @@ function _poolCell(s, sum) {
   const p = sum && sum.pool;
   if (!p) return range;
   const cls = p.pct >= 90 ? " full" : p.pct >= 75 ? " busy" : "";
-  return `${range}<div class="pool-bar${cls}" title="${p.used} of ${p.size} pool addresses seen in the last 7 days">
-    <span style="width:${Math.min(100, p.pct)}%"></span></div><span class="pool-pct">${p.pct}%</span>`;
+  return `${range}<div class="pool-bar${cls}">
+    <span style="width:${Math.min(100, p.pct)}%"></span></div><span class="pool-pct">${p.pct}%</span><span class="sr-only"> (${p.used} of ${p.size} pool addresses seen in the last 7 days)</span>`;
 }
 
 function _lastScanCell(sum) {
@@ -50,7 +50,7 @@ function renderSubnetList() {
     const sum = subnetSummary[s.id];
     const hidden = hiddenSubnets.has(s.id);
     const scanning = _subnetScanning(s.id);
-    const hosts = sum ? `<button class="link-btn" data-click="showSubnetHosts" data-args="[${s.id}]" title="Show these hosts on the Hosts page">${sum.hosts}</button>
+    const hosts = sum ? `<button class="link-btn" data-click="showSubnetHosts" data-args="[${s.id}]" title="Show on the Hosts page">${sum.hosts}</button>
       <div class="text-3 sub-line2">${sum.online} online</div>` : `<span class="text-3">—</span>`;
     return `<tr id="subnet-tr-${s.id}" data-click="openEditSubnet" data-args="[${s.id}]" title="Click to edit">
       <td class="col-sub-name"><b>${escHtml(s.name)}</b>${s.description ? `<div class="text-3 sub-desc">${escHtml(s.description)}</div>` : ""}</td>
@@ -59,13 +59,13 @@ function renderSubnetList() {
       <td class="col-sub-hosts">${hosts}</td>
       <td class="col-sub-scan">${_lastScanCell(sum)}</td>
       <td class="col-sub-map"><button class="btn-icon sub-eye${hidden ? " off" : ""}" data-click="toggleSubnetVisibility" data-args="[${s.id}]"
-        title="${hidden ? "Hidden on the map — click to show" : "Shown on the map — click to hide"}">${hidden ? "⊘" : "👁"}</button></td>
+        title="${hidden ? "Hidden on the map" : "Shown on the map"}">${hidden ? "⊘" : "👁"}</button></td>
       <td class="col-sub-act">
         ${scanning
           ? `<button class="btn btn-danger sub-scan-btn" data-click="stopSubnetScan" data-args="[${s.id}]">■ Stop <span id="subnet-prog-${s.id}"></span></button>`
           : `<button class="btn sub-scan-btn" data-click="triggerScan" data-args="[${s.id}]" title="Scan ${escHtml(s.cidr)}">▶ Scan</button>`}
         <div class="svc-actions">
-          <button class="svc-kebab" data-click="toggleSvcMenu" data-args="${dargs("sub" + s.id)}" title="More">⋮</button>
+          <button class="svc-kebab" data-click="toggleSvcMenu" data-args="${dargs("sub" + s.id)}" title="More" aria-label="${escHtml(`Actions for ${s.name}`)}" aria-haspopup="true" aria-expanded="false">⋮</button>
           <div class="svc-menu" id="svcmenu-sub${s.id}">
             <button class="svc-menu-item" data-click="subnetMenuEdit" data-args="[${s.id}]">✎ Edit</button>
             <button class="svc-menu-item" data-click="subnetMenuMap" data-args="[${s.id}]">⬡ Show on map</button>

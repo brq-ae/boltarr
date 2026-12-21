@@ -270,7 +270,7 @@ async function previewDigest() {
       ? `<div class="digest-preview-note">AI summary left out: ${escHtml(d.ai_error)}</div>` : "";
     box.innerHTML = `${note}<div class="digest-preview-title">${escHtml(d.title)}</div>
       <pre class="digest-preview-body">${escHtml(d.body)}</pre>
-      <div class="text-3" style="font-size:11px">Preview only — nothing was sent.</div>`;
+      <p class="note">Preview only — nothing was sent.</p>`;
   } catch (e) {
     box.innerHTML = `<div class="digest-preview-note">Preview failed: ${escHtml(e.message)}</div>`;
   }
@@ -389,8 +389,8 @@ function showCtxInfo() {
   } else {
     parts.push("It isn't loaded right now; Ollama loads it with the next question.");
   }
-  parts.push("The real limit is the memory on the Ollama machine: try a bigger size, then check it stays all on the GPU.");
-  el.innerHTML = parts.join(" ");
+  // S-48: the facts and warnings stay visible; the advice on sizing is behind the ⓘ
+  el.innerHTML = `<span data-tip-row>${parts.join(" ")}${tipBtn("The real limit is the memory on the Ollama machine: try a bigger size, then check it stays all on the GPU.", "the context size")}</span>`;
 }
 
 function onSettingsProviderChange() {
@@ -431,7 +431,7 @@ async function loadCspReports() {
   const enforced = rows.filter(r => r.mode === "enforced" && !isFrame(r));
   const strict   = rows.filter(r => r.mode !== "enforced");
   const parts = [];
-  if (enforced.length) parts.push(`<span style="color:var(--red)">⚠ ${enforced.length} thing${enforced.length === 1 ? "" : "s"} blocked by the current rules — something may not work</span>`);
+  if (enforced.length) parts.push(`<span style="color:var(--red-text)">⚠ ${enforced.length} thing${enforced.length === 1 ? "" : "s"} blocked by the current rules — something may not work</span>`);
   if (framed.length) {
     const times = framed.reduce((n, r) => n + r.count, 0);
     parts.push(`<span style="color:var(--text-2)">🛡 A site was stopped from showing Boltarr in a frame (×${times}). If that was your dashboard, add it under Allowed dashboards.</span>`);
@@ -735,7 +735,7 @@ async function loadAiHistory() {
     const { actions } = await api("GET", "/api/ai-actions/log");
     document.getElementById("aiActionsLog").innerHTML = actions.length
       ? `<details class="ai-earlier"><summary>AI actions (${actions.length})</summary>${actions.map(_aiLogItemHtml).join("")}</details>`
-      : `<div class="text-3" style="font-size:11px">AI actions: none recorded yet.</div>`;
+      : `<p class="note">AI actions: none recorded yet.</p>`;
   } catch (e) { document.getElementById("aiActionsLog").innerHTML = ""; }
 }
 
@@ -807,6 +807,10 @@ function updateAiStatusDot(configured) {
   const dot = document.getElementById("aiStatusDot");
   if (!dot) return;
   dot.className = "ai-status-dot " + (configured ? "ai-status-ok" : "ai-status-none");
+  const word = configured ? "AI set up" : "AI not set up";        // S-48: the colour's meaning, in words
+  dot.title = word;
+  const sr = dot.querySelector(".sr-only");
+  if (sr) sr.textContent = word; else dot.insertAdjacentHTML("beforeend", `<span class="sr-only">${word}</span>`);
   setFeatureReady("ai", configured);
 }
 
@@ -852,37 +856,74 @@ async function loadMonitorHealth() {
 }
 
 // ms: how long it stays; give errors longer so they can be read (F-44)
-function showToast(msg, ms = 4000, action = null) {   // at the top middle (S-34); action = {label, run} (e.g. Undo), or a list of them
-  if (typeof crumb === "function") crumb(msg);          // Bundle 2: kept for "what happened just before"
+// ── Messages at the top (S-34; S-32 keyboard + screen readers) ──────────────────────────────
+// The message box exists from the start (an empty role="status"), so screen readers announce even
+// the first message. Mouse over it OR keyboard focus in it keeps it on screen. Hiding removes its
+// buttons, so an old, invisible Undo can't be pressed. Alt+U runs the Undo of the message showing.
+// S-32: the "/" search key, per browser (search.js reads it on each key press)
+function setSlashSearch() {
+  const on = !!this.checked;
+  try { localStorage.setItem("boltarr.slashSearch", on ? "on" : "off"); } catch (_) {}
+  const k = document.querySelector(".gs-kbd"); if (k) k.hidden = !on;
+}
+function _syncSlashBox() {
+  const b = document.getElementById("setSlashSearch");
+  if (b) { let v = null; try { v = localStorage.getItem("boltarr.slashSearch"); } catch (_) {} b.checked = v !== "off"; }
+}
+if (document.readyState !== "loading") _syncSlashBox(); else document.addEventListener("DOMContentLoaded", _syncSlashBox);
+
+function _toastBox() {
   let t = document.getElementById("_toast");
-  if (!t) {
-    t = document.createElement("div");
-    t.id = "_toast";
-    t.className = "toast";
-    t.setAttribute("role", "status");   // screen readers announce each message
-    // The mouse over it keeps it on screen; it goes 2 s after the mouse leaves (S-34)
-    t.addEventListener("mouseenter", () => { t._hover = true; clearTimeout(t._hide); });
-    t.addEventListener("mouseleave", () => {
-      t._hover = false;
-      clearTimeout(t._hide);
-      t._hide = setTimeout(() => t.classList.remove("toast-show"), 2000);
-    });
-    document.body.appendChild(t);
-  }
+  if (t) return t;
+  t = document.createElement("div");
+  t.id = "_toast";
+  t.className = "toast";
+  t.setAttribute("role", "status");   // screen readers announce each message
+  const hold = () => { t._hover = true; clearTimeout(t._hide); };
+  const go = () => {
+    if (t.matches(":hover") || t.contains(document.activeElement)) return;
+    t._hover = false;
+    clearTimeout(t._hide);
+    t._hide = setTimeout(() => _toastHide(t), 2000);
+  };
+  t.addEventListener("mouseenter", hold); t.addEventListener("focusin", hold);
+  t.addEventListener("mouseleave", go);   t.addEventListener("focusout", () => setTimeout(go, 0));
+  document.body.appendChild(t);
+  return t;
+}
+function _toastHide(t) {
+  t.classList.remove("toast-show");
+  t.querySelectorAll(".toast-action").forEach(b => b.remove());
+  t._undo = null;
+}
+function showToast(msg, ms = 4000, action = null) {   // action = {label, run} (e.g. Undo), or a list of them
+  if (typeof crumb === "function") crumb(msg);          // Bundle 2: kept for "what happened just before"
+  const t = _toastBox();
   t.textContent = msg;
+  t._undo = null;
   for (const a of (Array.isArray(action) ? action : action ? [action] : [])) {
     const b = document.createElement("button");
     b.type = "button"; b.className = "toast-action"; b.textContent = a.label;
-    b.addEventListener("click", () => { t.classList.remove("toast-show"); a.run(); });
+    b.addEventListener("click", () => { _toastHide(t); a.run(); });
     t.append(" ", b);
+    if (a.label === "Undo" && !t._undo) t._undo = b;
   }
+  if (t._undo) t.insertAdjacentHTML("beforeend", '<span class="sr-only"> (Alt+U to undo)</span>');
   t.classList.add("toast-show");
   // a message you can undo glows for 2 s, so it's noticed (S-44); not with "reduce motion"
   t.classList.remove("toast-glow");
   if (action) { void t.offsetWidth; t.classList.add("toast-glow"); }
   clearTimeout(t._hide);
-  if (!t._hover) t._hide = setTimeout(() => t.classList.remove("toast-show"), ms);
+  if (!t._hover) t._hide = setTimeout(() => _toastHide(t), ms);
 }
+document.addEventListener("keydown", e => {
+  if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== "u" && e.key !== "U" && e.code !== "KeyU")) return;
+  const t = document.getElementById("_toast");
+  if (!t || !t.classList.contains("toast-show") || !t._undo) return;
+  e.preventDefault();
+  t._undo.click();
+});
+if (document.body) _toastBox(); else document.addEventListener("DOMContentLoaded", _toastBox);
 
 
 // ── Backup & Restore ─────────────────────────────────────────────────────────
@@ -1177,7 +1218,7 @@ async function doFactoryReset() {
   } catch (e) { tell("Factory reset failed", e.message); }
 }
 
-registerActions({
+registerActions({ setSlashSearch,
   showAlertsOffHosts,
   openSettings, setSettingsTab, undoSettings, previewDigest,
   saveSettings: () => saveSettings(), updateTzPreview, toggleCspList, clearCspReports,

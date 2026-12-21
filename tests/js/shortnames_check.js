@@ -55,7 +55,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   w.setTab("hosts"); await sleep(50);
   const cell = row("10.62.0.5")?.querySelector(".col-host span");
   check(cell && /^phone-1\b/.test(cell.textContent.trim()) && !cell.textContent.includes("example.com"), `Hosts list shows the short name ("${cell && cell.textContent.trim()}")`);
-  check(cell && cell.title === `Network name: ${FULL}`, `…and hovering it shows the full name ("${cell && cell.title}")`);
+  const netCell = row("10.62.0.5")?.querySelector(".col-netname");   // S-48: an opt-in "Discovered as" column, no ⓘ in rows
+  check(!cell?.closest("td")?.querySelector(".tip") && netCell && netCell.textContent.trim() === FULL, `…no ⓘ in the row; the "Discovered as" column has the full name ("${netCell && netCell.textContent.trim()}")`);
   const mineCell = row("10.62.0.6")?.querySelector(".col-host span");
   check(mineCell && mineCell.textContent.includes("Work.Laptop"), "a name you set is shown as you typed it, dots and all");
   // Editing starts from the full stored name
@@ -69,7 +70,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const panel = $("hostDetail");
   check(/phone-1/.test(panel.querySelector(".detail-hostname")?.textContent || "") && !/example/.test(panel.querySelector(".detail-hostname")?.textContent || ""),
     "device panel header: the short name");
-  check(new RegExp(`Network name: ${FULL.replace(/\./g, "\\.")}`).test(panel.textContent), "device panel: 'Network name' line with the full name");
+  check(panel.querySelector(".detail-hostname .tip-name")?.dataset.tipText === `Discovered as: ${FULL}`, "device panel: the name's ⓘ gives the full name");
   check($("detailNameField")?.textContent === FULL, "device panel Hostname field: the full stored name");
   // Search finds it by either name
   const gs = $("gsInput");

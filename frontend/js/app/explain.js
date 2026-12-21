@@ -8,7 +8,7 @@
 // The outage list for a service or host panel, with an Explain link per outage
 function outageListHtml(kind, id, outages) {
   if (!outages || !outages.length)
-    return `<span style="font-size:10px;color:var(--text-3)">No outages recorded yet.</span>`;
+    return `<span class="note">No outages recorded yet.</span>`;
   return `<div class="outage-list">${outages.map((o, i) => {
     const start = fmtLocal(o.start);
     const line = o.end
@@ -16,7 +16,7 @@ function outageListHtml(kind, id, outages) {
       : `<span class="outage-item ongoing">▾ ${start} — down now (${fmtDur(o.seconds)})</span>`;
     const box = _explainBoxId(kind, id, i);
     return `<div class="outage-row">${line}<button class="link-btn outage-explain" data-click="toggleExplain"
-        data-args="${dargs(kind, id, o.start, i)}" title="What likely caused this outage">Explain</button></div>
+        data-args="${dargs(kind, id, o.start, i)}">Explain</button></div>
       <div class="explain-box" id="${box}" hidden></div>`;
   }).join("")}</div>`;
 }
@@ -56,7 +56,7 @@ async function runExplain(kind, id, start, i) {
 
 function _renderExplain(box, kind, id, start, i, x, earlier) {
   const cause = x.summary
-    ? `<div class="explain-head">🤖 Likely cause <span class="text-3">(AI — check it against the facts below)</span></div>
+    ? `<div class="explain-head">🤖 Likely cause <span class="note">(AI — check it against the facts below)</span></div>
        <div class="explain-text">${escHtml(x.summary)}</div>`
     : `<div class="explain-note">${escHtml(x.ai_error || "No AI answer.")}</div>`;
   const facts = `<div class="explain-head">What Boltarr found</div>

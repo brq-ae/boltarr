@@ -11,6 +11,7 @@
   /* Borders — blue-tinted */
   --border:  oklch(26% 0.022 250);
   --border2: oklch(35% 0.020 250);
+  --field-border: oklch(48% 0.020 250);   /* S-32: input edges, ≥3:1 on the dark surfaces */
 
   /* Text — cool white */
   --text:   oklch(92% 0.006 240);
@@ -26,6 +27,7 @@
   /* Semantic */
   --green:  oklch(70% 0.165 145);
   --red:    oklch(58% 0.21 25);
+  --red-text: oklch(68% 0.18 25);   /* S-32: red for TEXT on dark (≥4.5:1); --red stays for borders, dots and fills */
   --yellow: oklch(82% 0.17 85);
   --blue:   oklch(68% 0.17 225);
 
@@ -141,8 +143,8 @@ body {
 }
 
 .btn-icon {
-  width: 22px;
-  height: 22px;
+  width: 24px;               /* S-32: at least 24 × 24 to tap */
+  height: 24px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: none;
@@ -189,7 +191,7 @@ body {
   background: var(--surface2); border: 1px solid var(--border);
 }
 .test-ok   { border-color: var(--green);  color: var(--green); }
-.test-fail { border-color: var(--red);    color: var(--red);   }
+.test-fail { border-color: var(--red);    color: var(--red-text);   }
 
 /* Daily digest preview (Settings → Alerts) */
 .digest-preview { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
@@ -339,7 +341,7 @@ button {
 }
 .btn-primary:hover { opacity: 0.88; }
 
-.btn-danger { color: var(--red); border-color: var(--red); background: none; }
+.btn-danger { color: var(--red-text); border-color: var(--red); background: none; }
 .btn-danger:hover { background: oklch(58% 0.21 25 / 0.12); }
 
 .btn-ghost {
@@ -351,7 +353,7 @@ button {
 .btn-ghost:hover { background: var(--surface2); color: var(--text); }
 
 .btn-danger {
-  color: var(--red);
+  color: var(--red-text);
   border-color: oklch(58% 0.21 25 / 0.4);
 }
 .btn-danger:hover { background: oklch(58% 0.21 25 / 0.12); }
@@ -374,7 +376,7 @@ input, select, textarea {
   font-family: var(--font-ui);
   font-size: 13px;
   background: var(--surface2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);   /* S-32: the box's edge is visible (≥3:1), not 1.3:1 */
   color: var(--text);
   border-radius: var(--radius);
   outline: none;
@@ -382,6 +384,7 @@ input, select, textarea {
   transition: border-color 0.15s;
 }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }   /* S-32 */
 input::placeholder { color: var(--text-3); }
 textarea { resize: vertical; min-height: 72px; line-height: 1.5; }
 select { cursor: pointer; }
@@ -614,7 +617,7 @@ tbody td {
 .tag-server,.tag-nas      { background: oklch(67% 0.15 240 / 0.14); color: oklch(67% 0.15 240); }
 .tag-workstation,.tag-pc,.tag-laptop { background: oklch(70% 0.16 145 / 0.14); color: oklch(70% 0.16 145); }
 .tag-iot,.tag-camera,.tag-printer { background: oklch(75% 0.16 80 / 0.14); color: oklch(75% 0.16 80); }
-.tag-switch,.tag-firewall { background: oklch(55% 0.18 250 / 0.14); color: oklch(55% 0.18 250); }
+.tag-switch,.tag-firewall { background: oklch(55% 0.18 250 / 0.14); color: oklch(66% 0.17 250); }
 .tag-phone,.tag-tablet    { background: oklch(67% 0.16 300 / 0.14); color: oklch(67% 0.16 300); }
 .tag-tv                   { background: oklch(64% 0.17 330 / 0.14); color: oklch(64% 0.17 330); }
 .tag-container            { background: oklch(68% 0.15 195 / 0.14); color: oklch(68% 0.15 195); }
@@ -623,7 +626,7 @@ tbody td {
 .tag-unknown              { background: oklch(40% 0.018 250 / 0.18); color: var(--text-3); }
 .tag-completed            { background: oklch(70% 0.165 145 / 0.14); color: var(--green); }
 .tag-running              { background: oklch(76% 0.16 82 / 0.14); color: var(--yellow); }
-.tag-error                { background: oklch(58% 0.21 25 / 0.14); color: var(--red); }
+.tag-error                { background: oklch(58% 0.21 25 / 0.14); color: var(--red-text); }
 .tag-queued               { background: var(--surface2); color: var(--text-2); }
 .tag-problems             { background: oklch(76% 0.16 82 / 0.14); color: var(--yellow); }
 
@@ -734,7 +737,7 @@ tbody td {
 .secret-move { display: flex; gap: 8px; align-items: flex-start; font-size: 11px; line-height: 1.5;
   color: var(--yellow); border: 1px solid var(--yellow); border-radius: var(--radius-sm); padding: 6px 8px; }
 .secret-move input { margin-top: 2px; flex-shrink: 0; }
-.chat-hbtn.armed { color: var(--red); font-size: 11px; font-weight: 600; }
+.chat-hbtn.armed { color: var(--red-text); font-size: 11px; font-weight: 600; }
 
 .chat-header {
   height: var(--topbar-h);
@@ -1074,7 +1077,7 @@ tbody td {
 .modal-overlay.open { display: flex; }
 .ask-overlay { z-index: 110; }   /* on top of the window that asked (S-34) */
 .ask-text { font-size: 13px; color: var(--text-2); margin: 0 0 14px; white-space: pre-line; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
-.form-msg { font-size: 12.5px; color: var(--red); margin: 8px 0 4px; white-space: pre-line; }
+.form-msg { font-size: 12.5px; color: var(--red-text); margin: 8px 0 4px; white-space: pre-line; }
 .form-msg:empty { display: none; }
 .svc-detail-panel > .form-msg { margin: 8px 16px 0; }
 .ask-text:empty { display: none; }
@@ -1323,8 +1326,11 @@ tbody td {
 .svc-status:hover { opacity: 0.75; }
 .svc-status::before { content: '●'; font-size: 7px; }
 .svc-status.running { background: oklch(70% 0.165 145 / 0.14); color: oklch(70% 0.165 145); border-color: oklch(70% 0.165 145 / 0.3); }
-.svc-status.stopped { background: oklch(58% 0.21 25 / 0.14);  color: oklch(58% 0.21 25);  border-color: oklch(58% 0.21 25 / 0.3);  }
+.svc-status.stopped { background: oklch(58% 0.21 25 / 0.14);  color: var(--red-text);  border-color: oklch(58% 0.21 25 / 0.3);  }
 .svc-status.unknown { background: oklch(50% 0.005 55 / 0.18); color: var(--text-3); border-color: var(--border); }
+/* S-32 (found by the audit): "up"/"down" had no style, so their text was black on black */
+.svc-status.up   { background: oklch(70% 0.165 145 / 0.14); color: oklch(70% 0.165 145); border-color: oklch(70% 0.165 145 / 0.3); }
+.svc-status.down { background: oklch(58% 0.21 25 / 0.14);  color: var(--red-text);  border-color: oklch(58% 0.21 25 / 0.3);  }
 .svc-status.unknown::before { content: '○'; }
 
 .svc-row {
@@ -1488,7 +1494,7 @@ tbody td {
   flex-shrink: 0;
 }
 .mon-up      { background: #42b86a; box-shadow: 0 0 5px #42b86a99; }
-.mon-down    { background: #d94f3d; box-shadow: 0 0 5px #d94f3d99; }
+.mon-down    { background: #d94f3d; box-shadow: 0 0 5px #d94f3d99; border-radius: 1px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }   /* S-32: down = a triangle, not only red */
 .mon-unknown { background: var(--border2); }
 .mon-paused  { background: transparent; border: 1.5px solid var(--text-3); box-sizing: border-box; }
 .mon-paused.maint { border-color: var(--yellow); }
@@ -1860,7 +1866,9 @@ html[data-level="basic"] .scan-build-actions, html[data-level="intermediate"] .s
   opacity: 0;
   transition: opacity 0.1s;
 }
-.hier-node-row:hover .hier-node-actions { opacity: 1; }
+.hier-node-row:hover .hier-node-actions, .hier-node-row:focus-within .hier-node-actions { opacity: 1; }   /* S-32: visible when the keyboard is in the row */
+.hier-open { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.hier-open:focus-visible .hier-ip { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
 .hier-unassigned {
   margin-top: 24px;
@@ -2041,6 +2049,8 @@ html[data-level="basic"] .scan-build-actions, html[data-level="intermediate"] .s
 #hostsTable.hide-ports  .col-ports,
 #hostsTable.hide-seen   .col-seen,
 #hostsTable.hide-notes  .col-notes { display: none; }
+#hostsTable.hide-netname .col-netname { display: none; }
+#hostsTable .col-netname { font-size: 11px; }
 
 /* ── Narrow screens (F-12): one line per cell, columns auto-hide (fitcols.js) ── */
 table.fit-cols, #iphTable { table-layout: fixed; }
@@ -2143,7 +2153,7 @@ table.fit-cols .port-list, table.fit-cols .svc-port-status { flex-wrap: nowrap; 
 .restore-compare td.restore-diff { color: var(--accent); font-weight: 600; }
 .restore-note { font-size: 12px; line-height: 1.5; color: var(--text-2); background: var(--surface2); border-radius: var(--radius-sm); padding: 8px 10px; margin-bottom: 10px; }
 .restore-warn { font-size: 12px; line-height: 1.55; color: var(--text-2); border: 1px solid oklch(58% 0.21 25 / 0.5); background: oklch(58% 0.21 25 / 0.08); border-radius: var(--radius-sm); padding: 9px 11px; }
-.restore-warn strong { color: var(--red); }
+.restore-warn strong { color: var(--red-text); }
 .restore-warn a { color: var(--accent); }
 
 .restore-overlay { position: fixed; inset: 0; z-index: 200; background: oklch(6% 0.02 250 / 0.88); display: flex; align-items: center; justify-content: center; padding: 20px; }
@@ -2156,7 +2166,7 @@ table.fit-cols .port-list, table.fit-cols .svc-port-status { flex-wrap: nowrap; 
 .restore-steps li.active::before { border-color: var(--accent); border-top-color: transparent; animation: restore-spin .8s linear infinite; }
 .restore-steps li.done { color: var(--text-2); }
 .restore-steps li.done::before { background: var(--green); border-color: var(--green); }
-.restore-steps li.fail { color: var(--red); }
+.restore-steps li.fail { color: var(--red-text); }
 .restore-steps li.fail::before { background: var(--red); border-color: var(--red); }
 .restore-panel-msg { font-size: 13px; color: var(--text-2); min-height: 1.2em; margin-bottom: 8px; }
 @keyframes restore-spin { to { transform: rotate(360deg); } }
@@ -2181,7 +2191,7 @@ table.fit-cols .port-list, table.fit-cols .svc-port-status { flex-wrap: nowrap; 
 .login-card .login-lead { font-size: 12px; line-height: 1.55; color: var(--text-2); margin: 0 0 18px; }
 .login-card input { width: 100%; }
 .login-card .btn-primary { width: 100%; justify-content: center; margin-top: 4px; padding: 9px; font-size: 13px; }
-.login-error { font-size: 12px; color: var(--red); min-height: 1.3em; margin: 4px 0 6px; }
+.login-error { font-size: 12px; color: var(--red-text); min-height: 1.3em; margin: 4px 0 6px; }
 .login-skip { display: block; text-align: center; margin-top: 14px; font-size: 12px; color: var(--text-3); background: none; border: 0; cursor: pointer; width: 100%; }
 .login-skip:hover { color: var(--text-2); text-decoration: underline; }
 /* S-42: the simpler first-run screen */
@@ -2289,7 +2299,7 @@ table.fit-cols .port-list, table.fit-cols .svc-port-status { flex-wrap: nowrap; 
 .ai-action-btns .btn { font-size: 11px; padding: 3px 10px; }
 .ai-action-status { font-size: 11px; }
 .ai-action-ok { color: var(--green); }
-.ai-action-fail { color: var(--red); }
+.ai-action-fail { color: var(--red-text); }
 
 /* F-27: last send / push result under Notifications and Status page */
 .health-line { font-size: 11px; color: var(--text-3); margin: 0; }
@@ -2356,12 +2366,9 @@ label.mon-switch { position: relative; }
   letter-spacing: .05em; color: var(--text-3); border-bottom: 1px solid var(--border); }
 .ports-addr-head .mono { text-transform: none; letter-spacing: 0; color: var(--text-2); font-weight: 500; }
 /* F-20: a name you gave, with the network's own name on hover */
-.has-net-name { text-decoration: underline dotted var(--text-3); text-underline-offset: 3px; cursor: help; }
-.net-name-line { display: none; font-size: 11px; color: var(--text-3); margin-top: 2px; }
-@media (hover: none) { .net-name-line { display: block; } }   /* phones: no hover, so a grey line */
 /* F-32: an AI error in the chat (shown, never kept in the conversation) */
-.msg-error { color: var(--red); }
-.msg-error-line { margin-top: 8px; font-size: 11px; color: var(--red); }
+.msg-error { color: var(--red-text); }
+.msg-error-line { margin-top: 8px; font-size: 11px; color: var(--red-text); }
 .ai-action-val { white-space: pre-wrap; word-break: break-word; }   /* a full note keeps its lines (F-33) */
 
 /* F-20: the network's own name under Edit Host → Hostname */
@@ -2441,7 +2448,7 @@ label.mon-switch { position: relative; }
 .set-card .form-row { margin-bottom: 0; }
 .set-card .settings-sub { margin: 4px 0 0; }
 .set-danger { border-color: oklch(58% 0.21 25 / 0.45); }
-.set-danger .set-card-title { color: var(--red); }
+.set-danger .set-card-title { color: var(--red-text); }
 .restore-box { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface2); }
 .restore-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .set-savebar {
@@ -2497,7 +2504,7 @@ html[data-level="intermediate"] .lvl-tag[data-tag-for="i"] { display: none; }
   background: var(--surface2); color: var(--text-2); font-family: var(--font-ui); cursor: pointer;
 }
 .level-choice b { font-size: 13px; color: var(--text); }
-.level-choice span { font-size: 11px; color: var(--text-3); }
+.level-choice span { font-size: 11px; color: var(--text-2); }   /* S-32: ≥4.5:1 on the card */
 .level-choice:hover { border-color: var(--text-3); }
 .level-choice.active { border-color: var(--accent); background: var(--accent-dim); }
 .level-choice.active b { color: var(--accent); }
@@ -2512,7 +2519,7 @@ html[data-level="basic"] [data-more], html[data-level="intermediate"] [data-more
   padding: 6px 8px; border-radius: 5px; font-size: 12px; cursor: pointer; white-space: nowrap;
 }
 .more-wrap .col-menu button:hover { background: var(--surface3); }
-.more-wrap .col-menu button.more-danger { color: var(--red); }
+.more-wrap .col-menu button.more-danger { color: var(--red-text); }
 @media (hover: none), (max-width: 799px) { .more-wrap .col-menu button { padding: 10px; font-size: 13px; } }
 
 /* S-15 step 6: "More options" fold at the bottom of long forms (below Advanced) */
@@ -2808,7 +2815,7 @@ select:focus-visible, .modal input:focus-visible, .modal select:focus-visible, .
 .sp-chip { font-size: 10px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
 .sp-chip.sp-ok { color: var(--green); border-color: var(--green); }
 .sp-chip.sp-warn { color: var(--yellow); border-color: var(--yellow); }
-.sp-chip.sp-bad { color: var(--red); border-color: var(--red); }
+.sp-chip.sp-bad { color: var(--red-text); border-color: var(--red); }
 .sp-crow-more { padding: 0 12px 10px 48px; }
 .sp-pal { display: flex; flex-wrap: wrap; gap: 6px; }
 .sp-pal-sw { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--border); cursor: pointer; padding: 0; }
@@ -3000,3 +3007,61 @@ select:focus-visible, .modal input:focus-visible, .modal select:focus-visible, .
   color: var(--text-2); cursor: pointer; min-height: 28px; }
 .fav-star[aria-pressed="true"] { color: var(--accent); border-color: oklch(82% 0.17 85 / .6); background: oklch(82% 0.17 85 / .12); }
 @media (pointer: coarse) { .fav-star { min-height: 44px; min-width: 44px; } }
+
+/* ── S-48: the one way to explain things (see js/app/tips.js) ───────────────────────────── */
+/* Visible text you need in order to act: one style, readable size. Warnings never look like plain notes. */
+.note { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-3); font-weight: 400; text-transform: none; letter-spacing: 0; }
+.note b, .note strong { color: var(--text-2); }
+.note.warn { color: var(--text-2); border-left: 3px solid var(--amber, oklch(78% .15 70)); padding: 2px 0 2px 9px; }
+.note.bad { color: var(--text-2); border-left: 3px solid var(--red); padding: 2px 0 2px 9px; }
+/* The ⓘ: small to the eye, big to tap (24px; 44px on touch screens), never moves the layout */
+.tip { position: relative; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  width: 16px; height: 16px; margin: 0 0 0 5px; padding: 0; border: 1px solid var(--border2); border-radius: 50%;
+  background: none; color: var(--text-3); cursor: pointer; flex: none; font: 600 10px/1 Georgia, "Times New Roman", serif; }
+.tip::before { content: ""; position: absolute; inset: -5px; }           /* 26px tap area */
+.tip::after { content: "i"; }
+.tip:hover { color: var(--text); border-color: var(--text-3); }
+.tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tip[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+@media (pointer: coarse) { .tip::before { inset: -14px; } }              /* 44px on phones */
+/* The unfolded text: in the page, under its row (same on a phone and a computer) */
+.tip-body { display: block; flex: 0 0 100%; width: 100%; box-sizing: border-box; margin: 6px 0 2px; padding: 3px 0 3px 10px;
+  border-left: 2px solid var(--border2); font-size: 12.5px; line-height: 1.5; color: var(--text-2); font-weight: 400;
+  text-transform: none; letter-spacing: 0; white-space: normal; text-align: left; }
+.tip-body .tip-text { display: block; max-width: 62ch; }
+.tip-body a { color: var(--accent); white-space: nowrap; }
+.tip.tip-demo { cursor: default; margin: 0 2px; }
+.tip.tip-demo::before { display: none; }
+
+/* S-32: a service's name is a real button (its details open from the keyboard too) */
+.svc-open { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; display: inline-block; max-width: 100%; }
+.svc-open:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* ── S-32: everything you can reach with the keyboard shows where you are ────────────────── */
+.cell-edit:focus-visible { opacity: 1; color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+.switch input:focus-visible + .switch-slider { outline: 2px solid var(--accent); outline-offset: 2px; }
+.search-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* S-32: shown only when the keyboard reaches it (the first Tab on a page) */
+.skip-link { position: fixed; top: 6px; left: 6px; z-index: 10000; padding: 8px 14px; border-radius: var(--radius);
+  background: var(--accent); color: var(--on-accent, #1a1405); font: inherit; font-weight: 600; border: 0; cursor: pointer;
+  transform: translateY(-200%); }
+.skip-link:focus-visible { transform: none; outline: 2px solid var(--text); outline-offset: 2px; }
+main.content-area:focus { outline: none; }
+.sheet-handle-hint { background: none; border: 0; padding: 4px 6px; margin: -4px -6px; font: inherit; font-size: 10px; color: var(--text-3); cursor: pointer; min-height: 24px; }
+
+/* S-32: "reduce motion" on the device = no pulsing, sliding or blinking anywhere */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+.legend-toggle { background: none; border: 0; padding: 2px 0; font-family: inherit; text-align: left; }   /* S-32: now a <button> */
+
+/* S-32: small text buttons get a 24 px tap area without changing how they look */
+.cell-edit, .btn-ghost, .note-add, .link-btn { position: relative; }
+.cell-edit::after, [data-click="removeAlias"]::after, .scan-card .btn-ghost::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 24px); height: max(100%, 24px); transform: translate(-50%, -50%); }
+.outage-explain { min-height: 24px; display: inline-flex; align-items: center; }   /* S-32: tap size */
+
+/* S-32: a plain link (no class) never falls back to the browser's dark blue */
+a:not([class]) { color: var(--accent); }

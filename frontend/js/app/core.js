@@ -54,9 +54,13 @@ function netNameHint(h, shown = hostName(h)) {
   const n = (h && h.net_hostname) || "";
   return n && n !== shown ? n : "";
 }
-function netNameAttr(h, shown) {
+// S-48: in the device panel, a name you set that differs from the network's gets an ⓘ after it
+// ("Discovered as: X"); it replaced the dotted underline + hover title. The Hosts table has an
+// opt-in "Discovered as" column instead (no ⓘ in table rows).
+function netNameTip(h, shown) {
   const n = netNameHint(h, shown);
-  return n ? ` title="Network name: ${escHtml(n)}" class="has-net-name"` : "";
+  return n ? `<button type="button" class="tip tip-name" data-click="tip" aria-expanded="false" aria-label="${escHtml(`About the name ${shown || hostName(h) || h.ip}`)}"
+    data-tip-text="${escHtml(`Discovered as: ${n}`)}"></button>` : "";
 }
 
 // A host's open ports on all its addresses; a second address's carry `addr` (F-24)
@@ -75,6 +79,15 @@ for (const [type, attr] of [["click", "data-click"], ["change", "data-change"], 
   });
 }
 
+// S-32: something that acts as a button (role="button", e.g. Home's rows) works with Enter and Space too
+document.addEventListener("keydown", e => {
+  if ((e.key !== "Enter" && e.key !== " ") || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+  const el = e.target;
+  if (!el || el.getAttribute?.("role") !== "button" || !el.hasAttribute("data-click")) return;
+  e.preventDefault();
+  el.click();
+});
+
 // Escape closes the window on top, the same way its own Cancel / close button does
 // (so each window's tidy-up still runs). Boxes that use Escape themselves (an
 // inline edit, the search box) have already handled it.
@@ -82,7 +95,7 @@ document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || e.defaultPrevented) return;
   const open = document.querySelectorAll(".modal-overlay.open");
   const top = open[open.length - 1];
-  const close = top && top.querySelector('[data-click^="close"]');
+  const close = top && (top.querySelector("[data-esc]") || top.querySelector('[data-click^="close"]'));   // data-esc: a window whose way out isn't "close…"
   if (!close) return;
   e.preventDefault();
   close.click();
@@ -94,12 +107,137 @@ document.addEventListener("keydown", e => {
   const open = document.querySelectorAll('.modal-overlay.open [aria-modal="true"]');
   const top = open[open.length - 1];
   if (!top) return;
-  const f = [...top.querySelectorAll("button, input, select, textarea, a[href]")].filter(x => !x.disabled && !x.closest("[hidden]"));
+  const f = _visibleFocusable(top);
   if (!f.length) return;
   const i = f.indexOf(document.activeElement);
   const next = e.shiftKey ? (i <= 0 ? f[f.length - 1] : null) : (i === -1 || i === f.length - 1 ? f[0] : null);
   if (next) { e.preventDefault(); next.focus(); }
 });
+
+// ── S-32: every window behaves as a window, whoever opens it ───────────────────────────────
+// 17 of 23 windows were opened with classList.add("open") instead of dialogOpen(), so the keyboard
+// stayed behind them and a screen reader kept reading the page. One central place now: each
+// .modal gets role="dialog" + aria-modal + its title as its name (once, at start), and a watcher
+// on every overlay's "open" class moves the keyboard in when it opens (unless the opener already
+// put it inside) and back to where you were when it closes. dialogOpen/dialogClose keep working.
+const _FOCUSABLE = 'button, input, select, textarea, a[href], summary, [tabindex]:not([tabindex="-1"])';
+function _visibleFocusable(root) {
+  // shown on screen; where there is no layout at all (tests), "not hidden" is the best we can know
+  const layout = document.documentElement.getClientRects().length > 0;
+  return [...root.querySelectorAll(_FOCUSABLE)].filter(x => !x.disabled && !x.closest("[hidden], [inert]")
+    && (layout ? x.getClientRects().length > 0 : !x.closest('[style*="display:none"], [style*="display: none"]')));
+}
+let _dlgSeq = 0;
+function _wireWindow(overlay) {
+  if (overlay._wired) return;
+  overlay._wired = true;
+  const box = overlay.querySelector(":scope > .modal") || overlay.firstElementChild;
+  if (box) {
+    if (!box.getAttribute("role")) box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    if (!box.hasAttribute("aria-labelledby") && !box.hasAttribute("aria-label")) {
+      const t = box.querySelector(".modal-title, h1, h2, h3");
+      if (t) { if (!t.id) t.id = `dlgTitle${++_dlgSeq}`; box.setAttribute("aria-labelledby", t.id); }
+    }
+  }
+  let wasOpen = overlay.classList.contains("open");
+  new MutationObserver(() => {
+    const open = overlay.classList.contains("open");
+    if (open === wasOpen) return;
+    wasOpen = open;
+    if (open) {
+      if (!overlay._back) overlay._back = document.activeElement;        // dialogOpen sets it first
+      requestAnimationFrame(() => {                                      // after the opener's own focus()
+        if (!overlay.classList.contains("open") || overlay.contains(document.activeElement)) return;
+        const f = _visibleFocusable(box || overlay);
+        (f.find(x => /^(INPUT|SELECT|TEXTAREA)$/.test(x.tagName) && x.type !== "hidden") || f[0])?.focus();
+      });
+    } else {
+      const back = overlay._back; overlay._back = null;
+      const a = document.activeElement;
+      if (!a || a === document.body || overlay.contains(a)) {
+        if (back && back.isConnected && back.focus) back.focus(); else if (back) _focusPageFallback();
+      }
+    }
+  }).observe(overlay, { attributes: true, attributeFilter: ["class"] });
+}
+function wireAllWindows() { document.querySelectorAll(".modal-overlay").forEach(_wireWindow); }
+
+// ── S-32: the small ⋮ / ⋯ menus behave like the Columns ▾ menu ─────────────────────────────
+// popMenu(menu, btn) after a menu opens: its button says it's open, the keyboard moves to the first
+// item, and when the menu closes (however) the button says so. Esc closes it and goes back.
+// S-32: "Skip to content" (a button: Boltarr's pages live in the #… part of the address)
+function skipToMain() {
+  const page = document.querySelector(".tab-panel.active");
+  const first = page && _visibleFocusable(page)[0];
+  (first || document.getElementById("mainContent"))?.focus();
+}
+function popMenu(menu, btn) {
+  if (!menu || !btn) return;
+  btn.setAttribute("aria-expanded", "true");
+  if (menu.id) btn.setAttribute("aria-controls", menu.id);
+  menu._btn = btn;
+  if (!menu._watch) {
+    menu._watch = new MutationObserver(() => {
+      if (menu.classList.contains("open")) return;
+      menu._btn?.setAttribute("aria-expanded", "false");
+      if (menu.contains(document.activeElement) || document.activeElement === document.body) menu._btn?.focus();
+    });
+    menu._watch.observe(menu, { attributes: true, attributeFilter: ["class"] });
+  }
+  requestAnimationFrame(() => menu.querySelector("button:not([disabled]), a[href], input")?.focus({ preventScroll: true }));
+}
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  const m = [...document.querySelectorAll(".svc-menu.open, .more-wrap .col-menu.open")].pop();
+  if (!m) return;
+  e.preventDefault();
+  m.classList.remove("open");          // the watcher puts the keyboard back on its button
+});
+wireAllWindows();
+
+// ── S-32: every label names its box ─────────────────────────────────────────────────────────
+// ~180 labels sat next to their input without for=, so a screen reader said "edit text" and a
+// click on the label did nothing. Link each label (not already linked, not wrapping its box) to
+// the first box after it in the same row. If the label holds an ⓘ, the box is named by the
+// label's words only (aria-labelledby), so it isn't read as "Subnet, What is Subnet?".
+let _lblSeq = 0;
+const _BOX = "input:not([type=hidden]):not([type=button]):not([type=submit]), select, textarea";
+function labelFields(root = document) {
+  // fast on a Pi / phone: one pass, and each label only looks at the elements right after it
+  const taken = new Set([...root.querySelectorAll("label[for]")].map(l => l.htmlFor));
+  root.querySelectorAll("label:not([for])").forEach(l => {
+    const own = l.querySelector(_BOX);
+    if (own) { _cleanLabelName(l, own); return; }                  // wraps its box
+    let after = null;
+    for (let n = l.nextElementSibling; n && !after; n = n.nextElementSibling) {
+      if (n.tagName === "LABEL") break;                            // the next label's box isn't ours
+      after = n.matches(_BOX) ? n : n.querySelector(_BOX);
+    }
+    if (!after || (after.id && taken.has(after.id)) || after.closest("label")
+        || after.hasAttribute("aria-label") || after.hasAttribute("aria-labelledby")) return;
+    if (!after.id) after.id = `fld${++_lblSeq}`;
+    taken.add(after.id);
+    l.htmlFor = after.id;
+    _cleanLabelName(l, after);
+  });
+  root.querySelectorAll("label[for]").forEach(l => { if (l.querySelector(".tip")) { const b = document.getElementById(l.htmlFor); if (b) _cleanLabelName(l, b); } });
+}
+function _cleanLabelName(l, box) {
+  if (!l.querySelector(".tip") || box.hasAttribute("aria-labelledby")) return;
+  let words = l.querySelector(":scope > .lbl-words");
+  if (!words) {
+    words = document.createElement("span");
+    words.className = "lbl-words";
+    words.id = `lblw${++_lblSeq}`;
+    const move = [...l.childNodes].filter(n => !(n.nodeType === 1 && (n.classList.contains("tip") || n.matches(_BOX))));
+    if (!move.length) return;
+    l.insertBefore(words, move[0]);                  // where the words were: a tick box stays first
+    move.forEach(n => words.appendChild(n));
+  }
+  box.setAttribute("aria-labelledby", words.id);
+}
+labelFields();
 
 // A window opens with focus inside it, and gives focus back to where you were when it closes (S-34)
 function dialogOpen(overlay, focusEl) {
@@ -111,6 +249,12 @@ function dialogClose(overlay) {
   overlay.classList.remove("open");
   const back = overlay._back; overlay._back = null;
   if (back && back.isConnected && back.focus) back.focus();
+  else if (back) _focusPageFallback();          // S-32: the button you came from was redrawn: back to the page
+}
+function _focusPageFallback() {
+  const panel = document.querySelector("#hostDetail.open, #svcDetailPanel.open");
+  const target = panel ? _visibleFocusable(panel)[0] : document.getElementById("topbarTitle");
+  target?.focus({ preventScroll: true });
 }
 
 // ── Ask window (S-34) ─────────────────────────────────────────────────────────
@@ -162,7 +306,15 @@ function formMsg(fieldId, msg) {
     el = document.createElement("div");
     el.className = "form-msg";
     el.setAttribute("role", "alert");          // screen readers read it out
-    const clear = () => { el.textContent = ""; };
+    el.id = `formMsg${++_lblSeq}`;
+    const clear = () => {                      // S-32: the field stops being marked wrong too
+      el.textContent = "";
+      scope.querySelectorAll('[aria-invalid="true"]').forEach(f => {
+        f.removeAttribute("aria-invalid");
+        const ids = (f.getAttribute("aria-describedby") || "").split(" ").filter(x => x && x !== el.id);
+        ids.length ? f.setAttribute("aria-describedby", ids.join(" ")) : f.removeAttribute("aria-describedby");
+      });
+    };
     scope.addEventListener("input", clear); scope.addEventListener("change", clear);
     const overlay = scope.closest(".modal-overlay");
     if (overlay) new MutationObserver(() => { if (!overlay.classList.contains("open")) clear(); })
@@ -178,7 +330,13 @@ function formMsg(fieldId, msg) {
   }
   if (line) line.after(el); else if (spot) spot(); else (field.closest(".form-row") || field).after(el);
   el.textContent = msg;
-  if (msg) field.focus();
+  if (msg) {                                   // S-32: the message is tied to the field it's about
+    field.setAttribute("aria-invalid", "true");
+    const ids = new Set((field.getAttribute("aria-describedby") || "").split(" ").filter(Boolean));
+    ids.add(el.id);
+    field.setAttribute("aria-describedby", [...ids].join(" "));
+    field.focus();
+  }
 }
 
 function askOk() { _askDone(_ask && _ask.input ? document.getElementById("askInput").value : true); }
@@ -290,7 +448,7 @@ if (window.ResizeObserver) {
 const _SWIPE_BTN = '[data-click="hideAlertsBanner"], [data-click="snoozeNoPwBanner"], [data-click="dismissLevelNote"], [data-click="dismissParent"]';
 function _swipeTarget(el) {
   const toast = el.closest?.("#_toast.toast-show");
-  if (toast) return { el: toast, done: () => { clearTimeout(toast._hide); toast.classList.remove("toast-show"); } };
+  if (toast) return { el: toast, done: () => { clearTimeout(toast._hide); _toastHide(toast); } };
   const bar = el.closest?.("#bannerStack .restored-banner");
   const btn = bar?.querySelector(_SWIPE_BTN);
   return btn ? { el: bar, done: () => btn.click() } : null;
@@ -521,14 +679,37 @@ async function boot() {
 
 // ── Sidebar ───────────────────────────────────────────────────────────────────
 
+// S-32: on a phone (narrow screen) the closed menu is off-screen, so it's inert — out of the Tab
+// order and not read. ☰ says whether it's open; opening puts the keyboard in it, Esc closes it.
+const _phoneMenu = window.matchMedia ? window.matchMedia("(max-width: 799px)") : { matches: false };
+function _syncSidebar() {
+  const sb = document.getElementById("sidebar"), open = sb.classList.contains("open");
+  sb.inert = !!_phoneMenu.matches && !open;
+  document.getElementById("menuBtn")?.setAttribute("aria-expanded", String(open && !!_phoneMenu.matches));
+}
 function toggleSidebar() {
-  document.getElementById("sidebar").classList.toggle("open");
-  document.getElementById("sidebarOverlay").classList.toggle("visible");
+  const sb = document.getElementById("sidebar");
+  if (sb.classList.contains("open")) return closeSidebar();
+  sb.classList.add("open");
+  document.getElementById("sidebarOverlay").classList.add("visible");
+  _syncSidebar();
+  if (_phoneMenu.matches) requestAnimationFrame(() => (sb.querySelector(".sidebar-nav-item.active") || sb.querySelector("button"))?.focus());
 }
 function closeSidebar() {
-  document.getElementById("sidebar").classList.remove("open");
+  const sb = document.getElementById("sidebar"), wasIn = sb.contains(document.activeElement);
+  sb.classList.remove("open");
   document.getElementById("sidebarOverlay").classList.remove("visible");
+  _syncSidebar();
+  if (wasIn && _phoneMenu.matches) document.getElementById("menuBtn")?.focus();
 }
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || e.defaultPrevented || !_phoneMenu.matches) return;
+  if (!document.getElementById("sidebar")?.classList.contains("open") || document.querySelector(".modal-overlay.open")) return;
+  e.preventDefault();
+  closeSidebar();
+});
+_phoneMenu.addEventListener?.("change", _syncSidebar);
+if (document.getElementById("sidebar")) _syncSidebar(); else document.addEventListener("DOMContentLoaded", _syncSidebar);
 
 // ── Subnets ───────────────────────────────────────────────────────────────────
 
@@ -855,6 +1036,11 @@ function setTab(name) {
 
   const title = document.getElementById("topbarTitle");
   if (title) title.textContent = TAB_TITLES[name] || name;
+  // S-32: the menu item of the page you're on says so, and a screen reader hears the page change
+  document.querySelectorAll(".sidebar-nav-item, .bottom-nav-btn").forEach(t => t.removeAttribute("aria-current"));
+  document.querySelector(`.sidebar-nav-item[data-tab="${nav}"]`)?.setAttribute("aria-current", "page");
+  document.querySelector(`.bottom-nav-btn[data-tab="${nav}"]`)?.setAttribute("aria-current", "page");
+  if (!wasOn && _bootDataIn) { const live = document.getElementById("appLive"); if (live) { live.textContent = ""; setTimeout(() => { live.textContent = `${TAB_TITLES[name] || name} page`; }, 30); } }
 
   closeSidebar();
   _stripRelease(true);                       // a held line shows when you change page
@@ -916,11 +1102,18 @@ function _navTitle() {
   const h = document.getElementById("topbarTitle");          // screen readers hear the tab too
   if (h) h.innerHTML = escHtml(TAB_TITLES[p.page] || p.page) + (sub ? `<span class="sr-only"> · ${escHtml(sub)}</span>` : "");
 }
+// S-32: a sub-tab bar says which tab is on (not only by colour). Activity's real tablist has its own.
+function markCurrentTabs() {
+  document.querySelectorAll(".svc-subtab:not([role=tab]), .detail-tab:not([role=tab])").forEach(t => {
+    if (t.classList.contains("active")) t.setAttribute("aria-current", "true"); else t.removeAttribute("aria-current");
+  });
+}
 function navNote() {
   if (_navQueued) return;
   _navQueued = true;
   queueMicrotask(() => {
     _navQueued = false;
+    markCurrentTabs();
     _navTitle();
     const want = navCurrent();
     const have = location.hash || "#" + _NAV_DEFAULT;
@@ -1036,6 +1229,7 @@ function toggleLegend() {
   const chevron  = document.getElementById("legendChevron");
   const collapsed = items.classList.toggle("collapsed");
   chevron.textContent = collapsed ? "▾" : "▴";
+  chevron.closest("button")?.setAttribute("aria-expanded", String(!collapsed));
 }
 
 
@@ -1044,5 +1238,5 @@ registerActions({
   openAddSubnet, closeAddSubnet, saveSubnet, toggleSubnetVisibility,
   closeDeleteSubnet, confirmDeleteSubnet, delSubnetTick: _delSubnetBtnText, askOk, closeAsk,
   openEditSubnet, triggerScan, setStartPage, toggleStrip,
-  printPage: () => window.print(),
+  printPage: () => window.print(), skipToMain,
 });

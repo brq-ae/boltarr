@@ -78,7 +78,7 @@ const click = el => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }
   inp.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await sleep(60);
   const c2 = row("10.9.1.10").querySelector(".col-host");
   check(/lgwebos-7731\.lan/.test(c2.textContent), "cleared name shows the network name at once");
-  check(!c2.querySelector(".has-net-name"), "…with no dotted line (the names now match)");
+  check(!c2.querySelector(".tip-name"), "…with no ⓘ (the names now match)");
   check(!calls.some(c => c.m === "GET" && /\/api\/hosts$/.test(c.u)), "…without reloading the whole list");
   HOSTS[0].hostname = "Living room TV";
   await w.showHostDetail("10.9.1.10"); await sleep(40);
@@ -87,15 +87,15 @@ const click = el => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }
   const pin = pc.querySelector("input.cell-input"); pin.value = "";
   pin.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await sleep(60);
   const box = $("detailNameBox");
-  check(/lgwebos-7731\.lan/.test(box.textContent) && !box.querySelector(".has-net-name") && !box.querySelector(".net-name-line"),
+  check(/lgwebos-7731\.lan/.test(box.textContent) && !box.querySelector(".tip-name"),
     "open panel heading changes back to the network name at once");
-  check($("detailNameField").textContent === "lgwebos-7731.lan" && !$("detailNameField").classList.contains("has-net-name"),
+  check($("detailNameField").textContent === "lgwebos-7731.lan" && !$("detailNameField").nextElementSibling?.classList.contains("tip-name"),
     "…and its Info tab Hostname too");
   const pc2 = row("10.9.1.10").querySelector(".col-host");
   click(pc2.querySelector('[data-click="editFieldBtn"]')); await sleep(20);
   const pin2 = pc2.querySelector("input.cell-input"); pin2.value = "Living room TV";
   pin2.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await sleep(60);
-  check(/Living room TV/.test($("detailNameBox").textContent) && $("detailNameBox").querySelector(".has-net-name"),
+  check(/Living room TV/.test($("detailNameBox").textContent) && $("detailNameBox").querySelector(".tip-name"),
     "typing a name in the table shows it in the panel with the dotted line");
 
   // ── 3: Edit Host shows the network name ──
@@ -103,11 +103,17 @@ const click = el => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }
   w.openEditHost("10.9.1.10"); await sleep(40);
   const hint = $("editNetName");
   check(hint && /Network name: lgwebos-7731\.lan/.test(hint.textContent) && hint.querySelector("b"), "Edit Host: grey 'Network name' line");
-  const q = hint.querySelector(".hint-q"), why = hint.querySelector(".net-name-why");
-  check(q && /dotted underline/.test(q.title) && /Leave the box empty/.test(q.title), "…a (?) whose hover shows the explainer");
-  check(why && why.hidden, "…the explainer is hidden at first");
+  const q = hint.querySelector(".tip");
+  check(q && !q.title && /Leave the box empty/.test(q.dataset.tipText) && q.getAttribute("aria-expanded") === "false", "…an ⓘ (no hover tooltip), folded at first");
   click(q); await sleep(10);
-  check(!why.hidden, "…a tap/click on (?) shows it (phones have no hover)");
+  check(q.getAttribute("aria-expanded") === "true" && /Leave the box empty/.test(d.getElementById(q.getAttribute("aria-controls"))?.textContent || ""),
+    "…a tap unfolds the explanation");
+  const other = [...d.querySelectorAll("#editModal .tip")].find(t => t !== q);
+  click(other); await sleep(10);
+  check(other.getAttribute("aria-expanded") === "true" && q.getAttribute("aria-expanded") === "false" && d.querySelectorAll(".tip-body").length === 1,
+    "…opening another ⓘ folds the first (one at a time)");
+  other.focus(); other.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await sleep(10);
+  check(other.getAttribute("aria-expanded") === "false" && !d.querySelector(".tip-body") && d.activeElement === other, "…Esc folds it and keeps the keyboard on the ⓘ");
   w.closeEditHost?.();
   w.openEditHost("10.9.1.11"); await sleep(40);
   check(/hasn't reported a name/.test($("editNetName").textContent), "…says so when the network has no name");

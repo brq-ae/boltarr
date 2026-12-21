@@ -47,7 +47,7 @@ function svcIconHTML(name, size = 26) {
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) & 0x7FFFFFFF;
   const hue = h % 360;
   const initials = name.replace(/[^a-z0-9]/gi, "").substring(0, 2).toUpperCase() || "??";
-  return `<div class="svc-icon" style="width:${size}px;height:${size}px;background:hsl(${hue},40%,28%);color:hsl(${hue},60%,68%)">${initials}</div>`;
+  return `<div class="svc-icon" style="width:${size}px;height:${size}px;background:hsl(${hue},40%,24%);color:hsl(${hue},70%,80%)" aria-hidden="true">${initials}</div>`;   // S-32: ≥4.5:1; the name next to it says it
 }
 
 function svcRowHTML(s, hostIp) {
@@ -60,7 +60,7 @@ function svcRowHTML(s, hostIp) {
       <button class="svc-status ${escHtml(s.status)}" data-click="cycleServiceStatus" data-args="${dargs(s.id, s.status, hostIp)}">${escHtml(s.status)}</button>
     </div>
     <div class="svc-actions">
-      <button class="svc-kebab" data-click="toggleSvcMenu" data-args="${dargs("r" + s.id)}" title="Actions">⋮</button>
+      <button class="svc-kebab" data-click="toggleSvcMenu" data-args="${dargs("r" + s.id)}" title="Actions" aria-label="${escHtml(`Actions for ${s.name}`)}" aria-haspopup="true" aria-expanded="false">⋮</button>
       <div class="svc-menu" id="svcmenu-r${s.id}">
         ${s.url ? `<a href="${safeUrl(s.url)}" target="_blank" rel="noopener" class="svc-menu-item">↗ Open URL</a>` : ""}
         <button class="svc-menu-item" data-click="svcMenuDeps" data-args="[${s.id}]">⊕ Dependencies</button>
@@ -92,8 +92,7 @@ function _svcResumedFields(on) {
 }
 function svcMonToggle(s) {
   const on = !!s.monitored, paused = svcPaused(s);
-  const title = on ? 'Monitoring on — click to pause or turn off'
-    : paused ? `Monitoring ${svcPauseText(s)} — click to turn it back on` : 'Monitoring off — click to turn it on';
+  const title = on ? 'Monitoring on' : paused ? `Monitoring ${svcPauseText(s)}` : 'Monitoring off';
   const label = on ? 'On' : paused ? (s.monitor_pause_reason ? 'Maint' : 'Paused') : 'Off';
   // A real switch: the knob shows the state, sliding it does the obvious thing
   // (on → the pause/off dialog; off, paused or maint → monitoring back on).
@@ -188,7 +187,7 @@ function closeCodesHelp() {
 function svcPubToggle(s) {
   const on = !!s.public;
   return svcSwitch(on, on ? " on" : "", "svcRowTogglePublic", s.id,
-    on ? "Shown on the public status page — click to hide it" : "Not public — click to show it on the status page", on ? "On" : "Off");
+    on ? "Shown on the status page" : "Not on the status page", on ? "On" : "Off");
 }
 async function svcRowTogglePublic(id) {
   const s = allServices.find(x => x.id === id);
@@ -633,10 +632,10 @@ function renderServicesTable() {
 
   tbody.innerHTML = rows.map(s => `
     <tr id="svc-tr-${s.id}" style="cursor:pointer" data-click="showSvcDetail" data-args="[${s.id}]">
-      <td class="td-check"><input type="checkbox" class="svc-checkbox" data-id="${s.id}" style="accent-color:var(--accent)" data-stop data-change="svcUpdateBulkBtn"></td>
+      <td class="td-check"><input type="checkbox" class="svc-checkbox" aria-label="${escHtml(`Select ${s.name}`)}" data-id="${s.id}" style="accent-color:var(--accent)" data-stop data-change="svcUpdateBulkBtn"></td>
       <td class="col-svc-icon" style="padding:6px 8px 6px 16px">${svcIconHTML(s.name, 28)}</td>
       <td>
-        <div style="font-size:12px;font-weight:500" class="svc-mon-cell">${monDotHTML(s)}<span class="svc-name-txt">${escHtml(s.name)}</span>${s.alerts_quiet ? `<span class="alert-off" aria-hidden="true" title="Quiet: no instant alerts"> 🔕</span><span class="sr-only">, quiet: no instant alerts</span>` : ""}${svcHostDownTag(s)}${svcEditPencil(s.id,'name')}</div>
+        <div style="font-size:12px;font-weight:500" class="svc-mon-cell">${monDotHTML(s)}<button type="button" class="svc-name-txt svc-open" data-click="showSvcDetail" data-args="[${s.id}]">${escHtml(s.name)}</button>${s.alerts_quiet ? `<span class="alert-off" aria-hidden="true" title="Quiet: no instant alerts"> 🔕</span><span class="sr-only">, quiet: no instant alerts</span>` : ""}${svcHostDownTag(s)}${svcEditPencil(s.id,'name')}</div>
         <div class="svc-desc-line">${s.description ? `<span class="svc-desc-txt">${escHtml(s.description)}</span>` : '<span class="note-add">＋ description</span>'}${svcEditPencil(s.id,'description')}</div>
       </td>
       <td class="svc-host-cell col-svc-host">
@@ -647,7 +646,7 @@ function renderServicesTable() {
         <div class="svc-port-status">
           <span class="svc-portproto">${s.port ? `<span class="port-badge mono">${escHtml(s.port)}/${escHtml(s.protocol||"tcp")}</span>` : `<span style="color:var(--text-3);font-size:11px">—</span>`}</span>
           ${s.monitored
-            ? `<span class="svc-status ${escHtml(s.status)} locked" title="Set automatically by the monitor">${escHtml(s.status)}</span>`
+            ? `<span class="svc-status ${escHtml(s.status)} locked">${escHtml(s.status)}</span>`
             : `<button class="svc-status ${escHtml(s.status)}" data-click="cycleServiceStatus" data-args="${dargs(s.id, s.status, s.ip)}">${escHtml(s.status)}</button>`}
           ${svcPortProtoPencil(s.id)}
         </div>
@@ -777,21 +776,21 @@ async function svcDeleteSelected() {
 }
 
 // Small up/down dot shown in the services table for monitored services.
+// S-32: the dot is never colour alone — screen readers get the words, and "down" has its own shape
 function monDotHTML(s) {
-  if (svcPaused(s)) return `<span class="mon-dot mon-paused${s.monitor_pause_reason ? " maint" : ""}" title="${escHtml("Monitoring " + svcPauseText(s))}"></span>`;
+  const dot = (cls, words) => `<span class="mon-dot ${cls}" title="${escHtml(words)}" aria-hidden="true"></span><span class="sr-only">${escHtml(words)}, </span>`;
+  if (svcPaused(s)) return dot(`mon-paused${s.monitor_pause_reason ? " maint" : ""}`, "Monitoring " + svcPauseText(s));
   if (!s.monitored) return "";
-  if (s.monitor_not_set_up)
-    return `<span class="mon-dot mon-unknown" title="Not set up — add a web address or port"></span>`;
+  if (s.monitor_not_set_up) return dot("mon-unknown", "Not set up");
   const st  = s.monitor_status || "unknown";
   const cls = st === "up" ? "mon-up" : st === "down" ? "mon-down" : "mon-unknown";
-  const title = st === "up" ? "Monitored — up" : st === "down" ? "Monitored — down" : "Monitored — checking…";
-  return `<span class="mon-dot ${cls}" title="${escHtml(title)}"></span>`;
+  return dot(cls, st === "up" ? "Up" : st === "down" ? "Down" : "Checking…");
 }
 
 // Root-cause chip: a monitored service that's down while its host is offline.
 function svcHostDownTag(s) {
   if (s.host_online === 0 && s.monitored && (s.monitor_status || "") === "down")
-    return ` <span class="host-down-chip" title="This service is down because its host is offline">host offline</span>`;
+    return ` <span class="host-down-chip">host offline</span>`;
   return "";
 }
 
@@ -854,7 +853,7 @@ function toggleSvcMenu(key) {
   if (!menu) return;
   const wasOpen = menu.classList.contains("open");
   closeSvcMenus();
-  if (!wasOpen) menu.classList.add("open");
+  if (!wasOpen) { menu.classList.add("open"); popMenu(menu, this?.classList?.contains("svc-kebab") ? this : menu.previousElementSibling); }
 }
 
 document.addEventListener("DOMContentLoaded", () => {

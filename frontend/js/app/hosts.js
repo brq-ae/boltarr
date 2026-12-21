@@ -15,8 +15,10 @@ async function loadDhcpPoolWarnings() {
   let pools = [];
   try { pools = (await api("GET", "/api/dhcp-warnings")).pools || []; } catch (e) {}
   el.hidden = !pools.length;
-  el.textContent = pools.length === 1 ? `⚠ DHCP pool ${pools[0].pct}% full` : `⚠ ${pools.length} DHCP pools almost full`;
-  el.title = pools.map(p => p.text).join("\n");
+  el.removeAttribute("title");
+  if (!pools.length) { el.textContent = ""; return; }
+  const label = pools.length === 1 ? `⚠ DHCP pool ${pools[0].pct}% full` : `⚠ ${pools.length} DHCP pools almost full`;
+  el.innerHTML = escHtml(label) + tipBtn(pools.map(p => p.text).join(" "), "the full DHCP pool");
 }
 
 function escHtml(s) {
@@ -203,7 +205,7 @@ function editMac(ip, td) {
 }
 
 // ── Hosts column show/hide (persisted per browser) ───────────────────────────
-const HOST_COLS = ["host", "mac", "vendor", "type", "os", "ports", "seen", "notes"];
+const HOST_COLS = ["host", "netname", "mac", "vendor", "type", "os", "ports", "seen", "notes"];
 function getHiddenCols() { return hiddenColsFor("hostsTable"); }   // your choices + the level's defaults (levels.js)
 function applyHiddenCols() {
   const t = document.getElementById("hostsTable");
@@ -331,14 +333,15 @@ function renderHostsTable() {
     const dhcpWarn = ((h.dhcp_warnings || []).length
       ? `<span class="dhcp-warn" title="${escHtml(h.dhcp_warnings.map(w => w.text).join("\n"))}">⚠</span>` : "")
       + (h.ip_conflict && !h.ip_conflict.acked     // S-38: two real network cards answer at once
-      ? `<span class="dhcp-warn" title="Possible IP conflict: two network cards answer at once">⚠<span class="sr-only"> Possible IP conflict</span></span>` : "");
+      ? `<span class="dhcp-warn" title="Possible IP conflict">⚠<span class="sr-only"> Possible IP conflict</span></span>` : "");
     const displayIp   = isSynthetic ? `<span style="color:var(--text-3)">—</span>` : escHtml(h.ip);
     const dot = isSynthetic ? "" : livenessDot(h.online);
     const tr = document.createElement("tr");
     tr.innerHTML = `
-      <td class="td-check"><input type="checkbox" class="host-checkbox" tabindex="-1" data-ip="${escHtml(h.ip)}" style="accent-color:var(--accent)" data-stop data-change="hostsUpdateBulkBtn"></td>
+      <td class="td-check"><input type="checkbox" class="host-checkbox" tabindex="-1" aria-label="${escHtml(`Select ${hostName(h) || h.ip}`)}" data-ip="${escHtml(h.ip)}" style="accent-color:var(--accent)" data-stop data-change="hostsUpdateBulkBtn"></td>
       <td class="td-ip mono" style="color:var(--accent)">${dot}${isSynthetic ? "" : alertsOffMark(h) + maintMark(h)}${displayIp}${aliasToggle}</td>
-      <td class="td-host col-host"><span${netNameAttr(h)}>${textCell(h, 'hostname', hostName(h))}</span></td>
+      <td class="td-host col-host"><span>${textCell(h, 'hostname', hostName(h))}</span></td>
+      <td class="col-netname mono" style="color:var(--text-3)">${h.net_hostname ? escHtml(h.net_hostname) : "—"}</td>
       <td class="col-mac mono" style="color:var(--text-3)">${h.mac ? escHtml(h.mac) : '<span style="color:var(--text-3)">—</span>'}${macPencil(h.ip)}</td>
       <td class="col-vendor" style="color:var(--text-2);font-size:11px">${textCell(h, 'vendor', h.vendor)}</td>
       <td class="td-type col-type"><span class="tag tag-${escHtml(dt)}">${escHtml(dt)}</span>${manualBadge}${clsBadge}${dhcpWarn}${typePencil(h.ip)}</td>
@@ -417,15 +420,15 @@ function alertsOff(h) {
 function maintMark(h) {
   const m = h && h.maintenance;
   if (!m) return "";
-  const t = `In planned maintenance: ${m.title}, until ${fmtLocal(m.ends_at) || m.ends_at} — offline/online alerts are held`;
-  return `<span class="alert-off" aria-hidden="true" title="${escHtml(t)}">🛠</span><span class="sr-only">${escHtml(t)}. </span>`;
+  const t = `In planned maintenance: ${m.title}, until ${fmtLocal(m.ends_at) || m.ends_at}`;
+  return `<span class="alert-off" aria-hidden="true" title="${escHtml(t)}">🛠</span><span class="sr-only">${escHtml(t)} — offline/online alerts are held. </span>`;
 }
 
 function alertsOffMark(h) {
   const l = alertsOff(h);
   if (!l.length) return "";
   const t = `Alerts off: ${l.join(", ")}`;
-  return `<span class="alert-off" aria-hidden="true" title="${t}. Open the device to turn them back on.">🔕</span><span class="sr-only">${t}. </span>`;
+  return `<span class="alert-off" aria-hidden="true" title="${t}">🔕</span><span class="sr-only">${t}. </span>`;
 }
 
 // Alias IPs are pinged on their own; alias_info carries each one's status.
@@ -531,7 +534,7 @@ function buildLinksTab(ip, myTier) {
       <span class="tag tag-${escHtml(peerDt)}" style="font-size:10px;flex-shrink:0">${escHtml(peerDt)}</span>
       <span style="flex:1;font-size:12px;color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(peerIp)}">${escHtml(peerLabel)}${peerIp.startsWith("node-") ? "" : `<br><span class="mono" style="font-size:10px;color:var(--text-3)">${escHtml(peerIp)}</span>`}</span>
       <div style="display:flex;gap:4px;align-items:center;flex-shrink:0">${speed}${mode}${vlanBadges}</div>
-      <button class="btn-ghost" style="font-size:11px;padding:2px 6px;flex-shrink:0" data-click="openEditConnById" data-args="[${e.data.connection_id}]">✎</button>
+      <button class="btn-ghost" style="font-size:11px;padding:2px 6px;flex-shrink:0" data-click="openEditConnById" data-args="[${e.data.connection_id}]" aria-label="${escHtml(`Edit the link to ${peerIp}`)}" title="Edit link">✎</button>
     </div>`;
   }).join("") || `<div style="padding:14px 10px;font-size:12px;color:var(--text-3)">No connections yet.</div>`;
 
@@ -686,14 +689,15 @@ function renderIpHistory() {
     ["in_use", "recent", "stale", "gone", "never"].map(st => chip(st, _IPH_STATUS[st].label, c[st])).join("");
 
   const s = data.subnet;
+  // S-48: what you need to act on stays visible; how the list works is behind one ⓘ
   const notes = [];
-  notes.push(data.has_pool
-    ? `Static range = ${escHtml(s.cidr)} outside the DHCP pool ${escHtml(s.dhcp_start)}–${escHtml(s.dhcp_end)}.`
-    : `No DHCP pool set for this subnet, so every IP is shown. Set the pool on the Subnets page (edit the subnet) to limit this to the static range.`);
-  notes.push(`Stale after ${data.stale_days} days, gone after ${data.gone_days} (Settings → IP History).`);
-  if (data.tracking_since) notes.push(`Tracking since ${escHtml(fmtLocal(data.tracking_since))} — "never seen" means not since then.`);
+  if (!data.has_pool) notes.push(`No DHCP pool set for this subnet, so every IP is shown. Set the pool on the Subnets page (edit the subnet) to limit this to the static range.`);
   if (_iphStatus === "all" && c.never) notes.push(`${c.never} never-seen IPs hidden — pick "Never seen" to list them.`);
-  document.getElementById("iphNote").innerHTML = notes.join(" ");
+  const about = (data.has_pool ? `Shows the fixed (static) range: ${s.cidr} outside the DHCP pool ${s.dhcp_start}–${s.dhcp_end}. ` : "")
+    + `An address is stale after ${data.stale_days} days and gone after ${data.gone_days} (Settings → IP History)`
+    + (data.tracking_since ? `; "never seen" means not since tracking began, ${fmtLocal(data.tracking_since)}.` : ".");
+  document.getElementById("iphNote").innerHTML =
+    `<div data-tip-row>${notes.join(" ")}${notes.length ? "" : "About this list"}${tipBtn(about, "IP History")}</div>`;
 
   const rows = iphVisibleRows();
   document.getElementById("iphCount").textContent = `${rows.length} IP${rows.length === 1 ? "" : "s"}`;

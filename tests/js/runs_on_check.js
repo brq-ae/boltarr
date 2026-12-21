@@ -80,7 +80,7 @@ const field = label => [...d.querySelectorAll("#dtab-info .info-field")].find(f 
   check(f && /demo-unraid is offline, so this container is too/.test(f.textContent), "…says why it's offline");
   check(f && /Offline 9 days\. Gone for good\?/.test(f.textContent) && f.querySelector('[data-click="deleteHost"]'), "…offers Forget it after a week offline");
   check(f.querySelector('[data-click="showHostDetail"]')?.dataset.args.includes("10.9.4.5"), "…the name opens the host's panel");
-  check(f.querySelector(".hint-q") && /app running inside another machine/.test(f.querySelector(".hint-q").title), "…a (?) explains what a container is");
+  check(f.querySelector("label .tip") && /app running inside another machine/.test(f.querySelector("label .tip").dataset.tipText), "…an ⓘ explains what a container is");
   d.documentElement.setAttribute("data-level", "advanced");
   await w.showHostDetail("10.9.4.31"); await sleep(40);
   check(/10\.9\.4\.5/.test(field("Runs on").querySelector(".run-ip")?.textContent || ""), "…its address shows at Advanced");

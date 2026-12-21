@@ -11,9 +11,9 @@ const SP_DEFAULT_SETS = {          // the page's own checked sets for the "defau
   dark:  { page: "#0b1016", card: "#172029", text: "#e8edf2", accent: "#e8b33a", up: "#3fb950", down: "#ff7b72", partial: "#f0883e", maint: "#e3b341", unknown: "#9198a1" },
 };
 const SP_ROWS = [
-  ["page", "Page background", "Behind everything"], ["card", "Cards", "The boxes services sit in"], ["text", "Text", "Names and sentences"],
-  ["accent", "Accent", "Logo tile, links, your notes"], ["up", "Working", "● the colour for working"], ["down", "Down", "▲ the colour for down"],
-  ["partial", "Partial day", "History bars: a day with some downtime"], ["maint", "Maintenance", "■ planned work"], ["unknown", "Unknown", "○ no news from Boltarr"],
+  ["page", "Page background", "The colour behind everything on the page."], ["card", "Cards", "The boxes your services sit in."], ["text", "Text", "Names and sentences."],
+  ["accent", "Accent", "The logo tile, links and your notes."], ["up", "Working", "Working services show a ● in this colour."], ["down", "Down", "Down services show a ▲ in this colour."],
+  ["partial", "Partial day", "History bars: a day with some downtime."], ["maint", "Maintenance", "Planned work shows a ■ in this colour."], ["unknown", "Unknown", "No news from Boltarr shows a ○ in this colour."],
 ];
 const SP_STATE_KEYS = ["up", "down", "partial", "maint", "unknown"];
 const SP_NAMES = { up: "Working", down: "Down", partial: "Partial", maint: "Maintenance", unknown: "Unknown" };
@@ -101,7 +101,7 @@ function renderSpColours() {
   const el = document.getElementById("spColours");
   const C = spColoursNow();
   if (spLook.theme === "default") {
-    el.innerHTML = `<p class="sp-note">The default uses checked colours for light and dark and follows each visitor's phone.
+    el.innerHTML = `<p class="sp-note note">The default uses checked colours for light and dark and follows each visitor's phone.
       To change colours, pick another theme or <a href="#" data-click="spPickTheme" data-args='["custom"]'>Custom</a>.</p>`;
     return;
   }
@@ -131,7 +131,7 @@ function renderSpColours() {
     return `<div class="sp-crow">
       <div class="sp-crow-main">
         <label class="sp-swatch" style="background:${hex}" title="Pick any colour"><input type="color" value="${hex}" aria-label="${escHtml(label)} colour" data-change="spColourInput" data-args="${dargs(k)}"></label>
-        <div class="sp-crow-text"><div>${escHtml(label)}</div><div class="text-3">${escHtml(hint)}</div></div>
+        <div class="sp-crow-text"><div>${escHtml(label)}${tipBtn(hint, label)}</div></div>
         <span class="mono sp-hex">${hex}</span>
         ${chip ? `<span class="sp-chip sp-${tone}">${escHtml(chip)}</span>` : ""}
         <button type="button" class="btn" data-click="spToggleRow" data-args="${dargs(k)}" aria-expanded="${open}">${open ? "Done" : "Change"}</button>
@@ -145,7 +145,7 @@ function renderSpColours() {
   const st = spLook.stripe || [];
   rows.push(`<div class="sp-crow"><div class="sp-crow-main">
       <div class="sp-stripe-sw" style="background:${st.length ? `linear-gradient(90deg, ${st.join(", ")})` : "transparent"}"></div>
-      <div class="sp-crow-text"><div>Stripe</div><div class="text-3">Optional, up to 3 colours</div></div>
+      <div class="sp-crow-text"><div>Stripe</div><div class="note" style="margin:0">Optional, up to 3 colours</div></div>
       ${[0, 1, 2].map(i => `<label class="sp-swatch sm" style="background:${st[i] || "transparent"}" title="Stripe colour ${i + 1}"><input type="color" value="${st[i] || "#ffbb00"}" aria-label="Stripe colour ${i + 1}" data-change="spStripeInput" data-args="[${i}]"></label>`).join("")}
       <select data-change="spStripeWhere" aria-label="Where the stripe goes">
         ${[["none", "No stripe"], ["top", "Across the top"], ["cards", "On top of each card"]].map(([v, t]) => `<option value="${v}"${(spLook.stripe_where || "none") === v ? " selected" : ""}>${t}</option>`).join("")}
@@ -157,7 +157,7 @@ function renderSpAssets() {
   const el = document.getElementById("spAssets");
   const one = (kind, label, hash) => `<div class="sp-asset">
       <div class="sp-asset-img">${hash ? `<img src="/api/statuspage/asset/${kind}?h=${hash}" alt="">` : `<span class="text-3">none</span>`}</div>
-      <div><div>${label}</div><div class="text-3">PNG, JPG, WebP, SVG or ICO · up to 256 KB</div>
+      <div><div>${label}</div><div class="note" style="margin:0">PNG, JPG, WebP, SVG or ICO · up to 256 KB</div>
         <label class="btn" style="font-size:11px">Choose…<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon,.ico" class="sr-only" data-change="spUploadAsset" data-args="${dargs(kind)}"></label>
         ${hash ? `<button type="button" class="btn-ghost" style="font-size:11px" data-click="spRemoveAsset" data-args="${dargs(kind)}">Remove</button>` : ""}</div></div>`;
   el.innerHTML = one("logo", "Logo", spLook.logo_hash) + one("favicon", "Tab icon", spLook.favicon_hash);
@@ -307,7 +307,7 @@ function renderSpNotices() {
         ${n.body ? `<div class="text-3">${escHtml(n.body)}</div>` : ""}</div>
       <span class="sp-notice-btns"><button class="btn" data-click="spEditNotice" data-args="[${n.id}]">✎ Edit</button>
       <button class="btn-ghost btn-danger" data-click="spDeleteNotice" data-args="[${n.id}]">Delete</button></span></li>`;
-  }).join("")}</ul>` : `<p class="sp-note">No notices.</p>`;
+  }).join("")}</ul>` : `<p class="sp-note note">No notices.</p>`;
 }
 function spEditNotice(id) {
   const n = spNotices.find(x => x.id === id);
@@ -395,7 +395,7 @@ async function spItemPublic(kind, id) {
 function spNoteHtml(key, publicOn) {
   if (!publicOn) return "";
   return `<div class="sp-itemnote" data-key="${escHtml(key)}">
-    <label for="spNote-${escHtml(key)}">Note for status page visitors <span class="text-3">(shown while it's down or in maintenance; cleared when it's back up)</span></label>
+    <label for="spNote-${escHtml(key)}">Note for status page visitors${tipBtn("Visitors see it next to this item while it's down or in maintenance. It's cleared when it's back up.", "the note for visitors")}</label>
     <div class="sp-itemnote-row"><input type="text" id="spNote-${escHtml(key)}" maxlength="300" placeholder="We're on it — back by 18:00">
       <button type="button" class="btn" data-click="spSaveItemNote" data-args="${dargs(key)}">Save note</button></div></div>`;
 }

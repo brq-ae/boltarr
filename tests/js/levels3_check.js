@@ -103,14 +103,14 @@ async function boot(level, data = {}) {
     deps: [{ id: 1, from_service_id: 7, to_service_id: 8 }],
     subnets: [{ id: 1, name: "Demo LAN", cidr: "10.9.0.0/24", dhcp_start: "10.9.0.100", dhcp_end: "10.9.0.200" }],
   }));
-  check(!hidden(el.ssh) && tag(el.ssh) === "Advanced", "Basic: SSH Keys shows once a key exists, tagged Advanced");
-  check(!hidden(el.sched) && tag(el.sched) === "Intermediate", "Basic: Schedules shows once a schedule exists, tagged Intermediate");
-  check(!hidden(el.svcTop) && tag(el.svcTop) === "Intermediate", "Basic: Services → Topology shows once a dependency exists, tagged");
+  check(!hidden(el.ssh) && tag(el.ssh) === "Full", "Basic: SSH Keys shows once a key exists, tagged Advanced");
+  check(!hidden(el.sched) && tag(el.sched) === "Homelab", "Basic: Schedules shows once a schedule exists, tagged Intermediate");
+  check(!hidden(el.svcTop) && tag(el.svcTop) === "Homelab", "Basic: Services → Topology shows once a dependency exists, tagged");
   check(hidden(el.iph), "Basic: IP History stays hidden even with a DHCP range");
   check(d.querySelector("#panel-hosts .svc-toolbar").classList.contains("lvl-emptybar"), "Basic: Hosts strip still hidden");
   check(hidden(el.hier), "Basic: Hierarchy still hidden (no in-use rule)");
   w.setViewLevel("intermediate");
-  check(!hidden(el.iph) && tag(el.iph) === "Advanced", "Intermediate: IP History shows once a subnet has a DHCP range, tagged Advanced");
+  check(!hidden(el.iph) && tag(el.iph) === "Full", "Intermediate: IP History shows once a subnet has a DHCP range, tagged Advanced");
   check(el.iph.getAttribute("data-lvl") === "i" && el.iph.dataset.lvlOwn === "a", "…by counting it as Intermediate while in use");
   w.setViewLevel("basic");
 

@@ -89,7 +89,8 @@ let OVERVIEW = [{ fp: "SHA256:unknown0001", type: "ssh-ed25519", comment: "<b>bo
 
   // found keys
   const r = group("root");
-  check(/Also on this device, not from Boltarr: 3 keys/.test(txt("root")) && /not checked/.test(txt("root")) && /seen when the command last ran/.test(txt("root")),
+  const foundTip = r.querySelector(".ssh-found-head .tip")?.dataset.tipText || "";   // S-48: the background is behind the ⓘ
+  check(/Also on this device, not from Boltarr: 3 keys/.test(txt("root")) && /doesn't check it/.test(foundTip) && /deploy command last ran/.test(foundTip),
     "found keys: how many, how old, and that the device said so (not checked)");
   check(!r.querySelector("img") && w.__xss === undefined && r.textContent.includes('<img src=x onerror="window.__xss=1">'), "a device's key name stays text");
   check(/Also on demo-pi, demo-nas/.test(txt("root")), "the same key on other devices is named");

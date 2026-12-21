@@ -39,7 +39,7 @@ const puts = [];
   check(d.querySelectorAll("#hostsTable .dhcp-warn").length === 1, "one badge in total");
   check(badge.title.includes("<b>x</b>") && !badge.querySelector("b"), "reason on hover, as plain text");
   const chip = d.getElementById("dhcpPoolWarn");
-  check(!chip.hidden && chip.textContent === "⚠ DHCP pool 93% full" && chip.title.includes("Lab"), `pool chip (${chip.textContent})`);
+  check(!chip.hidden && chip.textContent === "⚠ DHCP pool 93% full" && (chip.querySelector(".tip")?.dataset.tipText || "").includes("Lab"), `pool chip (details behind its ⓘ) (${chip.textContent})`);
   const cf = d.getElementById("classFilter"); cf.value = "dhcpwarn"; cf.dispatchEvent(new w.Event("change"));
   await sleep(10);
   check(rows().length === 1 && rows()[0].textContent.includes("core-sw"), `filter shows only flagged hosts (${rows().length})`);

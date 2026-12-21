@@ -80,8 +80,8 @@ async function boot(level, data = {}) {
 
   // In use
   b = await boot("basic", { proxy: true, settings: { security: { frame_origins: "https://demo.lan" } } });
-  check(!b.hidden(b.$("#loginProxyPart")) && b.$("#loginProxyPart .settings-sub .lvl-tag")?.getAttribute("aria-label")?.startsWith("Advanced"), "Basic: Login service in front shows when trusted, tagged");
-  check(!b.hidden(b.$("#setSecuritySection")) && b.$("#setSecuritySection .set-card-title .lvl-tag")?.getAttribute("aria-label")?.startsWith("Advanced"), "Basic: Allowed dashboards shows when one is set, tagged");
+  check(!b.hidden(b.$("#loginProxyPart")) && b.$("#loginProxyPart .settings-sub .lvl-tag")?.getAttribute("aria-label")?.startsWith("Full"), "Basic: Login service in front shows when trusted, tagged");
+  check(!b.hidden(b.$("#setSecuritySection")) && b.$("#setSecuritySection .set-card-title .lvl-tag")?.getAttribute("aria-label")?.startsWith("Full"), "Basic: Allowed dashboards shows when one is set, tagged");
   b = await boot("intermediate", { subnets: [{ id: 1, name: "Demo LAN", cidr: "10.9.0.0/24", dhcp_start: "10.9.0.100", dhcp_end: "10.9.0.200" }] });
   await b.w.loadSubnets?.(); await sleep(30);
   check(!b.hidden(b.$("#setIphCard")) && !b.hidden(b.$("#hostsTabBtn-iphistory")), "Intermediate with a DHCP range: IP History card and tab show");

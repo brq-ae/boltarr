@@ -275,7 +275,7 @@ async function loadScans() {
         : s.status === "skipped"
         ? [started, `<span style="color:var(--yellow)">skipped${s.note ? ": " + escHtml(s.note) : ""}</span>`]
         : s.status === "error" && s.note
-        ? [started, `<span style="color:var(--red)">error: ${escHtml(s.note)}</span>`]
+        ? [started, `<span style="color:var(--red-text)">error: ${escHtml(s.note)}</span>`]
         : running
         ? [started, `${runLabel} · <span class="scan-elapsed" data-started="${_ts(s.started_at)}">${fmtDur((Date.now() - _ts(s.started_at)) / 1000)}</span>`]
         : [started, `${s.hosts_found || 0} hosts`, scanDurationHTML(s),
@@ -309,11 +309,11 @@ async function loadScans() {
         : "";
       // A running scan can't be deleted (it would carry on unseen) — stop it first (F-34)
       const deleteBtn = running || waiting
-        ? `<button class="btn-ghost" style="font-size:12px;padding:2px 7px;flex-shrink:0;opacity:.35;cursor:not-allowed" disabled title="Stop it first, then delete it">✕</button>`
-        : `<button class="btn-ghost btn-danger" data-lvl="i" style="font-size:12px;padding:2px 7px;flex-shrink:0" data-click="deleteScanRun" data-args="[${s.id}]" title="Delete">✕</button>`;
+        ? `<button class="btn-ghost" style="font-size:12px;padding:2px 7px;flex-shrink:0;opacity:.35;cursor:not-allowed" disabled title="Stop it first, then delete" aria-label="Delete (stop it first)">✕</button>`
+        : `<button class="btn-ghost btn-danger" data-lvl="i" style="font-size:12px;padding:2px 7px;flex-shrink:0" data-click="deleteScanRun" data-args="[${s.id}]" title="Delete" aria-label="${escHtml(`Delete the scan from ${started}`)}">✕</button>`;
       return `
         <div class="scan-card" id="scan-card-${s.id}">
-          <input type="checkbox" class="scan-checkbox" data-lvl="a" data-id="${s.id}" style="accent-color:var(--accent);flex-shrink:0" data-change="scansUpdateBulkBtn">
+          <input type="checkbox" class="scan-checkbox" data-lvl="a" data-id="${s.id}" aria-label="${escHtml(`Select the scan from ${started}`)}" style="accent-color:var(--accent);flex-shrink:0" data-change="scansUpdateBulkBtn">
           <div class="scan-indicator ${waiting ? "queued" : probs.length && s.status === "completed" ? "problems" : live}"></div>
           <div style="flex:1;min-width:0">
             <div style="font-weight:500;font-size:12px">${target}</div>
@@ -492,19 +492,19 @@ async function loadSchedules() {
     return `
       <div class="scan-card" style="align-items:center">
         <label class="switch" title="${s.enabled ? "Enabled" : "Disabled"}" style="flex-shrink:0">
-          <input type="checkbox" ${s.enabled ? "checked" : ""} data-change="toggleScheduleBox" data-args="[${s.id}]">
+          <input type="checkbox" ${s.enabled ? "checked" : ""} data-change="toggleScheduleBox" data-args="[${s.id}]" aria-label="${escHtml(`Schedule ${s.name} on`)}">
           <span class="switch-slider"></span>
         </label>
         <div style="flex:1;min-width:0">
-          <div style="font-weight:500;font-size:12px">${escHtml(s.name)}${s.silent ? ` <span title="Silent: records changes, sends no alert (still in the daily digest)">🔕</span>` : ""}${s.enabled ? "" : ` <span style="color:var(--text-3);font-weight:400">(paused)</span>`}</div>
+          <div style="font-weight:500;font-size:12px">${escHtml(s.name)}${s.silent ? ` <span title="Silent schedule" aria-label="Silent schedule">🔕</span>${tipBtn("This schedule records changes but sends no alert. They still show in the daily digest.", "silent schedules")}` : ""}${s.enabled ? "" : ` <span style="color:var(--text-3);font-weight:400">(paused)</span>`}</div>
           <div class="mono" style="font-size:10px;color:var(--text-3);margin-top:2px">
             ${_schedTargetText(s)} · ${escHtml(s.profile_name || "no profile")} · ${_schedTimingText(s)}
           </div>
           <div style="font-size:10px;color:var(--text-3);margin-top:1px">${last} · ${next}</div>
         </div>
         <button class="btn" style="font-size:11px;padding:3px 9px;flex-shrink:0" data-click="runScheduleNow" data-args="[${s.id}]" title="Run now">▶ Run now</button>
-        <button class="btn-ghost" style="font-size:12px;padding:2px 7px;flex-shrink:0" data-click="editSchedule" data-args="[${s.id}]" title="Edit">✎</button>
-        <button class="btn-ghost btn-danger" style="font-size:12px;padding:2px 7px;flex-shrink:0" data-click="deleteSchedule" data-args="[${s.id}]" title="Delete">✕</button>
+        <button class="btn-ghost" style="font-size:12px;padding:2px 7px;flex-shrink:0" data-click="editSchedule" data-args="[${s.id}]" title="Edit" aria-label="${escHtml(`Edit the schedule ${s.name}`)}">✎</button>
+        <button class="btn-ghost btn-danger" style="font-size:12px;padding:2px 7px;flex-shrink:0" data-click="deleteSchedule" data-args="[${s.id}]" title="Delete" aria-label="${escHtml(`Delete the schedule ${s.name}`)}">✕</button>
       </div>`;
   }).join("");
 }
@@ -754,9 +754,10 @@ async function loadProblems() {
   const items = Array.isArray(r && r.items) ? r.items : [];
   const live = (r && r.live) || {};
   const lines = [];
-  if (live.held_alerts) lines.push(`🔔 ${live.held_alerts} alert${live.held_alerts === 1 ? " is" : "s are"} held back (quiet hours or a failed send) — they go out as one summary later.`);
-  if (live.csp_blocks) lines.push(`🛡 The browser blocked something ${live.csp_blocks} time${live.csp_blocks === 1 ? "" : "s"} — see Settings → Login & Security → Strict mode.`);
-  document.getElementById("problemsLive").innerHTML = lines.map(l => `<div class="problems-live-line">${escHtml(l)}</div>`).join("");
+  if (live.held_alerts) lines.push(escHtml(`🔔 ${live.held_alerts} alert${live.held_alerts === 1 ? " is" : "s are"} held back.`)
+    + tipBtn("Quiet hours or a failed send held them back. They go out together as one summary later.", "held-back alerts"));
+  if (live.csp_blocks) lines.push(escHtml(`🛡 The browser blocked something ${live.csp_blocks} time${live.csp_blocks === 1 ? "" : "s"} — see Settings → Login & Security → Strict mode.`));
+  document.getElementById("problemsLive").innerHTML = lines.map(l => `<div class="problems-live-line" data-tip-row>${l}</div>`).join("");
   const open = items.filter(p => p.open), closed = items.filter(p => !p.open);
   document.getElementById("problemsCountText").textContent =
     open.length ? `${open.length} need${open.length === 1 ? "s" : ""} attention` : items.length ? "Nothing needs attention — the ones below are fixed or gone quiet." : "";
@@ -771,11 +772,8 @@ async function loadProblems() {
         <ol>${p.context.map(c => `<li class="mono">${escHtml(c)}</li>`).join("")}</ol></details>` : "";
     const hide = p.open && p.source !== "alerts" ? `<button class="btn-ghost" style="font-size:11px" data-click="dismissProblem" data-args="${dargs(p.id)}"
         aria-describedby="${tid}">${p.retried ? "Hide until it happens again" : "Hide"}</button>`
-      : p.open && p.source === "alerts" ? `<details class="prob-why"><summary>ⓘ Why can't I hide this?</summary>
-          <p>A broken alert channel means your phone may not hear about outages, so it can't be hidden here.
-          It clears itself as soon as an alert goes through. To make it go away: fix the settings
-          (Settings → Alerts), or switch this channel off there if you don't use it.
-          The × on the warning at the top hides that warning for up to an hour.</p></details>` : "";
+      : p.open && p.source === "alerts" ? `<p class="note prob-why" data-tip-row style="flex-basis:100%;margin:0">Can't be hidden: fix it in Settings → Alerts, or switch this channel off there if you don't use it.${
+          tipBtn("A broken alert channel means your phone may not hear about outages, so it stays until an alert goes through. The × on the warning at the top hides that warning for up to an hour.", "why this can't be hidden")}</p>` : "";
     return `<li class="prob-row" data-pid="${p.id}">
       <div class="prob-head"><h3 class="prob-title" id="${tid}">${p.big && p.open ? "⚠ " : ""}${escHtml(p.title)}</h3>${state}</div>
       ${p.detail ? `<div class="prob-detail">${escHtml(p.detail)}</div>` : ""}
@@ -857,7 +855,7 @@ function _showProblemCount(s) {
   bar.innerHTML = `<span>${text}</span>${_goButton({ place: PROBLEM_GO[a.go] ? a.go : "alerts" }, true)}
     <button class="btn" style="font-size:12px" data-click="openProblems">See Problems</button>
     <button class="btn-ghost banner-x" data-click="hideAlertsBanner" aria-label="Hide this warning"
-            title="Hidden until something changes, or for an hour">×</button>`;
+            title="Hide this warning">×</button>`;
   bannerStack().prepend(bar);
 }
 async function refreshProblemCount() {
