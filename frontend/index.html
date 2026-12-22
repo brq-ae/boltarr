@@ -1496,6 +1496,22 @@
       <span class="note" style="margin:0">to</span>
       <input type="text" id="subnetDhcpEnd" placeholder="192.168.1.254" class="mono" style="flex:1;min-width:120px">
     </div>
+    <div class="form-row" id="subnetLeaseRow" data-lvl="i" style="flex-wrap:wrap;gap:8px;align-items:center">
+      <label for="subnetLease">Lease time<button type="button" class="tip tip-term" data-click="tip" aria-expanded="false" aria-label="What is DHCP lease?" data-tip="dhcp-lease"></button></label>
+      <select id="subnetLease" data-change="subnetLeaseChanged" style="max-width:200px">
+        <option value="">24 hours (assumed)</option>
+        <option value="3600">1 hour</option>
+        <option value="7200">2 hours</option>
+        <option value="43200">12 hours</option>
+        <option value="86400">24 hours</option>
+        <option value="604800">7 days</option>
+        <option value="other">Other…</option>
+      </select>
+      <input type="number" id="subnetLeaseHours" min="1" max="8760" step="0.5" aria-label="Lease time in hours" class="mono" style="width:100px" hidden>
+      <span class="note" id="subnetLeaseUnit" style="margin:0" hidden>hours</span>
+      <button type="button" class="btn btn-sm" id="subnetAskRouter" data-click="askRouterLease">Ask the router</button>
+      <p class="note" id="subnetLeaseNote" aria-live="polite" style="flex-basis:100%;margin:0" hidden></p>
+    </div>
     <div class="modal-actions">
       <button class="btn" data-click="closeAddSubnet">Cancel</button>
       <button class="btn btn-primary" id="subnetSaveBtn" data-click="saveSubnet">Add Subnet</button>

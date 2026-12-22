@@ -793,6 +793,10 @@ function _subnetFields(s) {
   document.getElementById("subnetDesc").value      = s ? (s.description || "") : "";
   document.getElementById("subnetDhcpStart").value = s ? (s.dhcp_start || "") : "";
   document.getElementById("subnetDhcpEnd").value   = s ? (s.dhcp_end || "") : "";
+  _setLeaseField(s ? s.dhcp_lease_s : null, s ? s.dhcp_lease_src : null);
+  const note = document.getElementById("subnetLeaseNote");
+  note.hidden = true; note.className = "note"; note.textContent = "";
+  document.getElementById("subnetLeaseRow").classList.toggle("lvl-inuse", !!(s && s.dhcp_lease_s));   // yours stays in view
   document.getElementById("subnetModalTitle").textContent = s ? "Edit Subnet" : "Add Subnet";
   document.getElementById("subnetSaveBtn").textContent    = s ? "Save" : "Add Subnet";
 }
@@ -812,7 +816,63 @@ function openEditSubnet(id) {
 }
 function closeAddSubnet() {
   document.getElementById("subnetModal").classList.remove("open");
+  document.getElementById("subnetLeaseRow").classList.remove("lvl-inuse");   // "in use" was for that network only
 }
+// S-55: the network's DHCP lease time. Blank = 24 h assumed (what Boltarr did before). "Ask the router"
+// fills the field from the router's own answer; nothing is saved until you press Save.
+let _leaseSrc = "typed";
+const _LEASE_CHOICES = ["3600", "7200", "43200", "86400", "604800"];
+function _setLeaseField(seconds, src) {
+  const sel = document.getElementById("subnetLease"), hrs = document.getElementById("subnetLeaseHours");
+  const v = seconds ? String(seconds) : "";
+  const other = !!v && !_LEASE_CHOICES.includes(v);
+  sel.value = other ? "other" : v;
+  hrs.value = other ? String(Math.round(seconds / 360) / 10) : "";
+  hrs.hidden = !other;
+  document.getElementById("subnetLeaseUnit").hidden = !other;
+  _leaseSrc = src || "typed";
+}
+function subnetLeaseChanged() {
+  const other = document.getElementById("subnetLease").value === "other";
+  document.getElementById("subnetLeaseHours").hidden = !other;
+  document.getElementById("subnetLeaseUnit").hidden = !other;
+  if (other) document.getElementById("subnetLeaseHours").focus();
+  _leaseSrc = "typed";
+}
+// seconds, null (not set) or false (an "Other" value that isn't a number of hours ≥ 1)
+function _leaseValue() {
+  const v = document.getElementById("subnetLease").value;
+  if (!v) return null;
+  if (v !== "other") return parseInt(v, 10);
+  const h = parseFloat(document.getElementById("subnetLeaseHours").value);
+  return h >= 1 && h <= 8760 ? Math.round(h * 3600) : false;
+}
+function _leaseWords(s) {
+  return s % 86400 === 0 ? `${s / 86400} day${s === 86400 ? "" : "s"}` : `${Math.round(s / 360) / 10} hour${s === 3600 ? "" : "s"}`;
+}
+async function askRouterLease() {
+  const btn = document.getElementById("subnetAskRouter"), note = document.getElementById("subnetLeaseNote");
+  const cidr = document.getElementById("subnetCidr").value.trim();
+  if (!cidr) return formMsg("subnetCidr", "Enter the subnet's address range first.");
+  btn.disabled = true; btn.textContent = "Asking…";
+  note.hidden = false; note.className = "note"; note.textContent = "Asking the router (about 10 seconds)…";
+  try {
+    const r = await api("POST", "/api/subnets/ask-router", {
+      cidr, dhcp_start: document.getElementById("subnetDhcpStart").value.trim() || null,
+      dhcp_end: document.getElementById("subnetDhcpEnd").value.trim() || null });
+    const parts = [];
+    if (r.ok) {
+      _setLeaseField(r.lease_s, "detected");
+      parts.push(`Your router says ${_leaseWords(r.lease_s)}. Press Save to keep it.`);
+    } else parts.push(r.note);
+    if (r.two_servers) parts.push(`Two DHCP servers answered (${r.servers.join(", ")}). Usually only one should hand out addresses — check that only your router does.`);
+    note.className = r.two_servers ? "note warn" : "note";
+    note.textContent = parts.join(" ");
+  } catch (e) {
+    note.className = "note warn"; note.textContent = "Couldn't ask the router: " + e.message;
+  } finally { btn.disabled = false; btn.textContent = "Ask the router"; }
+}
+
 async function saveSubnet() {
   const id   = document.getElementById("subnetEditId").value;
   const name = document.getElementById("subnetName").value.trim();
@@ -820,15 +880,19 @@ async function saveSubnet() {
   const desc = document.getElementById("subnetDesc").value.trim();
   const dhcp_start = document.getElementById("subnetDhcpStart").value.trim();
   const dhcp_end   = document.getElementById("subnetDhcpEnd").value.trim();
+  const lease = _leaseValue();
+  if (lease === false) return formMsg("subnetLeaseHours", "Enter the lease time in hours, at least 1.");
   if (!name) return formMsg("subnetName", "Enter a name for the subnet.");
   if (!cidr) return formMsg("subnetCidr", "Enter the subnet's address range, e.g. 192.168.1.0/24.");
   if ((dhcp_start && !dhcp_end) || (!dhcp_start && dhcp_end))
     return formMsg(dhcp_start ? "subnetDhcpEnd" : "subnetDhcpStart", "Enter both ends of the DHCP range, or leave both empty.");
   try {
     if (id) {
-      await api("PUT", `/api/subnets/${id}`, { name, cidr, description: desc, dhcp_start, dhcp_end });
+      await api("PUT", `/api/subnets/${id}`, { name, cidr, description: desc, dhcp_start, dhcp_end,
+                                               dhcp_lease_s: lease || 0, dhcp_lease_src: _leaseSrc });
     } else {
-      await api("POST", "/api/subnets", { name, cidr, description: desc, dhcp_start, dhcp_end });
+      await api("POST", "/api/subnets", { name, cidr, description: desc, dhcp_start, dhcp_end,
+                                          dhcp_lease_s: lease || null, dhcp_lease_src: _leaseSrc });
     }
     closeAddSubnet();
     await refreshAfterSave(async () => {
@@ -1233,6 +1297,7 @@ function toggleLegend() {
 }
 
 
+registerActions({ subnetLeaseChanged, askRouterLease });   // S-55
 registerActions({
   openTopology, setTab, toggleSidebar, closeSidebar, toggleChat, toggleLegend, stopScan, stopProbe,
   openAddSubnet, closeAddSubnet, saveSubnet, toggleSubnetVisibility,

@@ -815,6 +815,8 @@ class SubnetIn(BaseModel):
     description: Optional[str] = None
     dhcp_start:  Optional[str] = None
     dhcp_end:    Optional[str] = None
+    dhcp_lease_s:   Optional[int] = Field(None, ge=0, le=31536000)   # S-55: 0/None = not set (24 h assumed)
+    dhcp_lease_src: Optional[Literal["typed", "detected"]] = None
 
     _cidr = field_validator("cidr")(_valid_cidr)
 
@@ -827,6 +829,8 @@ class SubnetUpdate(BaseModel):
     dhcp_end:    Optional[str] = None
     map_hidden:  Optional[bool] = None   # hidden on the Topology map
     new_host_alert: Optional[Literal["", "static", "dynamic", "all", "never"]] = None   # F-49 ('' = general)
+    dhcp_lease_s:   Optional[int] = Field(None, ge=0, le=31536000)   # S-55: 0 clears (24 h assumed); None = unchanged
+    dhcp_lease_src: Optional[Literal["typed", "detected"]] = None
 
     _cidr = field_validator("cidr")(_valid_cidr)
 
@@ -842,9 +846,12 @@ def create_subnet(data: SubnetIn):
     try:
         with get_conn() as conn:
             conn.execute(
-                "INSERT INTO subnets (name, cidr, description, dhcp_start, dhcp_end) VALUES (?,?,?,?,?)",
+                "INSERT INTO subnets (name, cidr, description, dhcp_start, dhcp_end, dhcp_lease_s, dhcp_lease_src, dhcp_lease_at) "
+                "VALUES (?,?,?,?,?,?,?,?)",
                 (data.name, data.cidr, data.description,
-                 data.dhcp_start or None, data.dhcp_end or None),
+                 data.dhcp_start or None, data.dhcp_end or None,
+                 data.dhcp_lease_s or None, (data.dhcp_lease_src or "typed") if data.dhcp_lease_s else None,
+                 datetime.now(timezone.utc).isoformat(timespec="seconds") if data.dhcp_lease_s else None),
             )
             conn.commit()
             row = conn.execute("SELECT * FROM subnets WHERE cidr=?", (data.cidr,)).fetchone()
@@ -879,9 +886,42 @@ def update_subnet(subnet_id: int, data: SubnetUpdate):
             if data.new_host_alert is not None:
                 conn.execute("UPDATE subnets SET new_host_alert=? WHERE id=?", (data.new_host_alert or None, subnet_id))
                 conn.commit()
+            if data.dhcp_lease_s is not None:                         # S-55
+                cur = conn.execute("SELECT dhcp_lease_s FROM subnets WHERE id=?", (subnet_id,)).fetchone()[0]
+                if (cur or 0) != data.dhcp_lease_s:
+                    conn.execute("UPDATE subnets SET dhcp_lease_s=?, dhcp_lease_src=?, dhcp_lease_at=? WHERE id=?",
+                                 (data.dhcp_lease_s or None,
+                                  (data.dhcp_lease_src or "typed") if data.dhcp_lease_s else None,
+                                  datetime.now(timezone.utc).isoformat(timespec="seconds") if data.dhcp_lease_s else None,
+                                  subnet_id))
+                    conn.commit()
         except Exception as e:
             raise HTTPException(400, str(e))
         return dict(conn.execute("SELECT * FROM subnets WHERE id=?", (subnet_id,)).fetchone())
+
+
+class AskRouterIn(BaseModel):
+    cidr:       str
+    dhcp_start: Optional[str] = None
+    dhcp_end:   Optional[str] = None
+
+    _cidr = field_validator("cidr")(_valid_cidr)
+
+
+_ask_lock = threading.Lock()
+
+
+@app.post("/api/subnets/ask-router")
+def subnet_ask_router(data: AskRouterIn):
+    """S-55: ask the DHCP server like a joining device would (one Discover, nothing accepted) and report
+    its lease time — for the network being added or edited. Saves NOTHING: the form fills the field
+    and the user presses Save. One question at a time."""
+    if not _ask_lock.acquire(blocking=False):
+        raise HTTPException(409, "Already asking the router — wait a few seconds.")
+    try:
+        return identity.ask_router(data.model_dump())
+    finally:
+        _ask_lock.release()
 
 
 @app.get("/api/subnets/summary")

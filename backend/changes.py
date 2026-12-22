@@ -347,6 +347,8 @@ def summarize(events: list[dict], cap: int = 8, mac_map: dict | None = None) -> 
 
 
 def is_alert_worthy(conn, ev: dict, subnets: list[dict]) -> bool:
+    if ev["type"] == "address_reused":       # S-55: a known device took over an expired address — a note, never an alert
+        return False
     a = get_change_alerts_config()
     if not a.get("enabled") or not a.get(_SWITCH.get(ev["type"], ev["type"]), True):
         return False

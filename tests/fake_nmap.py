@@ -48,6 +48,12 @@ def host(ip, inner="", attrs="", info=None):
 targets = [a for a in args if a[:1].isdigit()]
 if args == ["-V"]:                        # python-nmap checks the version first
     print("Nmap version 7.94 ( https://nmap.org )\nPlatform: x86_64-pc-linux-gnu")
+elif "broadcast-dhcp-discover" in args:   # S-55 "Ask the router": the text in dhcp.txt (none = nobody answers)
+    try:
+        with open(os.path.join(D, "dhcp.txt")) as f:
+            sys.stdout.write(f.read())
+    except FileNotFoundError:
+        pass
 elif "-sn" in args:
     d = load("discovery.json", {})
     if d.get("fail"):

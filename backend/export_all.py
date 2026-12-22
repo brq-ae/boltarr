@@ -71,7 +71,9 @@ FILES = {
     "subnets.csv": ("SELECT * FROM subnets ORDER BY cidr",
         [("name", "Name"), ("cidr", "Network"), ("description", "Description"), ("dhcp_start", "DHCP pool start"),
          ("dhcp_end", "DHCP pool end"), ("pool_reported", "DHCP pool warned (1 = yes)"), ("map_hidden", "Hidden on the map (1 = yes)"),
-         ("new_host_alert", "New-device alerts here (empty = general setting)"), ("created_at", "Added (UTC)")]),
+         ("new_host_alert", "New-device alerts here (empty = general setting)"),
+         ("dhcp_lease_s", "DHCP lease time in seconds (empty = 24 h assumed)"), ("dhcp_lease_src", "Lease time from (typed / detected)"),
+         ("dhcp_lease_at", "Lease time set (UTC)"), ("created_at", "Added (UTC)")]),
     "name-history.csv": ("""
         SELECT h.ip, n.name, n.until, n.why FROM name_history n JOIN hosts h ON h.id = n.host_id ORDER BY h.ip, n.id""",
         [("ip", "Device IP"), ("name", "Earlier network name"), ("until", "Until (UTC)"), ("why", "Why it changed")]),

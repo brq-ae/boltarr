@@ -162,6 +162,92 @@ def subnet_for(ip_str: str, subnets: list[dict]):
     return best
 
 
+# ── S-55: the DHCP lease (how long the router lends an address) ──────────────────────────────
+DEFAULT_LEASE = timedelta(hours=24)    # blank = assumed 24 h: today's behaviour; too long is the safe side
+MIN_LEASE_S = 3600                     # nothing shorter than 1 h is believed (a typo must not hide things)
+
+
+def lease_for(ip_str: str, subnets: list[dict]) -> timedelta:
+    s = subnet_for(ip_str, subnets)
+    v = (s or {}).get("dhcp_lease_s")
+    return timedelta(seconds=max(int(v), MIN_LEASE_S)) if v else DEFAULT_LEASE
+
+
+def parse_dhcp_offers(text: str) -> list[dict]:
+    """nmap broadcast-dhcp-discover output → [{server, offered, lease_s}] (one per answering server)."""
+    out, cur = [], None
+    for line in (text or "").splitlines():
+        line = line.strip("|_ \t")
+        if line.startswith("Response "):
+            cur = {"server": None, "offered": None, "lease_s": None}
+            out.append(cur)
+        elif cur is not None and ":" in line:
+            k, v = (x.strip() for x in line.split(":", 1))
+            if k == "Server Identifier":
+                cur["server"] = v
+            elif k == "IP Offered":
+                cur["offered"] = v
+            elif k == "IP Address Lease Time":
+                cur["lease_s"] = _nmap_duration(v)
+    return [o for o in out if o["server"] or o["offered"]]
+
+
+def _nmap_duration(v: str):
+    """nmap writes durations like 1d00h00m00s, 2h00m00s, 3600s."""
+    import re
+    m = re.fullmatch(r"(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", v.strip())
+    if not m or not any(m.groups()):
+        return None
+    d, h, mi, se = (int(x or 0) for x in m.groups())
+    return ((d * 24 + h) * 60 + mi) * 60 + se
+
+
+def _dhcp_discover() -> str:
+    """Ask like a joining device: one DHCP Discover, read the offers, accept nothing. Tests replace it."""
+    import subprocess
+    r = subprocess.run(["nmap", "--script", "broadcast-dhcp-discover",
+                        "--script-args", "broadcast-dhcp-discover.timeout=8"],
+                       capture_output=True, text=True, timeout=40)
+    return r.stdout or ""
+
+
+def ask_router(subnet: dict) -> dict:
+    """S-55 'Ask the router': {ok, lease_s, servers: [...], note}. Fills nothing by itself."""
+    try:
+        offers = parse_dhcp_offers(_dhcp_discover())
+    except Exception:
+        offers = []
+    if not offers:
+        return {"ok": False, "lease_s": None, "servers": [],
+                "note": "No DHCP server answered. Boltarr can only ask the network it's plugged into. "
+                        "Type the lease time from your router's DHCP settings."}
+    servers = sorted({o["server"] or "?" for o in offers})
+    try:
+        net = ipaddress.ip_network(subnet.get("cidr") or "", strict=False)
+    except ValueError:
+        net = None
+    lo, hi = subnet.get("dhcp_start"), subnet.get("dhcp_end")
+    def inside(o):
+        try:
+            ip = ipaddress.ip_address(o["offered"])
+        except (TypeError, ValueError):
+            return False
+        if lo and hi:
+            try:
+                return ipaddress.ip_address(lo) <= ip <= ipaddress.ip_address(hi)
+            except ValueError:
+                return False
+        return bool(net) and ip in net
+    mine = [o for o in offers if inside(o) and o["lease_s"]]
+    res = {"ok": bool(mine), "lease_s": mine[0]["lease_s"] if mine else None, "servers": servers, "note": None}
+    if not mine:
+        res["note"] = ("A DHCP server answered, but not with an address in this network's range — it may be "
+                       "another network's. Type the lease time from your router's DHCP settings.")
+    if len(servers) > 1:
+        res["two_servers"] = True
+    return res
+
+
 # ── One device, many rows ──────────────────────────────────────────────────────────────────────
 def moved(conn, subnets=None) -> dict:
     """{old_ip: current_ip} for rows a device left behind when it moved address (same MAC).

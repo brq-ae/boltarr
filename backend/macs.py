@@ -92,10 +92,34 @@ def note_mac(conn, host_id: int, ip: str, mac: Optional[str], vendor: Optional[s
                      (host_id, mac, vendor, now, now))
         if known:                            # the very first MAC of a device is its baseline, not a change
             old = norm(h["mac"])
-            kind = "mac_changed" if old and not is_local(old) and not is_local(mac) else "mac_added"
-            changes.record(conn, ip, kind, old=old, new=mac, run_id=run_id)
+            if _handed_over(conn, host_id, ip, old, now):
+                # S-55: the previous device's lease ran out and another one has the address now
+                from . import identity
+                if identity.seen_before(conn, ip, mac, None):   # a device Boltarr knows: a note, no alert
+                    changes.record(conn, ip, "address_reused", old=old, new=mac, run_id=run_id)
+                else:                                           # never seen before: a NEW device (alerts)
+                    changes.record(conn, ip, "host_new", old=old, new=None, run_id=run_id)
+            else:                            # within the lease: two cards at one address — as before
+                kind = "mac_changed" if old and not is_local(old) and not is_local(mac) else "mac_added"
+                changes.record(conn, ip, kind, old=old, new=mac, run_id=run_id)
         _check_shared(conn, host_id, ip, mac, h["device_type"], run_id)
     _update_primary(conn, host_id)
+
+
+def _handed_over(conn, host_id, ip, old, now):
+    """S-55: did this (DHCP) address change hands? The previous MAC was last seen longer ago than the
+    network's lease → the router may have given the address to someone else. False on a fixed address
+    or within the lease (then two cards at one address is worth telling, as before)."""
+    if not old:
+        return False
+    from .changes import classify_host
+    from .identity import lease_for
+    h = conn.execute("SELECT static_override FROM hosts WHERE id=?", (host_id,)).fetchone()
+    subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end, dhcp_lease_s FROM subnets")]
+    if not h or classify_host(ip, subnets, h["static_override"]) != "dynamic":
+        return False
+    r = conn.execute("SELECT last_seen FROM host_macs WHERE host_id=? AND mac=?", (host_id, old)).fetchone()
+    return bool(r and r["last_seen"] and _ts(now) - _ts(r["last_seen"]) > lease_for(ip, subnets))
 
 
 def _check_shared(conn, host_id, ip, mac, device_type, run_id) -> None:
@@ -153,13 +177,18 @@ def set_typed(conn, host_id: int, mac: Optional[str]) -> None:
 
 def other_macs(conn, host_ids: Optional[list] = None) -> dict:
     """{host_id: [{mac, vendor, local, last_seen}]} — every known MAC except the primary.
-    v0.45.2: on a changing (DHCP) address, only MACs seen within a day of the address's newest
-    sighting: an older one belonged to whoever had the address before, not to this device."""
+    v0.45.2/S-55: on a changing (DHCP) address, only MACs seen within ONE LEASE of the address's newest
+    sighting (the network's lease time, 24 h when not set): an older one belonged to whoever had the
+    address before, not to this device."""
     from .changes import classify_host
-    subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end FROM subnets")]
+    from .identity import lease_for
+    subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end, dhcp_lease_s FROM subnets")]
     newest = {r[0]: _ts(r[1]) for r in conn.execute("SELECT host_id, MAX(last_seen) FROM host_macs GROUP BY host_id")
               if r[1]}
-    dyn = {r["id"] for r in conn.execute("SELECT id, ip, static_override FROM hosts")
+    hq = "SELECT id, ip, static_override FROM hosts"
+    if host_ids is not None:                       # the device panel asks for one: classify only that one
+        hq += f" WHERE id IN ({','.join('?' * len(host_ids))})" if host_ids else " WHERE 0"
+    dyn = {r["id"]: lease_for(r["ip"], subnets) for r in conn.execute(hq, list(host_ids or []))
            if classify_host(r["ip"], subnets, r["static_override"]) == "dynamic"}
     q = """SELECT m.host_id, m.mac, m.vendor, m.last_seen FROM host_macs m JOIN hosts h ON h.id = m.host_id
            WHERE m.mac <> COALESCE(UPPER(h.mac), '')"""
@@ -171,7 +200,7 @@ def other_macs(conn, host_ids: Optional[list] = None) -> dict:
         args = list(host_ids)
     out: dict = {}
     for r in conn.execute(q + " ORDER BY m.last_seen DESC", args):
-        if r["host_id"] in dyn and r["host_id"] in newest and _ts(r["last_seen"]) < newest[r["host_id"]] - RECENT:
+        if r["host_id"] in dyn and r["host_id"] in newest and _ts(r["last_seen"]) < newest[r["host_id"]] - dyn[r["host_id"]]:
             continue
         out.setdefault(r["host_id"], []).append({"mac": r["mac"], "vendor": r["vendor"],
                                                  "local": is_local(r["mac"]), "last_seen": r["last_seen"]})

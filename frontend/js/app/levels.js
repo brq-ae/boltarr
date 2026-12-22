@@ -482,6 +482,7 @@ const LEVEL_FEATURES = [
   { name: "Reset uptime", words: "uptime reset start again", lvl: "i", dev: () => _found(document.querySelector("#hostDetail .uptime-reset")) },
   // Settings
   { name: "Short device names", words: "names domain full hostname long lan", at: "#setNamesCard", go: () => _goSetting("#setNamesCard") },
+  { name: "DHCP lease time", words: "dhcp lease time router ask how long address", at: "#subnetLeaseRow", go: () => { setTab("subnets"); openAddSubnet(); } },
   { name: "IP History settings", words: "dhcp leases keep days", at: "#setIphCard", go: () => _goSetting("#setIphCard") },
   { name: "Login service in front", words: "proxy authelia authentik sso trusted", at: "#loginProxyPart", go: () => _goSetting("#loginProxyPart") },
   { name: "Allowed dashboards", words: "frame embed iframe homepage dashboard", at: "#setSecuritySection", go: () => _goSetting("#setSecuritySection") },

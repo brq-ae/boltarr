@@ -131,6 +131,17 @@ async function boot(level, data = {}) {
   b.w.renderSearchPage && (b.$("#spInput").value = "vlan", b.w.renderSearchPage());
   check(b.$("#spResults").textContent.includes("VLANs") && b.$("#spCount").textContent.includes("1 feature"), "Search page lists features too");
 
+  // S-55: the Lease time row is hidden at Simple and found by search; editing a network WITH a lease
+  // shows it ("in use") only while that window is open — afterwards search finds it again
+  b = await boot("basic");
+  const leaseFound = () => b.w.levelFeatureMatches("lease").some(f => f.name === "DHCP lease time");
+  check(leaseFound(), "Simple: search 'lease' lists DHCP lease time");
+  b.w.eval("_subnetFields({ id: 77, name: 'Demo IoT', cidr: '10.9.7.0/24', dhcp_start: '10.9.7.100', dhcp_end: '10.9.7.199', dhcp_lease_s: 7200 });"
+    + "document.getElementById('subnetModal').classList.add('open')");          // = Edit on a network with a lease
+  check(!b.w.isLevelHidden(b.d.getElementById("subnetLeaseRow")), "a network with a lease shows its Lease time even at Simple");
+  b.w.closeAddSubnet();
+  check(leaseFound(), "after closing it, search finds DHCP lease time again");
+
   // Every entry points at something real, and opens without an error
   b = await boot("basic");
   const src = fs.readFileSync(`${BOLTARR}/frontend/js/app/levels.js`, "utf8");

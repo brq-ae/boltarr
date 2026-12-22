@@ -48,3 +48,11 @@ def _no_real_dns(monkeypatch):
     network: every lookup "fails" (= changes nothing) unless a test sets identity._ptr itself."""
     from backend import identity
     monkeypatch.setattr(identity, "_ptr", lambda ip: (identity.FAIL, None))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_dhcp(monkeypatch):
+    """S-55: "Ask the router" sends a real DHCP Discover. Tests never do: no server answers unless a
+    test sets identity._dhcp_discover itself."""
+    from backend import identity
+    monkeypatch.setattr(identity, "_dhcp_discover", lambda: "")

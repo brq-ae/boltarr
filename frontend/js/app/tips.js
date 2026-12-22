@@ -20,6 +20,7 @@ const GLOSSARY = {
   "ip":       { term: "IP address", def: "A device's address on your network, like 192.168.1.20. Your router usually hands it out, and it can change unless it's fixed." },
   "mac":      { term: "MAC address", full: "Media Access Control", def: "A device's built-in network ID, like a serial number for its network card. Boltarr uses it to recognise a device when its IP address changes." },
   "dhcp":     { term: "DHCP", full: "Dynamic Host Configuration Protocol", def: "How your router hands out IP addresses automatically, so each new phone or laptop gets one without you typing anything." },
+  "dhcp-lease":{ term: "DHCP lease", full: "Dynamic Host Configuration Protocol", def: "How long your router lends an address to a device before it may give it to another one, for example 24 hours. Boltarr uses it to tell a device that left from one that's still there." },
   "dhcp-pool":{ term: "DHCP pool", full: "Dynamic Host Configuration Protocol", def: "The range of addresses your router hands out automatically, for example .100 to .199. Devices outside it usually have a fixed address." },
   "static":   { term: "Fixed (static) address", def: "An address that doesn't change: set on the device itself, or reserved for it in your router. Servers and printers usually have one." },
   "subnet":   { term: "Subnet", def: "One network and its range of addresses, for example 192.168.1.0/24 = every address from 192.168.1.1 to 192.168.1.254." },

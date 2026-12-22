@@ -425,6 +425,10 @@ def init_db(path=None):
             "CREATE INDEX IF NOT EXISTS idx_name_history_host ON name_history(host_id)",
             # F-49: which new devices alert on this network ('' = the general setting)
             "ALTER TABLE subnets ADD COLUMN new_host_alert TEXT",
+            # S-55: how long the router lends an address (seconds; NULL = assumed 24 h), and where it came from
+            "ALTER TABLE subnets ADD COLUMN dhcp_lease_s INTEGER",
+            "ALTER TABLE subnets ADD COLUMN dhcp_lease_src TEXT",      # typed | detected
+            "ALTER TABLE subnets ADD COLUMN dhcp_lease_at TEXT",
             # Bundle 3 (R-24): repeating maintenance. The rule lives here; tick() keeps real
             # maintenance_windows rows for the next 35 days (series_id + occurrence_date).
             """CREATE TABLE IF NOT EXISTS maintenance_series (
