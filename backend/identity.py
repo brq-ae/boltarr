@@ -171,13 +171,12 @@ def moved(conn, subnets=None) -> dict:
     if subnets is None:
         subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end FROM subnets")]
     by_mac: dict = {}
-    # Every MAC a row is known by: the list kept since v0.34.0 (host_macs) AND the row's own MAC field —
-    # a row last seen before v0.34.0 has only the field (v0.45.1). No time limit: an old row stays
-    # "moved" however long the device itself is away.
-    for r in conn.execute("""SELECT m.mac, h.id, h.ip, h.online, h.last_seen, h.device_type, h.static_override
-                             FROM host_macs m JOIN hosts h ON h.id = m.host_id WHERE h.ip NOT LIKE 'node-%'
-                             UNION
-                             SELECT h.mac, h.id, h.ip, h.online, h.last_seen, h.device_type, h.static_override
+    # v0.45.2: a row is grouped ONLY by the MAC that answered there last (hosts.mac: kept up to date by
+    # macs._update_primary, and the only MAC a row last seen before v0.34.0 has). Never by the address's
+    # whole MAC history: on a DHCP address that history holds every device that ever had the address
+    # (live 2026-12-22: a tablet's MAC sat on a phone's row → ~30 wrong "moved"). No time limit: an old
+    # row stays "moved" however long the device itself is away.
+    for r in conn.execute("""SELECT h.mac, h.id, h.ip, h.online, h.last_seen, h.device_type, h.static_override
                              FROM hosts h WHERE h.mac IS NOT NULL AND h.mac != '' AND h.ip NOT LIKE 'node-%'"""):
         by_mac.setdefault(r["mac"].upper(), {})[r["id"]] = dict(r)
     out = {}

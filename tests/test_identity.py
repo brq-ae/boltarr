@@ -33,9 +33,9 @@ def lab(client):
 
 
 def _host(conn, ip, name=None, typed=None, online=1, mac=None, seen=None, dtype="unknown"):
-    hid = conn.execute("INSERT INTO hosts (ip, hostname, hostname_set, net_hostname, online, last_seen, first_seen, device_type) "
-                       "VALUES (?,?,?,?,?,?,?,?)", (ip, typed or name, 1 if typed else 0, name, online,
-                                                    seen or _ts(minutes=1), _ts(days=60), dtype)).lastrowid
+    hid = conn.execute("INSERT INTO hosts (ip, hostname, hostname_set, net_hostname, online, last_seen, first_seen, device_type, mac) "
+                       "VALUES (?,?,?,?,?,?,?,?,?)", (ip, typed or name, 1 if typed else 0, name, online,
+                                                      seen or _ts(minutes=1), _ts(days=60), dtype, mac.upper() if mac else None)).lastrowid
     if mac:
         conn.execute("INSERT INTO host_macs (host_id, mac, first_seen, last_seen) VALUES (?,?,?,?)", (hid, mac.upper(), _ts(days=30), seen or _ts(minutes=1)))
     return hid
@@ -272,3 +272,35 @@ def test_a_mac_only_in_the_old_field_is_not_new(client, lab):
         changes.record_meta(conn, lab(186), False, None, "86:00:00:00:00:53", None, None)
         conn.commit()
         assert not conn.execute("SELECT 1 FROM change_events WHERE type='host_new' AND ip=?", (lab(186),)).fetchone()
+
+
+
+# ── v0.45.2: an address's MAC history holds every device that ever had it (live case 2026-12-22) ──
+def test_address_passed_to_another_device_is_not_a_move(client, lab):
+    """.157 was the tablet's, later the phone got it (its history keeps the tablet's MAC); the tablet
+    is now at .169. Only .157 moved; the phone's row is not touched, and it doesn't list the tablet's
+    MAC as its own."""
+    tab, phone = "86:00:00:00:00:61", "3E:00:00:00:00:62"
+    with get_conn() as conn:
+        _host(conn, lab(157), name="demo-tab6", online=0, mac=tab, seen=_ts(days=18))
+        p = _host(conn, lab(162), name="demo-flip", online=1, mac=phone)
+        conn.execute("INSERT INTO host_macs (host_id, mac, first_seen, last_seen) VALUES (?,?,?,?)",
+                     (p, tab, _ts(days=40), _ts(days=30)))               # the tablet had .162 a month ago
+        _host(conn, lab(169), name="demo-tab6", online=1, mac=tab)
+        conn.commit()
+        mv = identity.moved(conn)
+    assert mv.get(lab(157)) == lab(169)
+    assert lab(162) not in mv and lab(169) not in mv
+    hosts = {h["ip"]: h for h in client.get("/api/hosts").json()}
+    assert not hosts[lab(162)]["moved_to"]
+    assert tab not in [m["mac"] for m in hosts[lab(162)]["other_macs"]]      # not "Also answers as"
+
+
+def test_a_second_card_seen_the_same_day_is_still_shown(client, lab):
+    with get_conn() as conn:
+        h = _host(conn, lab(163), name="demo-two-cards", online=1, mac="02:00:00:00:00:63")
+        conn.execute("INSERT INTO host_macs (host_id, mac, first_seen, last_seen) VALUES (?,?,?,?)",
+                     (h, "3C:00:00:00:00:63", _ts(days=5), _ts(hours=3)))
+        conn.commit()
+    hosts = {x["ip"]: x for x in client.get("/api/hosts").json()}
+    assert "3C:00:00:00:00:63" in [m["mac"] for m in hosts[lab(163)]["other_macs"]]

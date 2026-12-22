@@ -152,7 +152,15 @@ def set_typed(conn, host_id: int, mac: Optional[str]) -> None:
 
 
 def other_macs(conn, host_ids: Optional[list] = None) -> dict:
-    """{host_id: [{mac, vendor, local, last_seen}]} — every known MAC except the primary."""
+    """{host_id: [{mac, vendor, local, last_seen}]} — every known MAC except the primary.
+    v0.45.2: on a changing (DHCP) address, only MACs seen within a day of the address's newest
+    sighting: an older one belonged to whoever had the address before, not to this device."""
+    from .changes import classify_host
+    subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end FROM subnets")]
+    newest = {r[0]: _ts(r[1]) for r in conn.execute("SELECT host_id, MAX(last_seen) FROM host_macs GROUP BY host_id")
+              if r[1]}
+    dyn = {r["id"] for r in conn.execute("SELECT id, ip, static_override FROM hosts")
+           if classify_host(r["ip"], subnets, r["static_override"]) == "dynamic"}
     q = """SELECT m.host_id, m.mac, m.vendor, m.last_seen FROM host_macs m JOIN hosts h ON h.id = m.host_id
            WHERE m.mac <> COALESCE(UPPER(h.mac), '')"""
     args: list = []
@@ -163,6 +171,8 @@ def other_macs(conn, host_ids: Optional[list] = None) -> dict:
         args = list(host_ids)
     out: dict = {}
     for r in conn.execute(q + " ORDER BY m.last_seen DESC", args):
+        if r["host_id"] in dyn and r["host_id"] in newest and _ts(r["last_seen"]) < newest[r["host_id"]] - RECENT:
+            continue
         out.setdefault(r["host_id"], []).append({"mac": r["mac"], "vendor": r["vendor"],
                                                  "local": is_local(r["mac"]), "last_seen": r["last_seen"]})
     return out
