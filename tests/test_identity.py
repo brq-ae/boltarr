@@ -232,3 +232,43 @@ def test_smallest_network_wins():
     assert identity.subnet_for("10.0.10.150", subs)["cidr"] == "10.0.10.0/24"
     assert changes.classify_host("10.0.10.150", subs, None) == "unknown"          # the /24 has no range (was: the /16's)
     assert identity.subnet_for("10.0.20.5", subs)["cidr"] == "10.0.0.0/16"
+
+
+# ── v0.45.1: rows last seen before v0.34.0 have only hosts.mac (no host_macs list) ─────────────
+def _old_row(conn, ip, mac, days, name="demo-tab4"):
+    """A row Boltarr last saw before it kept every MAC: only the MAC field is filled."""
+    return conn.execute("INSERT INTO hosts (ip, hostname, net_hostname, online, mac, last_seen, first_seen, device_type) "
+                        "VALUES (?,?,?,0,?,?,?, 'tablet')", (ip, name, name, mac, _ts(days=days), _ts(days=days + 60))).lastrowid
+
+
+def test_old_rows_with_only_the_mac_field_are_moved(client, lab):
+    mac = "86:00:00:00:00:51"
+    with get_conn() as conn:
+        _old_row(conn, lab(180), mac.upper(), 18)
+        _old_row(conn, lab(181), mac.upper(), 20)
+        h = _host(conn, lab(182), name="demo-tab4", online=1, mac=mac)
+        conn.execute("UPDATE hosts SET mac=? WHERE id=?", (mac.upper(), h))
+        conn.commit()
+        mv = identity.moved(conn)
+    assert mv.get(lab(180)) == lab(182) and mv.get(lab(181)) == lab(182)
+    assert client.get(f"/api/hosts/{lab(182)}").json()["also_seen_at"] == [lab(180), lab(181)]
+    visible = {h["ip"] for h in client.get("/api/hosts").json() if not h["moved_to"]}
+    assert lab(180) not in visible and lab(181) not in visible
+
+
+def test_old_rows_stay_moved_however_long_the_device_is_away(lab):
+    mac = "86:00:00:00:00:52"
+    with get_conn() as conn:
+        _old_row(conn, lab(183), mac.upper(), 200)
+        _host(conn, lab(184), name="demo-tab5", online=0, mac=mac, seen=_ts(days=90))   # the device itself away 3 months
+        conn.commit()
+        assert identity.moved(conn).get(lab(183)) == lab(184)
+
+
+def test_a_mac_only_in_the_old_field_is_not_new(client, lab):
+    with get_conn() as conn:
+        _old_row(conn, lab(185), "86:00:00:00:00:53", 40)
+        conn.commit()
+        changes.record_meta(conn, lab(186), False, None, "86:00:00:00:00:53", None, None)
+        conn.commit()
+        assert not conn.execute("SELECT 1 FROM change_events WHERE type='host_new' AND ip=?", (lab(186),)).fetchone()

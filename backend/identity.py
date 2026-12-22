@@ -29,7 +29,6 @@ MIN_SCANS = 2
 LOOKUP_TIMEOUT = 3.0
 HICCUP_SHARE = 0.5                     # more than half of the named devices lose their name at once
 HICCUP_MIN = 4
-MOVED_WINDOW_DAYS = 30
 SHARED_TYPES = {"router", "gateway", "firewall", "ap", "switch", "unmanaged-switch", "modem"}
 
 NAME, NONE, FAIL = "name", "none", "fail"
@@ -171,14 +170,16 @@ def moved(conn, subnets=None) -> dict:
     from .changes import classify_host
     if subnets is None:
         subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end FROM subnets")]
-    since = _ts(_now() - timedelta(days=MOVED_WINDOW_DAYS))
     by_mac: dict = {}
-    # MACs seen in the last 30 days; their old rows count however long ago the device left them
+    # Every MAC a row is known by: the list kept since v0.34.0 (host_macs) AND the row's own MAC field —
+    # a row last seen before v0.34.0 has only the field (v0.45.1). No time limit: an old row stays
+    # "moved" however long the device itself is away.
     for r in conn.execute("""SELECT m.mac, h.id, h.ip, h.online, h.last_seen, h.device_type, h.static_override
-                             FROM host_macs m JOIN hosts h ON h.id = m.host_id
-                             WHERE h.ip NOT LIKE 'node-%' AND m.mac IN
-                                   (SELECT mac FROM host_macs WHERE last_seen >= ?)""", (since,)):
-        by_mac.setdefault(r["mac"], {})[r["id"]] = dict(r)
+                             FROM host_macs m JOIN hosts h ON h.id = m.host_id WHERE h.ip NOT LIKE 'node-%'
+                             UNION
+                             SELECT h.mac, h.id, h.ip, h.online, h.last_seen, h.device_type, h.static_override
+                             FROM hosts h WHERE h.mac IS NOT NULL AND h.mac != '' AND h.ip NOT LIKE 'node-%'"""):
+        by_mac.setdefault(r["mac"].upper(), {})[r["id"]] = dict(r)
     out = {}
     for rows in by_mac.values():
         rows = list(rows.values())
@@ -209,9 +210,10 @@ def seen_before(conn, ip: str, mac, name) -> bool:
     if mac:
         from . import macs
         m = macs.norm(mac)
-        if m and conn.execute("SELECT 1 FROM host_macs hm JOIN hosts h ON h.id = hm.host_id WHERE hm.mac=? AND h.ip != ? LIMIT 1",
-                              (m, ip)).fetchone():
-            return True
+        if m and (conn.execute("SELECT 1 FROM host_macs hm JOIN hosts h ON h.id = hm.host_id WHERE hm.mac=? AND h.ip != ? LIMIT 1",
+                               (m, ip)).fetchone()
+                  or conn.execute("SELECT 1 FROM hosts WHERE upper(mac)=? AND ip != ? LIMIT 1", (m, ip)).fetchone()):
+            return True                    # (the row's own MAC field: rows last seen before v0.34.0 have only that)
     if name:
         short = name.strip().lower().rstrip(".").split(".", 1)[0]
         if short:
