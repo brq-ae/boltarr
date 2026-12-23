@@ -20,6 +20,7 @@ and each network can say which new devices alert (subnets.new_host_alert).
 """
 import ipaddress
 import socket
+from functools import lru_cache
 import threading
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
@@ -146,16 +147,31 @@ def check_names(conn, ips, now=None) -> dict:
 
 
 # ── Which network an address belongs to (the smallest one that holds it) ──────────────────────
-def subnet_for(ip_str: str, subnets: list[dict]):
+@lru_cache(maxsize=512)
+def _net(cidr: str):
+    """A network's range, read once (Pi speed: this runs for every device on every page load)."""
     try:
-        ip = ipaddress.ip_address(ip_str)
+        return ipaddress.ip_network(cidr or "", strict=False)
     except ValueError:
+        return None
+
+
+@lru_cache(maxsize=8192)
+def _addr(ip_str: str):
+    try:
+        return ipaddress.ip_address(ip_str)
+    except ValueError:
+        return None
+
+
+def subnet_for(ip_str: str, subnets: list[dict]):
+    ip = _addr(ip_str)
+    if ip is None:
         return None
     best, best_len = None, -1
     for s in subnets:
-        try:
-            net = ipaddress.ip_network(s.get("cidr", ""), strict=False)
-        except ValueError:
+        net = _net(s.get("cidr", ""))
+        if net is None:
             continue
         if ip.version == net.version and ip in net and net.prefixlen > best_len:
             best, best_len = s, net.prefixlen

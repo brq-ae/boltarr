@@ -185,13 +185,8 @@ def other_macs(conn, host_ids: Optional[list] = None) -> dict:
     subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end, dhcp_lease_s FROM subnets")]
     newest = {r[0]: _ts(r[1]) for r in conn.execute("SELECT host_id, MAX(last_seen) FROM host_macs GROUP BY host_id")
               if r[1]}
-    hq = "SELECT id, ip, static_override FROM hosts"
-    if host_ids is not None:                       # the device panel asks for one: classify only that one
-        hq += f" WHERE id IN ({','.join('?' * len(host_ids))})" if host_ids else " WHERE 0"
-    dyn = {r["id"]: lease_for(r["ip"], subnets) for r in conn.execute(hq, list(host_ids or []))
-           if classify_host(r["ip"], subnets, r["static_override"]) == "dynamic"}
-    q = """SELECT m.host_id, m.mac, m.vendor, m.last_seen FROM host_macs m JOIN hosts h ON h.id = m.host_id
-           WHERE m.mac <> COALESCE(UPPER(h.mac), '')"""
+    q = """SELECT m.host_id, m.mac, m.vendor, m.last_seen, h.ip, h.static_override FROM host_macs m
+           JOIN hosts h ON h.id = m.host_id WHERE m.mac <> COALESCE(UPPER(h.mac), '')"""
     args: list = []
     if host_ids is not None:
         if not host_ids:
@@ -199,8 +194,13 @@ def other_macs(conn, host_ids: Optional[list] = None) -> dict:
         q += f" AND m.host_id IN ({','.join('?' * len(host_ids))})"
         args = list(host_ids)
     out: dict = {}
+    dyn: dict = {}                                 # host → its lease if on a DHCP address, else None (worked out once)
     for r in conn.execute(q + " ORDER BY m.last_seen DESC", args):
-        if r["host_id"] in dyn and r["host_id"] in newest and _ts(r["last_seen"]) < newest[r["host_id"]] - dyn[r["host_id"]]:
+        hid = r["host_id"]
+        if hid not in dyn:                         # only devices that HAVE another MAC are classified (Pi speed)
+            dyn[hid] = (lease_for(r["ip"], subnets)
+                        if classify_host(r["ip"], subnets, r["static_override"]) == "dynamic" else None)
+        if dyn[hid] and hid in newest and _ts(r["last_seen"]) < newest[hid] - dyn[hid]:
             continue
         out.setdefault(r["host_id"], []).append({"mac": r["mac"], "vendor": r["vendor"],
                                                  "local": is_local(r["mac"]), "last_seen": r["last_seen"]})
