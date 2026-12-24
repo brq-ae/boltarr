@@ -371,7 +371,7 @@
               </select>
             </div>
             <div class="form-row" data-lvl="a">
-              <label>Time limit per host<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Time limit per host" data-tip-text="A device that takes longer is skipped and the scan carries on. Its ports stay as they were."></button> <span class="note">(minutes; 0 = no limit)</span></label>
+              <label>Time limit per host<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Time limit per host" data-tip-text="Every device first gets 3 minutes; the ones that need more get this long at the end, so they never hold up the rest. A device still not done gets a quick ports-only look."></button> <span class="note">(minutes; 0 = no limit)</span></label>
               <input type="number" id="scanHostTimeout" value="15" min="0" max="1440" style="width:80px" data-input="updateScanPreview">
             </div>
             <div class="form-row" id="scanScriptsRow" data-lvl="a">

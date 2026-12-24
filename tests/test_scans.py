@@ -146,18 +146,23 @@ def test_host_time_limit_is_15_minutes_by_default(client, nmap, subnet):
     nmap.host(a, ports=[22])
     _wait(_scan(client, subnet))
     detail = [c for c in nmap.calls() if "-sn" not in c][-1]
-    assert detail[detail.index("--host-timeout") + 1] == "15m"
+    assert detail[detail.index("--host-timeout") + 1] == "3m"        # F-48: round 1 = 3 min for everyone
     assert "--host-timeout 15m" in client.post("/api/scan/preview", json={}).json()["command"]
+    nmap.host(a, ports=[22], slow=True)                               # it needs more: round 2 gets 15 min
+    _wait(_scan(client, subnet))
+    detail = [c for c in nmap.calls() if "-sn" not in c][-1]
+    assert detail[detail.index("--host-timeout") + 1] == "15m"
 
 
 def test_host_time_limit_can_be_changed_or_turned_off(client, nmap, subnet):
     a = subnet["ip"](1)
     nmap.up(a)
     nmap.host(a, ports=[22])
+    nmap.host(a, ports=[22], slow=True)
     _wait(_scan(client, subnet, host_timeout=40))
-    assert "40m" in [c for c in nmap.calls() if "-sn" not in c][-1]
+    assert "40m" in [c for c in nmap.calls() if "-sn" not in c][-1]     # the long round uses your limit
     _wait(_scan(client, subnet, host_timeout=0))
-    assert "--host-timeout" not in [c for c in nmap.calls() if "-sn" not in c][-1]
+    assert "--host-timeout" not in [c for c in nmap.calls() if "-sn" not in c][-1]   # 0 = no limit
     assert client.post(f"/api/scan/{subnet['id']}", json={"host_timeout": 1441}).status_code == 422
     assert client.post(f"/api/scan/{subnet['id']}", json={"host_timeout": -1}).status_code == 422
 
@@ -646,3 +651,50 @@ def test_hosts_list_and_map_carry_the_network_name(client, nmap, subnet):
     assert listed["net_hostname"] == "dns-box.lan"
     node = next(n for n in client.get("/api/graph").json()["nodes"] if n["data"]["ip"] == a)
     assert node["data"]["net_hostname"] == "dns-box.lan" and node["data"]["label"] == "Mine"
+
+
+
+# ── F-48: three rounds (owner 2026-12-23): 3 min for everyone → the full limit for the slow ones →
+#    a ports-only quick look for the ones still out of time ──
+def _details(nmap):
+    return [c for c in nmap.calls() if "-sn" not in c and c[:1] != ["-V"]]
+
+
+def test_a_slow_device_waits_at_the_back_and_gets_the_full_time(client, nmap, subnet):
+    a, b = subnet["ip"](1), subnet["ip"](2)
+    nmap.up(a, b)
+    nmap.host(a, ports=[22, 80], slow=True)
+    nmap.host(b, ports=[443])
+    run = _wait(_scan(client, subnet))
+    order = [(c[-3] if c[-2] == "-oX" else next(x for x in c if x.startswith("10.")),
+              c[c.index("--host-timeout") + 1]) for c in _details(nmap)[-3:]]
+    assert order == [(a, "3m"), (b, "3m"), (a, "15m")]                 # b isn't held up by a
+    assert run["status"] == "completed" and not json.loads(run["problems"] or "[]")
+    assert _open_ports(a) == [22, 80]
+
+
+def test_a_stuck_device_gets_a_quick_look_and_keeps_its_versions(client, nmap, subnet):
+    a = subnet["ip"](1)
+    nmap.up(a)
+    nmap.host(a, ports=[22, 80])
+    _wait(_scan(client, subnet, sv=True))                              # a full look once: versions known
+    nmap.host(a, ports=[22, 80, 8080], stuck=True)                     # now version detection hangs
+    run = _wait(_scan(client, subnet, sv=True))
+    calls = _details(nmap)[-3:]
+    assert ["-sV" in c for c in calls] == [True, True, False]           # 3 min, 15 min, then ports only
+    assert "-O" not in calls[-1]
+    err = json.loads(run["problems"])[0]["error"]
+    assert "full look" in err and "quick look" in err
+    assert _open_ports(a) == [22, 80, 8080]                            # the new port is saved
+    with get_conn() as conn:
+        v = dict(conn.execute("SELECT p.port, p.version FROM ports p JOIN hosts h ON h.id=p.host_id WHERE h.ip=?", (a,)).fetchall())
+    assert v[22] == "22.0" and v[80] == "80.0"                         # earlier versions kept
+
+
+def test_a_short_limit_skips_the_long_round(client, nmap, subnet):
+    a = subnet["ip"](1)
+    nmap.up(a)
+    nmap.host(a, ports=[22], stuck=True)
+    _wait(_scan(client, subnet, sv=True, host_timeout=2))
+    calls = _details(nmap)[-2:]
+    assert calls[0][calls[0].index("--host-timeout") + 1] == "2m" and "-sV" not in calls[1]

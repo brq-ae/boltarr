@@ -32,6 +32,7 @@ class _Cancelled(Exception):
 
 
 _TIMEDOUT_RE = re.compile(r'<host\b[^>]*\btimedout="true"')
+FIRST_ROUND_MIN = 3     # F-48: round 1's limit per device (measured: typical 25 s, slowest 114 s)
 
 
 def _nmap_error_text(stderr: bytes, code: int) -> str:
@@ -322,7 +323,9 @@ def _alias_open(conn, alias_id) -> set[int]:
         "SELECT port FROM alias_ports WHERE alias_id=? AND protocol='tcp' AND state='open'", (alias_id,))}
 
 
-def _upsert_ports(conn, table: str, key_col: str, key, h) -> None:
+def _upsert_ports(conn, table: str, key_col: str, key, h, light: bool = False) -> None:
+    """light (F-48 quick look, no version detection): keep what an earlier full look found."""
+    keep = "COALESCE({t}.{c}, excluded.{c})" if light else "excluded.{c}"
     for proto in h.all_protocols():
         for port, svc in h[proto].items():
             conn.execute(f"""
@@ -330,13 +333,13 @@ def _upsert_ports(conn, table: str, key_col: str, key, h) -> None:
                 VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT({key_col}, port, protocol) DO UPDATE SET
                     state   = excluded.state,
-                    service = excluded.service,
-                    version = excluded.version
+                    service = {keep.format(t=table, c="service")},
+                    version = {keep.format(t=table, c="version")}
             """, (key, port, proto, svc["state"], svc.get("name"), svc.get("version") or None))
 
 
 def _save_detail(conn, ip: str, nm, o: dict, run_id: int, new_ips: set, *,
-                 probe: bool = False) -> bool:
+                 probe: bool = False, light: bool = False) -> bool:
     """Save one address's detail-scan result: host facts, ports, change events.
     Returns True if nmap reported the address.
 
@@ -378,7 +381,7 @@ def _save_detail(conn, ip: str, nm, o: dict, run_id: int, new_ips: set, *,
         if alias["ports_tracked"]:   # the first look at an address on its own is the baseline, not "opened"
             changes.record_ports(conn, ip, alias["host_id"], _alias_open(conn, alias["id"]), new_open, scanned,
                                  run_id=run_id, alias_id=alias["id"])
-        _upsert_ports(conn, "alias_ports", "alias_id", alias["id"], h)
+        _upsert_ports(conn, "alias_ports", "alias_id", alias["id"], h, light=light)
         conn.commit()
         return True
 
@@ -408,7 +411,7 @@ def _save_detail(conn, ip: str, nm, o: dict, run_id: int, new_ips: set, *,
         changes.note_new_host_ports(conn, ip, new_open, run_id)
     else:
         changes.record_ports(conn, ip, host_id, _main_open(conn, host_id), new_open, scanned, run_id=run_id)
-    _upsert_ports(conn, "ports", "host_id", host_id, h)
+    _upsert_ports(conn, "ports", "host_id", host_id, h, light=light)
     conn.commit()
     return True
 
@@ -571,19 +574,31 @@ def _do_scan(run_id: int, cidr: str, opts: dict | None = None):
                 _summary(run_id, cidr)
                 return
 
-            for i, ip in enumerate(live_hosts):
+            # F-48 (owner 2026-12-23, measured on the owner's LAN: typical device 25 s, slowest 114 s):
+            # round 1 gives every device a short limit, so one slow device never holds up the rest;
+            # round 2 gives the ones that ran out the full time limit; round 3 is a quick ports-only
+            # look (no version/OS detection) so their open ports are still saved.
+            limit = int(o.get("host_timeout") or 0)              # 0 = no limit
+            first = FIRST_ROUND_MIN if limit == 0 else min(FIRST_ROUND_MIN, limit)
+            long_round = limit == 0 or limit > first
+            rounds = [(live_hosts, {**o, "host_timeout": first}, False)]
+            done = [0]
+            steps = [len(live_hosts)]
+
+            def one(ip, opts, light):
+                """'ok' | 'timeout' | 'failed' (a problem was noted)."""
+                nonlocal found
                 if job.get("cancelled"):
                     raise _Cancelled()
                 try:
-                    xml2 = _run_nmap(_detail_args(o) + [ip], job)
+                    xml2 = _run_nmap(_detail_args(opts) + [ip], job)
                     if _TIMEDOUT_RE.search(xml2):
-                        problems.append({"ip": ip, "error": f"took longer than {o['host_timeout']} min, so it was "
-                                                            "skipped — its ports were left as they were"})
-                    else:
-                        nm2 = nmap.PortScanner()
-                        nm2.analyse_nmap_xml_scan(xml2)
-                        if _save_detail(conn, ip, nm2, o, run_id, new_ips) and pn:
-                            found += 1
+                        return "timeout"
+                    nm2 = nmap.PortScanner()
+                    nm2.analyse_nmap_xml_scan(xml2)
+                    if _save_detail(conn, ip, nm2, o, run_id, new_ips, light=light) and pn:
+                        found += 1
+                    return "ok"
                 except (_Cancelled, ScanOptionError):
                     raise
                 except NmapError as e:
@@ -594,7 +609,40 @@ def _do_scan(run_id: int, cidr: str, opts: dict | None = None):
                     except Exception:
                         pass
                     problems.append({"ip": ip, "error": f"couldn't read or save the result: {e}"[:300]})
-                _set(run_id, progress=int((i + 1) / max(len(live_hosts), 1) * 100), problems=len(problems))
+                return "failed"
+
+            def tick():
+                done[0] += 1
+                _set(run_id, progress=min(99, int(done[0] / max(steps[0], 1) * 100)), problems=len(problems))
+
+            slow = []
+            for ip in live_hosts:                                 # round 1: everyone, short limit
+                if one(ip, rounds[0][1], False) == "timeout":
+                    slow.append(ip)
+                tick()
+            quick = []
+            if slow and long_round:                               # round 2: the slow ones, full time
+                steps[0] += len(slow)
+                for ip in slow:
+                    if one(ip, o, False) == "timeout":
+                        quick.append(ip)
+                    tick()
+            else:
+                quick = slow
+            if quick:                                             # round 3: ports only, so something is saved
+                steps[0] += len(quick)
+                light_o = {**o, "sv": False, "os": False, "scripts": ""}
+                lim = f"{limit} min" if limit else "the time limit"
+                for ip in quick:
+                    r = one(ip, light_o, True)
+                    if r == "ok":
+                        problems.append({"ip": ip, "error": f"took longer than {lim} for the full look — its ports "
+                                                            "were updated with a quick look (without software versions)"})
+                    elif r == "timeout":
+                        problems.append({"ip": ip, "error": f"took longer than {lim}, even for a quick look, so it was "
+                                                            "skipped — its ports were left as they were"})
+                    tick()
+            _set(run_id, progress=100, problems=len(problems))
         finally:
             conn.close()
 

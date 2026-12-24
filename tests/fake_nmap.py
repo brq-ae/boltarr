@@ -75,11 +75,15 @@ else:
     if h.get("fail"):
         sys.stderr.write("Starting Nmap 7.94\n" + h["fail"] + "\n")
         sys.exit(255)
-    if h.get("timeout"):
+    limit = args[args.index("--host-timeout") + 1] if "--host-timeout" in args else None
+    # F-48: "slow" = runs out of time only in the 3-minute first round; "stuck" = whenever
+    # version detection (-sV) is on (a ports-only look finishes)
+    if h.get("timeout") or (h.get("slow") and limit == "3m") or (h.get("stuck") and "-sV" in args):
         print(HEAD + host(ip, attrs=' starttime="1" endtime="2" timedout="true"') + TAIL)
     elif h.get("ports"):
+        ver = (lambda p: f' product="DemoSoft" version="{p}.0"') if "-sV" in args else (lambda p: "")
         ports = "".join(f'<port protocol="tcp" portid="{p}"><state state="open" reason="syn-ack" reason_ttl="0"/>'
-                        f'<service name="demo{p}" method="table" conf="3"/></port>' for p in h["ports"])
+                        f'<service name="demo{p}"{ver(p)} method="table" conf="3"/></port>' for p in h["ports"])
         print(HEAD + host(ip, f"<ports>{ports}</ports>", info=h) + TAIL)
     else:
         print(HEAD + TAIL)                # --open and nothing open: no <host> at all
