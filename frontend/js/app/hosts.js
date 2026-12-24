@@ -397,8 +397,9 @@ async function hostsDeleteSelected() {
   const ips = Array.from(document.querySelectorAll(".host-checkbox:checked")).map(cb => cb.dataset.ip);
   if (!ips.length) return showToast("Nothing selected");
   if (!await askConfirm(`Delete ${ips.length} host${ips.length > 1 ? "s" : ""}?`, { text: "This can't be undone.", button: "Delete", danger: true })) return;
-  await api("DELETE", "/api/hosts", { ips });
-  await loadHosts(); renderHostsTable(); await loadGraph();
+  try { await api("DELETE", "/api/hosts", { ips }); }
+  catch (e) { return tell("Couldn't delete", e.message); }
+  await refreshAfterSave(_afterDeviceGone);
   showToast(`Deleted ${ips.length} host${ips.length > 1 ? "s" : ""}`);
 }
 

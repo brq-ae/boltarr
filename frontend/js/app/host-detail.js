@@ -89,7 +89,15 @@ function movedNotesHtml(h) {
 
 async function showHostDetail(ip) {
   hideSvcDetail();
-  const host = await api("GET", `/api/hosts/${ip}`);
+  let host;
+  try { host = await api("GET", `/api/hosts/${ip}`); }
+  catch (e) {
+    if (!/not found/i.test(e.message)) throw e;
+    // deleted since this list was drawn (maybe on another screen): say so and refresh what shows it
+    showToast(`${ip} is no longer in Boltarr — it was deleted, maybe on another screen`, 8000);
+    _afterDeviceGone();
+    return;
+  }
   if ((host.services || []).some(s => s.monitored)) startMonitorPolling();   // its service states stay live
   const panel = document.getElementById("hostDetail");
   const dt = host.device_type || "unknown";
@@ -763,13 +771,20 @@ async function saveRunsHere() {
 }
 function closeRunsHere() { dialogClose(document.getElementById("runsHereModal")); }
 
+// A device was deleted (here or elsewhere): every screen that lists devices is redrawn
+async function _afterDeviceGone() {
+  await loadHosts(); renderHostsTable();
+  window.loadHome?.(true);
+  if (document.getElementById("panel-topology")?.classList.contains("active")) await loadGraph();
+}
+
 async function deleteHost(ip) {
   const label = ip.startsWith("node-") ? "this device" : ip;
   if (!await askConfirm(`Delete ${label} and all its connections?`, { button: "Delete", danger: true })) return;
   try {
     await api("DELETE", `/api/hosts/${ip}`);
     hideHostDetail();
-    await refreshAfterSave(async () => { await loadHosts(); renderHostsTable(); await loadGraph(); });
+    await refreshAfterSave(_afterDeviceGone);
   } catch (e) { tell("Couldn't delete the device", e.message); }
 }
 
