@@ -1944,11 +1944,76 @@ class LayoutTableIn(BaseModel):
         return out
 
 
+# ── S-50: the Home layout (debate 2026-12-25 + owner 2026-12-26) ──
+# Saved in Boltarr like the table columns (one login = one Home), as card ids only: the browser is
+# the only place that knows the cards, so new cards in later versions simply land in their default
+# spot. "wide" = two columns, "narrow" = the one-column order (null = follows wide). "Needs
+# attention" (att) can never be hidden.
+_HOME_UNHIDEABLE = {"att", "setup", "untyped"}
+
+
+class HomeSideIn(BaseModel):
+    cols:   Optional[list[list[str]]] = Field(None, max_length=2)
+    order:  Optional[list[str]] = Field(None, max_length=30)
+    hidden: list[str] = Field(default_factory=list, max_length=30)
+
+    @field_validator("cols")
+    @classmethod
+    def _cols(cls, v):
+        if v is None:
+            return v
+        seen = set()
+        for col in v:
+            if len(col) > 30 or any(not _COL_KEY.fullmatch(k) or k in seen or seen.add(k) for k in col):
+                raise ValueError("unknown or repeated card")
+        return v
+
+    @field_validator("order", "hidden")
+    @classmethod
+    def _ids(cls, v):
+        if v is None:
+            return v
+        if any(not _COL_KEY.fullmatch(k) for k in v):
+            raise ValueError("unknown card")
+        return list(dict.fromkeys(v))
+
+    @model_validator(mode="after")
+    def _keep_needed(self):
+        if _HOME_UNHIDEABLE & set(self.hidden):
+            raise ValueError("Needs attention, Finish setting up and the no-type reminder can't be hidden")
+        return self
+
+
+class HomeLayoutIn(BaseModel):
+    v: Literal[1] = 1
+    wide:   Optional[HomeSideIn] = None
+    narrow: Optional[HomeSideIn] = None
+
+
+@app.put("/api/ui/layout/home")
+def put_home_layout(data: HomeLayoutIn):
+    with get_conn() as conn:
+        conn.execute("""INSERT INTO ui_layout (tbl, data, updated) VALUES ('home', ?, datetime('now'))
+                        ON CONFLICT(tbl) DO UPDATE SET data=excluded.data, updated=excluded.updated""",
+                     (json.dumps(data.model_dump(exclude_none=True)),))
+        conn.commit()
+    return {"saved": True, "layout": data.model_dump(exclude_none=True)}
+
+
+@app.delete("/api/ui/layout/home")
+def reset_home_layout():
+    """Back to the default Home (both the big-screen and the phone layout)."""
+    with get_conn() as conn:
+        conn.execute("DELETE FROM ui_layout WHERE tbl='home'")
+        conn.commit()
+    return {"ok": True}
+
+
 @app.get("/api/ui/layout")
 def get_ui_layout():
     with get_conn() as conn:
         rows = conn.execute("SELECT tbl, data FROM ui_layout").fetchall()
-    return {r["tbl"]: json.loads(r["data"]) for r in rows if r["tbl"] in _LAYOUT_TABLES}
+    return {r["tbl"]: json.loads(r["data"]) for r in rows if r["tbl"] in _LAYOUT_TABLES + ("home",)}
 
 
 @app.put("/api/ui/layout/{tbl}")

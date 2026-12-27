@@ -245,6 +245,7 @@ const colStore = (() => {
       for (const f of ["hidden", "shown", "pinned"]) { mem[t][f] = Array.isArray(l[f]) ? l[f] : []; write(KEYS[t][f], mem[t][f]); }
       mem[t].widths = l.widths && typeof l.widths === "object" ? l.widths : {}; write(KEYS[t].widths, mem[t].widths);
     }
+    window.homeLayoutLoaded?.(server.home || null);      // S-50: Home's layout comes in the same request
     window.applyHiddenCols?.(); window.applySvcHiddenCols?.(); window.fitColumns?.();
     if (copied) showToast("Your column choices now follow you on every device");
   }

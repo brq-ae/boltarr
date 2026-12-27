@@ -40,6 +40,7 @@ async function loadHome(quiet = false) {
 }
 // The existing once-a-minute tick (scans.js) calls this; it only does something while Home is on screen
 function homeTick() {
+  if (_arr) return;                                  // S-50: nothing moves under you while arranging
   if (!document.hidden && document.getElementById("panel-home")?.classList.contains("active")) loadHome(true);
 }
 
@@ -264,21 +265,270 @@ function renderHome() {
   const answer = `<section class="home-answer ${a.cls}" aria-labelledby="homeTitle">
       <span class="home-mark" aria-hidden="true">${a.mark}</span>
       <h1 id="homeTitle">${escHtml(a.title)}</h1><p>${escHtml(a.sub)}</p></section>`;
-  const left = _homeAttention(d) + _homeNew(d) + (lvl ? _homeChanges(d) : "");
-  // Types debate: a calm nudge, so a NAS left "unknown" can't silently miss Home (at Basic only when it matters)
-  const untyped = d.untyped && (lvl || d.untyped_fixed) ? `<p class="home-maplink">${d.untyped} device${d.untyped === 1 ? " has" : "s have"} no type,
-      so Boltarr can't tell if ${d.untyped === 1 ? "it" : "they"} should always be on.
-      <button type="button" class="home-more" data-click="homeOpenUntyped">Give ${d.untyped === 1 ? "it" : "them"} a type →</button></p>` : "";
-  // S-45: favourites under the number boxes, above Least reliable (owner); at Basic first on the right
-  const right = (lvl ? _homeTiles(d) + _homeFavs(d) + _homeUptime(d) + _homeComing(d) : _homeFavs(d)) + _homeSetup(d, false) + untyped
-    + `<p class="home-maplink">Your network map is one click away. <button type="button" class="home-more" data-click="openTopology">Open the map →</button></p>`;
+  // S-50: the cards come from ONE list (HOME_CARDS) placed by your saved layout (homeResolve)
+  const cols = _homeCols(d, lvl);
   // Keep the keyboard place across a refresh (rows are redrawn). The same device can be in two blocks
-  // (a favourite tile and a Needs attention row), so the key is the block + the action + its arguments.
-  const key = x => `${x.closest("section")?.getAttribute("aria-labelledby") || ""}|${x.getAttribute("data-click")}|${x.getAttribute("data-args")}`;
+  // (a favourite tile and a Needs attention row), so the key is the card + the action + its arguments.
+  const key = x => `${x.closest("[data-card]")?.dataset.card || ""}|${x.getAttribute("data-click")}|${x.getAttribute("data-args")}`;
   const ae = document.activeElement;
   const f = ae && el.contains(ae) && ae.hasAttribute("data-args") ? key(ae) : null;
-  el.innerHTML = note + answer + `<div class="home-cols"><div class="home-col">${left}</div><div class="home-col">${right}</div></div>`;
+  el.innerHTML = (_arr ? _arrBar() : note) + answer
+    + `<div class="home-cols${cols.length === 1 ? " one" : ""}${_arr ? " arranging" : ""}">${cols.map((c, i) => `<div class="home-col" data-col="${i}">${c}</div>`).join("")}</div>`
+    + (_arr ? _arrHidden(d, lvl) : `<p class="home-arrange-line"><button type="button" class="home-more" data-click="homeArrange">✎ Arrange Home</button></p>`);
   if (f) [...el.querySelectorAll("[data-args]")].find(x => key(x) === f)?.focus({ preventScroll: true });
+  if (_arr) _arrWireDrag(el);
+}
+
+// ── S-50: arrange Home (debate 2026-12-25 + owner 2026-12-26) ─────────────────
+// ONE list of cards. A saved layout holds only their ids, so a card added in a later version lands
+// after its default neighbour; a card a view level hides keeps its place and comes back to it.
+// "Needs attention" can't be hidden and is always first in its column; "Finish setting up" and the
+// no-type reminder can't be hidden (they go away on their own). Wide = 2 columns, narrow (the one-
+// column screen, ≤ 860 px like the CSS) = one order that follows wide until you arrange it there.
+function _homeUntyped(d, lvl) {     // Types debate: a calm nudge, so a NAS left "unknown" can't silently miss Home
+  return d.untyped && (lvl || d.untyped_fixed) ? `<p class="home-maplink">${d.untyped} device${d.untyped === 1 ? " has" : "s have"} no type,
+      so Boltarr can't tell if ${d.untyped === 1 ? "it" : "they"} should always be on.
+      <button type="button" class="home-more" data-click="homeOpenUntyped">Give ${d.untyped === 1 ? "it" : "them"} a type →</button></p>` : "";
+}
+const HOME_CARDS = [
+  { id: "att",     col: 0, name: "Needs attention", first: true, keep: true, draw: d => _homeAttention(d) },
+  { id: "new",     col: 0, name: "New on your network", draw: d => _homeNew(d) },
+  { id: "chg",     col: 0, name: "Recent changes", lvl: 1, draw: d => _homeChanges(d) },
+  { id: "tiles",   col: 1, name: "Number boxes", lvl: 1, draw: d => _homeTiles(d) },
+  { id: "fav",     col: 1, name: "Favourites", draw: d => _homeFavs(d) },
+  { id: "up",      col: 1, name: "Least reliable", lvl: 1, draw: d => _homeUptime(d) },
+  { id: "next",    col: 1, name: "Coming up", lvl: 1, draw: d => _homeComing(d) },
+  { id: "setup",   col: 1, name: "Finish setting up", keep: true, draw: d => _homeSetup(d, false) },
+  { id: "untyped", col: 1, name: "Devices with no type", keep: true, draw: (d, lvl) => _homeUntyped(d, lvl) },
+  { id: "map",     col: 1, name: "Map link", draw: () => `<p class="home-maplink">Your network map is one click away. <button type="button" class="home-more" data-click="openTopology">Open the map →</button></p>` },
+];
+const _CARD = Object.fromEntries(HOME_CARDS.map(c => [c.id, c]));
+const _HOME_LAYOUT_KEY = "boltarr.homeLayout";
+let _homeLayout = (() => { try { return JSON.parse(localStorage.getItem(_HOME_LAYOUT_KEY) || "null"); } catch (_) { return null; } })();
+let _arr = null;            // while arranging: { draft, before, narrow }
+const _narrowMq = window.matchMedia ? window.matchMedia("(max-width: 860px)") : null;
+function _isNarrow() { return !!_narrowMq?.matches; }
+_narrowMq?.addEventListener?.("change", () => { if (_home && !_arr) renderHome(); });
+function homeLayoutLoaded(l) {   // from levels.js: Boltarr's copy wins over this browser's
+  _homeLayout = l && typeof l === "object" ? l : null;
+  try { localStorage.setItem(_HOME_LAYOUT_KEY, JSON.stringify(_homeLayout)); } catch (_) {}
+  if (_home && !_arr) renderHome();
+}
+
+// The pure part (tested on its own): a saved layout + the card list → { cols: [[ids]…], hidden: [ids] }
+function homeResolve(layout, narrow) {
+  const known = id => !!_CARD[id];
+  const defWide = [0, 1].map(i => HOME_CARDS.filter(c => c.col === i).map(c => c.id));
+  const clean = list => [...new Set((Array.isArray(list) ? list : []).filter(known))];
+  const w = layout?.wide;
+  let cols = Array.isArray(w?.cols) && w.cols.length === 2 ? w.cols.map(clean) : defWide.map(c => [...c]);
+  const seen = new Set();
+  cols = cols.map(c => c.filter(id => !seen.has(id) && seen.add(id)));
+  for (const [i, c] of HOME_CARDS.entries()) {            // a card the saved layout doesn't know yet (newer version)
+    if (cols.some(x => x.includes(c.id))) continue;
+    const before = HOME_CARDS.slice(0, i).reverse().find(p => p.col === c.col && cols.some(x => x.includes(p.id)));
+    const ci = before ? cols.findIndex(x => x.includes(before.id)) : c.col;
+    const at = before ? cols[ci].indexOf(before.id) + 1 : cols[ci].length;
+    cols[ci].splice(at, 0, c.id);
+  }
+  const firstUp = c => c.includes("att") ? ["att", ...c.filter(x => x !== "att")] : c;
+  cols = cols.map(firstUp);
+  const okHide = list => clean(list).filter(id => !_CARD[id].keep);
+  let hidden = okHide(w?.hidden);
+  if (narrow) {
+    const n = layout?.narrow;
+    let order = Array.isArray(n?.order) ? clean(n.order) : [...cols[0], ...cols[1]];
+    for (const id of [...cols[0], ...cols[1]]) if (!order.includes(id)) order.push(id);   // anything new: at its place in wide order
+    cols = [firstUp(order)];
+    if (n) hidden = okHide(n.hidden);
+  }
+  return { cols, hidden };
+}
+
+function _homeCols(d, lvl) {
+  const narrow = _arr ? _arr.narrow : _isNarrow();
+  const r = homeResolve(_arr ? _arr.draft : _homeLayout, narrow);
+  return r.cols.map((ids, ci) => ids.map((id, i) => {
+    const c = _CARD[id];
+    if ((c.lvl || 0) > lvl || (!_arr && r.hidden.includes(id))) return "";
+    if (_arr && r.hidden.includes(id)) return "";
+    const html = c.draw(d, lvl);
+    if (!html) return "";
+    return `<div class="home-card" data-card="${id}"${_arr && !_coarse() ? ' draggable="true"' : ""}>${_arr ? _arrTools(id, ci, ids, r, d, lvl) : ""}${html}</div>`;
+  }).join(""));
+}
+
+// ── Arranging ──
+function _coarse() { return !!window.matchMedia?.("(pointer: coarse)").matches; }
+function _drawn(id, d, lvl) { const c = _CARD[id]; return (c.lvl || 0) <= lvl && !!c.draw(d, lvl); }
+function _arrBar() {
+  return `<div class="home-arrange-bar" role="region" aria-label="Arranging Home">
+      <span><b>Arranging Home</b> · ${_arr.narrow ? "the phone-sized layout. Your big-screen layout isn't changed." : "the big-screen layout."}
+        ${_coarse() ? "Use the arrows to move a card." : "Drag a card, or use its arrows."}</span>
+      <span class="home-arrange-acts"><button type="button" class="btn" data-click="homeArrangeReset">Reset to default</button>
+        <button type="button" class="btn" data-click="homeArrangeCancel">Cancel</button>
+        <button type="button" class="btn btn-primary" data-click="homeArrangeDone">Done</button></span></div>`;
+}
+function _arrTools(id, ci, ids, r, d, lvl) {
+  const c = _CARD[id], name = escHtml(c.name);
+  const vis = ids.filter(x => !r.hidden.includes(x) && _drawn(x, d, lvl));
+  const pos = vis.indexOf(id);
+  const upOk = !c.first && pos > (vis[0] === "att" ? 1 : 0), downOk = !c.first && pos < vis.length - 1;
+  const b = (act, label, txt, ok = true) => `<button type="button" class="btn btn-sm home-tool" data-click="${act}" data-args="${dargs(id)}" aria-label="${label}"${ok ? "" : " disabled"}>${txt}</button>`;
+  return `<div class="home-tools" role="group" aria-label="Move ${name}">
+      ${b("homeCardUp", `Move ${name} up`, "↑", upOk)}${b("homeCardDown", `Move ${name} down`, "↓", downOk)}
+      ${_arr.narrow ? "" : b("homeCardSide", `Move ${name} to the ${ci === 0 ? "right" : "left"} column`, "⇄")}
+      ${c.keep ? "" : b("homeCardHide", `Hide ${name}`, "Hide")}</div>`;
+}
+function _arrHidden(d, lvl) {
+  const r = homeResolve(_arr.draft, _arr.narrow);
+  const rows = r.hidden.filter(id => (_CARD[id].lvl || 0) <= lvl).map(id =>
+    `<li>${escHtml(_CARD[id].name)} <button type="button" class="btn btn-sm" data-click="homeCardShow" data-args="${dargs(id)}" aria-label="Show ${escHtml(_CARD[id].name)}">Show</button></li>`).join("");
+  return `<section class="home-hidden" aria-labelledby="hb-hidden"><h2 id="hb-hidden">Hidden cards</h2>${rows ? `<ul>${rows}</ul>` : `<p class="note">None. Use “Hide” on a card you don't need.</p>`}</section>`;
+}
+// The draft as plain lists for the side being arranged
+function _arrSide() {
+  const r = homeResolve(_arr.draft, _arr.narrow);
+  return { cols: r.cols.map(c => [...c]), hidden: [...r.hidden] };
+}
+function _arrStore(side) {
+  const dr = _arr.draft = { ...(_arr.draft || {}), v: 1 };
+  if (_arr.narrow) dr.narrow = { order: side.cols[0], hidden: side.hidden };
+  else {
+    dr.wide = { cols: side.cols, hidden: side.hidden };
+    if (!dr.narrow) delete dr.narrow;           // the phone order keeps following the big screen
+  }
+}
+function _arrSay(id) {
+  const side = _arrSide(), d = _home, lvl = _homeLvl();
+  const ci = side.cols.findIndex(c => c.includes(id));
+  const vis = side.cols[ci].filter(x => !side.hidden.includes(x) && _drawn(x, d, lvl));
+  const where = _arr.narrow ? "" : `${ci === 0 ? "left" : "right"} column, `;
+  _homeAnnounce(`${_CARD[id].name}: ${where}${vis.indexOf(id) + 1} of ${vis.length}`);
+}
+function _homeAnnounce(t) {
+  const live = document.getElementById("appLive");
+  if (live) { live.textContent = ""; setTimeout(() => { live.textContent = t; }, 30); }
+}
+function _arrRedraw(focusAct, id) {
+  renderHome();
+  const want = document.querySelector(`.home-tool[data-click="${focusAct}"][data-args='${JSON.stringify([id])}']`);
+  const alt = want && !want.disabled ? want : document.querySelector(`[data-card="${id}"] .home-tool:not([disabled])`);
+  (alt || document.querySelector('[data-click="homeArrangeDone"]'))?.focus({ preventScroll: false });
+}
+// Move a card one VISIBLE step (skipping cards this view level or an empty block doesn't draw)
+function _arrStep(id, dir) {
+  const side = _arrSide(), d = _home, lvl = _homeLvl();
+  const col = side.cols.find(c => c.includes(id));
+  const i = col.indexOf(id);
+  const vis = (x) => !side.hidden.includes(x) && _drawn(x, d, lvl);
+  let j = i + dir;
+  while (j >= 0 && j < col.length && !vis(col[j])) j += dir;
+  if (j < 0 || j >= col.length || col[j] === "att") return;
+  col.splice(i, 1); col.splice(j, 0, id);
+  _arrStore(side); _arrRedraw(dir < 0 ? "homeCardUp" : "homeCardDown", id); _arrSay(id);
+}
+function homeCardUp(id) { _arrStep(id, -1); }
+function homeCardDown(id) { _arrStep(id, +1); }
+function homeCardSide(id) {
+  const side = _arrSide();
+  const from = side.cols.findIndex(c => c.includes(id));
+  side.cols[from] = side.cols[from].filter(x => x !== id);
+  side.cols[1 - from].push(id);
+  _arrStore(side); _arrRedraw("homeCardSide", id); _arrSay(id);
+}
+function homeCardHide(id) {
+  const side = _arrSide();
+  if (_CARD[id].keep || side.hidden.includes(id)) return;
+  side.hidden.push(id);
+  _arrStore(side); renderHome();
+  document.querySelector(`[data-click="homeCardShow"][data-args='${JSON.stringify([id])}']`)?.focus({ preventScroll: false });
+  _homeAnnounce(`${_CARD[id].name} hidden. It's listed under Hidden cards.`);
+}
+function homeCardShow(id) {
+  const side = _arrSide();
+  side.hidden = side.hidden.filter(x => x !== id);
+  _arrStore(side); _arrRedraw("homeCardUp", id);
+  _homeAnnounce(`${_CARD[id].name} shown again`);
+}
+// Drop a card at a place (drag): into column ci, before card `beforeId` (null = at the end)
+function _arrPlace(id, ci, beforeId) {
+  if (id === beforeId) return;
+  const side = _arrSide();
+  side.cols = side.cols.map(c => c.filter(x => x !== id));
+  const col = side.cols[ci] || side.cols[0];
+  const at = beforeId ? col.indexOf(beforeId) : -1;
+  col.splice(at < 0 ? col.length : at, 0, id);
+  _arrStore(side); renderHome(); _arrSay(id);
+}
+// Drag (mouse only): the WHOLE Home page is the drop area. The column is the one under the pointer
+// (or the nearest), and the spot is before the first card whose middle is below the pointer — so a
+// drop above a column's first card (over the answer, or under the sticky bar) still lands at its top.
+let _dragId = null;
+function _dropSpot(el, e) {
+  const cols = [...el.querySelectorAll(".home-col")];
+  if (!cols.length) return null;
+  const dist = c => { const r = c.getBoundingClientRect(); return e.clientX < r.left ? r.left - e.clientX : e.clientX > r.right ? e.clientX - r.right : 0; };
+  const colEl = cols.reduce((a, c) => dist(c) < dist(a) ? c : a);
+  const cards = [...colEl.querySelectorAll(":scope > .home-card:not(.dragging)")];
+  const before = cards.find(c => { const r = c.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; }) || null;
+  return { colEl, before };
+}
+function _clearDropMarks(el) { el.querySelectorAll(".drop-before,.drop-end").forEach(x => x.classList.remove("drop-before", "drop-end")); }
+function _arrWireDrag(el) {
+  if (_coarse()) return;
+  el.querySelectorAll(".home-card[draggable]").forEach(card => {
+    card.addEventListener("dragstart", e => { _dragId = card.dataset.card; card.classList.add("dragging");
+      try { e.dataTransfer.setData("text/plain", _dragId); e.dataTransfer.effectAllowed = "move"; } catch (_) {} });
+    card.addEventListener("dragend", () => { card.classList.remove("dragging"); _clearDropMarks(el); _dragId = null; });
+  });
+  if (el.dataset.dragWired) return;           // the page itself is wired once (it outlives each redraw)
+  el.dataset.dragWired = "1";
+  el.addEventListener("dragover", e => {
+    if (!_arr || !_dragId) return;
+    const spot = _dropSpot(el, e); if (!spot) return;
+    e.preventDefault();
+    _clearDropMarks(el);
+    if (spot.before) spot.before.classList.add("drop-before"); else spot.colEl.classList.add("drop-end");
+  });
+  el.addEventListener("drop", e => {
+    if (!_arr || !_dragId) return;
+    const spot = _dropSpot(el, e); if (!spot) return;
+    e.preventDefault();
+    const id = _dragId; _dragId = null;
+    _arrPlace(id, +spot.colEl.dataset.col, spot.before ? spot.before.dataset.card : null);
+  });
+}
+function homeArrange() {
+  const narrow = _isNarrow();
+  const copy = JSON.parse(JSON.stringify(_homeLayout || { v: 1 }));
+  _arr = { draft: copy, before: JSON.parse(JSON.stringify(copy)), narrow };
+  renderHome();
+  document.querySelector('[data-click="homeArrangeDone"]')?.focus({ preventScroll: false });
+  _homeAnnounce(`Arranging Home${narrow ? ", the phone-sized layout" : ""}. Each card has buttons to move or hide it.`);
+}
+function _arrEnd(msg) {
+  _arr = null; renderHome();
+  document.querySelector('[data-click="homeArrange"]')?.focus({ preventScroll: true });
+  if (msg) _homeAnnounce(msg);
+}
+function homeArrangeCancel() { _arrEnd("Nothing changed"); }
+function homeArrangeReset() {
+  const dr = _arr.draft;
+  if (_arr.narrow) delete dr.narrow; else { delete dr.wide; }
+  renderHome();
+  document.querySelector('[data-click="homeArrangeReset"]')?.focus({ preventScroll: true });
+  _homeAnnounce(_arr.narrow ? "Phone layout back to following the big screen. Press Done to keep it, or Cancel." : "Back to the default layout. Press Done to keep it, or Cancel.");
+}
+async function homeArrangeDone() {
+  const dr = _arr.draft || {};
+  try {
+    if (!dr.wide && !dr.narrow) await api("DELETE", "/api/ui/layout/home");
+    else await api("PUT", "/api/ui/layout/home", { v: 1, ...(dr.wide ? { wide: dr.wide } : {}), ...(dr.narrow ? { narrow: dr.narrow } : {}) });
+  } catch (e) { return tell("Couldn't save the Home layout", e.message + "\n\nYou're still arranging: try Done again, or Cancel."); }
+  _homeLayout = (dr.wide || dr.narrow) ? dr : null;
+  try { localStorage.setItem(_HOME_LAYOUT_KEY, JSON.stringify(_homeLayout)); } catch (_) {}
+  _arrEnd(); showToast("Home layout saved. It follows you on every device.");
 }
 onLevelChange(() => { if (_home) renderHome(); });
 
@@ -319,4 +569,5 @@ async function homeInternetOn() {
 registerActions({
   loadHome: () => loadHome(), homeOpenService, homeOpenDevice, homeNameDevice, homeOpenActivity, homeOpenSchedules,
   homeOpenMaintenance, homeOpenAlerts, homeOpenStartPage, homeNoteSeen, homeSkipStep, homeFirstScan, homeInternetOn, homeLoginNotNow, homeOpenUntyped, homeFavAll,
+  homeArrange, homeArrangeCancel, homeArrangeReset, homeArrangeDone, homeCardUp, homeCardDown, homeCardSide, homeCardHide, homeCardShow,
 });

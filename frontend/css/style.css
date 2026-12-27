@@ -3076,3 +3076,24 @@ a:not([class]) { color: var(--accent); }
 .per-net-cidr { color: var(--text-2); font-weight: 400; margin-left: 4px; }
 .detail-hostname .name-unconfirmed { font-style: italic; }
 .detail-hostname .name-doubt { font-size: 11px; color: var(--text-3); }
+
+/* S-50: arrange Home — a quiet entry, a bar while arranging, move buttons on each card, drag on a mouse */
+.home-arrange-line { margin: 18px 0 4px; text-align: center; }
+.home-arrange-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+  padding: 10px 14px; margin-bottom: 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); font-size: 13px; }
+.home-arrange-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.home-cols.one { grid-template-columns: minmax(0, 1fr); }
+.home-cols.arranging .home-card { position: relative; outline: 1px dashed var(--border); outline-offset: 4px; border-radius: 10px; }
+.home-cols.arranging .home-card[draggable="true"] { cursor: grab; }
+.home-cols.arranging .home-card.dragging { opacity: .45; }
+.home-cols.arranging .home-card.drop-before { box-shadow: 0 -3px 0 0 var(--accent); }
+.home-cols.arranging .home-col.drop-end { box-shadow: 0 3px 0 0 var(--accent); }
+.home-tools { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
+.home-tool { min-width: 32px; min-height: 28px; }
+.home-tool[disabled] { opacity: .35; cursor: default; }
+@media (pointer: coarse) { .home-tool, .home-arrange-acts .btn, .home-hidden .btn { min-width: 44px; min-height: 44px; } }
+.home-hidden { margin-top: 14px; padding: 10px 14px; border: 1px dashed var(--border); border-radius: 10px; }
+.home-hidden h2 { margin: 0 0 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); font-weight: 600; }
+.home-hidden ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.home-hidden li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+@media (prefers-reduced-motion: no-preference) { .home-cols.arranging .home-card { transition: box-shadow .12s; } }

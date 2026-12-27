@@ -84,8 +84,9 @@ function load(hash, store = {}) {
   await sleep(700);
   const block = () => d.querySelector('section[aria-labelledby="hb-fav"]');
   const right = () => d.querySelectorAll("#homePage .home-col")[1];
-  const order = () => [...right().children].map(x => x.getAttribute("aria-labelledby") || x.className);
-  check(block() && block().parentElement === right(), "favourites sit in Home's right column");
+  // S-50: each card sits in its own .home-card box (data-card = its id) so it can be arranged
+  const order = () => [...right().children].map(x => { const c = x.firstElementChild; return c?.getAttribute("aria-labelledby") || c?.className || x.className; });
+  check(block() && block().closest(".home-col") === right(), "favourites sit in Home's right column");
   const o = order();
   check(o.indexOf("home-tiles") === 0 && o.indexOf("hb-fav") === 1 && o.indexOf("hb-up") === 2, "…under the number boxes, above Least reliable: " + o.join(" > "));
   const tiles = [...block().querySelectorAll("ul.fav-tiles > li > button.fav-tile")];
@@ -121,7 +122,7 @@ function load(hash, store = {}) {
   w.setViewLevel("advanced"); await sleep(20);
   check(block().querySelectorAll(".fav-ip").length === 6, "Advanced: each tile shows its address");
   w.setViewLevel("basic"); await sleep(20);
-  check(right().firstElementChild === block(), "Basic: favourites are first in the right column");
+  check(right().firstElementChild?.dataset.card === "fav", "Basic: favourites are first in the right column");
 
   // more than 8
   ov = { ...ov, favourites: Array.from({ length: 11 }, (_, i) => ({ ip: `10.9.0.${100 + i}`, name: `Demo ${String(i).padStart(2, "0")}`, state: "up", since: iso(60), capped: false })) };
