@@ -206,3 +206,86 @@ def test_a_failure_part_way_changes_nothing(lab, monkeypatch):
             fold.fold(conn, lab(150), lab(160), "button")
         conn.commit()
     assert _row(lab(150)) and _row(lab(160))["notes"] is None
+
+
+def _ssh_report(conn, hid, user="root", fp="SHA256:demofoldrep", done=None):
+    """A device's deploy-command report: one Boltarr key installed + one other key found."""
+    done = done or _ts(days=25)
+    iid = conn.execute("INSERT INTO ssh_installs (host_id, username, sent_at, done_at) VALUES (?,?,?,?)",
+                       (hid, user, done, done)).lastrowid
+    conn.execute("INSERT INTO ssh_install_keys (install_id, fingerprint, name) VALUES (?,?, 'demo laptop')", (iid, fp))
+    conn.execute("INSERT INTO ssh_found_keys (host_id, username, fingerprint, key_type, blob, comment, first_seen, last_seen) "
+                 "VALUES (?,?, 'SHA256:demofoldother', 'ssh-ed25519', 'AAAAdemoother', 'old phone', ?, ?)", (hid, user, done, done))
+    conn.execute("INSERT INTO ssh_key_marks (host_id, username, fingerprint, mark) VALUES (?,?, 'SHA256:demofoldother', 'remove')",
+                 (hid, user))
+    return iid
+
+
+def _ssh_on(conn, hid):
+    return (conn.execute("SELECT COUNT(*) FROM ssh_installs WHERE host_id=?", (hid,)).fetchone()[0],
+            conn.execute("SELECT COUNT(*) FROM ssh_install_keys k JOIN ssh_installs i ON i.id=k.install_id WHERE i.host_id=?", (hid,)).fetchone()[0],
+            conn.execute("SELECT COUNT(*) FROM ssh_found_keys WHERE host_id=?", (hid,)).fetchone()[0],
+            conn.execute("SELECT COUNT(*) FROM ssh_key_marks WHERE host_id=?", (hid,)).fetchone()[0])
+
+
+def test_ssh_reports_make_a_row_yours(lab):
+    """v0.48.1: a row whose device reported SSH keys is never tidied automatically."""
+    with get_conn() as conn:
+        old, _cur = _pair(conn, lab)
+        _ssh_report(conn, old); conn.commit()
+        c = {x["ip"]: x for x in fold.candidates(conn)}
+    assert c[lab(150)]["yours"] == ["SSH keys"] and not c[lab(150)]["auto_ok"]
+
+
+def test_fold_carries_ssh_reports_and_planned_keys_and_undo_returns_them(lab):
+    """v0.48.1: folding kept nothing of what the device reported about its SSH keys, and Undo couldn't bring it back."""
+    with get_conn() as conn:
+        old, cur = _pair(conn, lab)
+        _ssh_report(conn, old)
+        key = conn.execute("INSERT INTO ssh_keys (name, public_key, fingerprint) VALUES ('demo3', 'ssh-ed25519 AAAAdemofold3', 'SHA256:demofold3')").lastrowid
+        conn.execute("INSERT INTO ssh_access (ssh_key_id, host_ip, username) VALUES (?, ?, 'root')", (key, lab(150)))
+        conn.commit()
+        log = fold.fold(conn, lab(150), lab(160), "button"); conn.commit()
+        assert _ssh_on(conn, cur) == (1, 1, 1, 1)                                      # the machine still has its keys
+        assert conn.execute("SELECT 1 FROM ssh_access WHERE host_ip=? AND ssh_key_id=?", (lab(160), key)).fetchone()
+        assert not conn.execute("SELECT 1 FROM ssh_access WHERE host_ip=?", (lab(150),)).fetchone()
+        assert fold.unfold(conn, log) == {"restored": True}; conn.commit()
+        assert _ssh_on(conn, old) == (1, 1, 1, 1) and _ssh_on(conn, cur) == (0, 0, 0, 0)
+        assert not conn.execute("SELECT 1 FROM ssh_access WHERE host_ip=?", (lab(160),)).fetchone()
+        assert conn.execute("SELECT 1 FROM ssh_access WHERE host_ip=? AND ssh_key_id=?", (lab(150), key)).fetchone()
+        conn.execute("DELETE FROM ssh_access WHERE ssh_key_id=?", (key,)); conn.execute("DELETE FROM ssh_keys WHERE id=?", (key,)); conn.commit()
+
+
+def test_fold_keeps_the_devices_own_newer_report(lab):
+    with get_conn() as conn:
+        old, cur = _pair(conn, lab)
+        _ssh_report(conn, old)
+        mine = _ssh_report(conn, cur, done=_ts(days=1))
+        conn.commit()
+        log = fold.fold(conn, lab(150), lab(160), "button"); conn.commit()
+        assert _ssh_on(conn, cur) == (1, 1, 1, 1)
+        assert conn.execute("SELECT id FROM ssh_installs WHERE host_id=?", (cur,)).fetchone()[0] == mine
+        assert fold.unfold(conn, log) == {"restored": True}; conn.commit()
+        assert _ssh_on(conn, old) == (1, 1, 1, 1) and _ssh_on(conn, cur) == (1, 1, 1, 1)
+
+
+def test_start_fresh_undo_brings_ssh_reports_back(lab):
+    with get_conn() as conn:
+        old, cur = _pair(conn, lab)
+        _ssh_report(conn, old); conn.commit()
+        log = fold.fold(conn, lab(150), lab(160), "button", mode="remove"); conn.commit()
+        assert _ssh_on(conn, cur) == (0, 0, 0, 0)
+        assert fold.unfold(conn, log) == {"restored": True}; conn.commit()
+        assert _ssh_on(conn, old) == (1, 1, 1, 1)
+
+
+def test_undo_after_the_device_reported_again_leaves_the_new_report(lab):
+    with get_conn() as conn:
+        old, cur = _pair(conn, lab)
+        iid = _ssh_report(conn, old); conn.commit()
+        log = fold.fold(conn, lab(150), lab(160), "button"); conn.commit()
+        conn.execute("UPDATE ssh_installs SET done_at=? WHERE id=?", (_ts(minutes=5), iid)); conn.commit()   # ran the command again
+        assert fold.unfold(conn, log) == {"restored": True}; conn.commit()
+        assert conn.execute("SELECT host_id FROM ssh_installs WHERE id=?", (iid,)).fetchone()[0] == cur
+        n_keys = conn.execute("SELECT COUNT(*) FROM ssh_install_keys WHERE install_id=?", (iid,)).fetchone()[0]
+        assert n_keys == 1                                                               # not doubled

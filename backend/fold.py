@@ -53,7 +53,9 @@ def _yours(conn, h) -> list[str]:
         why.append("links on the map")
     if conn.execute("SELECT 1 FROM host_aliases WHERE host_id=? LIMIT 1", (h["id"],)).fetchone():
         why.append("extra addresses")
-    if conn.execute("SELECT 1 FROM ssh_access WHERE host_ip=? LIMIT 1", (h["ip"],)).fetchone():
+    if conn.execute("SELECT 1 FROM ssh_access WHERE host_ip=? LIMIT 1", (h["ip"],)).fetchone() \
+            or conn.execute("SELECT 1 FROM ssh_installs WHERE host_id=? LIMIT 1", (h["id"],)).fetchone() \
+            or conn.execute("SELECT 1 FROM ssh_found_keys WHERE host_id=? LIMIT 1", (h["id"],)).fetchone():
         why.append("SSH keys")
     if h["public"]:
         why.append("a place on the status page")
@@ -130,6 +132,12 @@ def fold(conn, old_ip: str, into_ip: str | None, how: str, mode: str = "fold") -
         "services": _rows(conn, "SELECT * FROM services WHERE host_id=?", (oid,)),
         "llm": _rows(conn, "SELECT id FROM llm_analyses WHERE host_id=?", (oid,)),
         "ssh_access": _rows(conn, "SELECT * FROM ssh_access WHERE host_ip=?", (old_ip,)),
+        # what the device reported about its SSH keys (v0.48.1: kept through a fold and its Undo)
+        "ssh_installs": _rows(conn, "SELECT * FROM ssh_installs WHERE host_id=?", (oid,)),
+        "ssh_install_keys": _rows(conn, "SELECT k.* FROM ssh_install_keys k JOIN ssh_installs i ON i.id = k.install_id "
+                                        "WHERE i.host_id=?", (oid,)),
+        "ssh_found_keys": _rows(conn, "SELECT * FROM ssh_found_keys WHERE host_id=?", (oid,)),
+        "ssh_key_marks": _rows(conn, "SELECT * FROM ssh_key_marks WHERE host_id=?", (oid,)),
         "connections": _rows(conn, "SELECT * FROM connections WHERE src_ip=? OR dst_ip=?", (old_ip, old_ip)),
         "windows": _rows(conn, "SELECT id, host_ids FROM maintenance_windows WHERE state != 'done' AND host_ids LIKE ?",
                          (f"%{oid}%",)),
@@ -188,6 +196,27 @@ def fold(conn, old_ip: str, into_ip: str | None, how: str, mode: str = "fold") -
             conn.execute("UPDATE services SET host_id=? WHERE host_id=?", (cid, oid))
             mv["llm"] = [r["id"] for r in snap["llm"]]
             conn.execute("UPDATE llm_analyses SET host_id=? WHERE host_id=?", (cid, oid))
+            # SSH: the keys are on the machine, which now answers at the current address.
+            # Reports move per user unless the current row has its own (newer) report for that user.
+            mv["ssh_installs"] = []
+            for i in snap["ssh_installs"]:
+                if not conn.execute("SELECT 1 FROM ssh_installs WHERE host_id=? AND username=?", (cid, i["username"])).fetchone():
+                    conn.execute("UPDATE ssh_installs SET host_id=? WHERE id=?", (cid, i["id"]))
+                    mv["ssh_installs"].append([i["id"], i["done_at"]])
+                    conn.execute("UPDATE OR IGNORE ssh_found_keys SET host_id=? WHERE host_id=? AND username=?", (cid, oid, i["username"]))
+            mv["ssh_found_keys"] = [r[0] for r in conn.execute("SELECT id FROM ssh_found_keys WHERE host_id=? AND id IN (%s)"
+                                    % ",".join("?" * len(snap["ssh_found_keys"])), (cid, *[r["id"] for r in snap["ssh_found_keys"]]))] \
+                if snap["ssh_found_keys"] else []
+            conn.execute("UPDATE OR IGNORE ssh_key_marks SET host_id=? WHERE host_id=?", (cid, oid))
+            mv["ssh_key_marks"] = [r["id"] for r in snap["ssh_key_marks"]
+                                   if conn.execute("SELECT 1 FROM ssh_key_marks WHERE id=? AND host_id=?", (r["id"], cid)).fetchone()]
+            # the keys you planned for the old address follow the device
+            mv["ssh_access"] = []
+            for a in snap["ssh_access"]:
+                cur_a = conn.execute("INSERT OR IGNORE INTO ssh_access (ssh_key_id, host_ip, username) VALUES (?,?,?)",
+                                     (a["ssh_key_id"], into_ip, a["username"]))
+                if cur_a.rowcount:
+                    mv["ssh_access"].append(cur_a.lastrowid)
             # map links / runs-on: point them at the current address (the kept host's runs-on wins)
             from . import runs_on
             runs_on.before_merge(conn, into_ip, old_ip)
@@ -212,7 +241,7 @@ def fold(conn, old_ip: str, into_ip: str | None, how: str, mode: str = "fold") -
                 if oid in ids:
                     conn.execute("UPDATE maintenance_windows SET host_ids=? WHERE id=?",
                                  (json.dumps([x for x in ids if x != oid]), w["id"]))
-        # always: no SSH keys for whoever gets this address next
+        # always: no SSH keys planned for whoever gets this address next
         conn.execute("DELETE FROM ssh_access WHERE host_ip=?", (old_ip,))
         div = conn.execute("INSERT INTO change_events (ts, ip, type, old_value, new_value) VALUES (?,?,?,?,?)",
                            (now.isoformat(timespec="seconds"), old_ip, "address_folded", old_ip,
@@ -276,6 +305,8 @@ def unfold(conn, log_id: int, now=None) -> dict:
                     conn.execute("UPDATE hosts SET favourite=0 WHERE id=?", (cid,))
                 for p, proto in mv.get("ports") or []:
                     conn.execute("DELETE FROM ports WHERE host_id=? AND port=? AND protocol=? AND manual=1", (cid, p, proto))
+        if cid and mv.get("ssh_access"):
+            conn.execute(f"DELETE FROM ssh_access WHERE id IN ({','.join('?' * len(mv['ssh_access']))})", mv["ssh_access"])
         if taken:
             # the address belongs to another device now: history leaves the device, stays in the log
             if cid:
@@ -296,6 +327,21 @@ def unfold(conn, log_id: int, now=None) -> dict:
             for e in snap["events"]:
                 if e["id"] not in moved_ev:
                     _insert(conn, "host_events", e)
+            if cid:
+                # SSH reports go back with the old row, unless the device has reported again since
+                for iid, done in mv.get("ssh_installs") or []:
+                    conn.execute("DELETE FROM ssh_installs WHERE id=? AND host_id=? AND done_at IS ?", (iid, cid, done))
+                for t in ("ssh_found_keys", "ssh_key_marks"):
+                    if mv.get(t):
+                        conn.execute(f"DELETE FROM {t} WHERE host_id=? AND id IN ({','.join('?' * len(mv[t]))})", [cid, *mv[t]])
+            for t in ("ssh_installs", "ssh_found_keys", "ssh_key_marks"):
+                for r in snap.get(t) or []:
+                    _insert(conn, t, r)
+            back = {r[0] for r in conn.execute("SELECT id FROM ssh_installs WHERE host_id=?", (oid,))}
+            for r in snap.get("ssh_install_keys") or []:            # only for reports that really came back
+                if r["install_id"] in back and not conn.execute(
+                        "SELECT 1 FROM ssh_install_keys WHERE install_id=? AND fingerprint=?", (r["install_id"], r["fingerprint"])).fetchone():
+                    _insert(conn, "ssh_install_keys", r)
             for table in ("host_macs", "ports", "host_aliases", "ssh_access"):
                 for r in snap["macs" if table == "host_macs" else "aliases" if table == "host_aliases" else table]:
                     _insert(conn, table, r)
