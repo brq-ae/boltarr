@@ -80,11 +80,56 @@ function _ipLink(ip) {
   return `<button type="button" class="link-btn mono" data-click="showHostDetail" data-args="${dargs(ip)}">${escHtml(ip)}</button>`;
 }
 function movedNotesHtml(h) {
-  if (h.moved_to)
-    return `<p class="note warn">This device moved to ${_ipLink(h.moved_to)} — this is an old address it left behind (same MAC). It's hidden from Hosts and Home; nothing was deleted.</p>`;
-  if ((h.also_seen_at || []).length)
-    return `<p class="note">Also seen at ${h.also_seen_at.map(_ipLink).join(", ")} — the same device (same MAC) used ${h.also_seen_at.length > 1 ? "these addresses" : "this address"} before.</p>`;
-  return "";
+  if (h.moved_to) {
+    const fi = h.fold_info;
+    const btns = fi ? `<span class="fold-acts"><button type="button" class="btn btn-sm" data-click="foldThis" data-args="${dargs(h.ip, "fold")}">↪ Fold into ${escHtml(fi.into_name || fi.into)}</button>
+      <button type="button" class="btn btn-sm" data-click="foldThis" data-args="${dargs(h.ip, "remove")}">Remove (start fresh)</button></span>` : "";
+    return `<div class="note warn">This device moved to ${_ipLink(h.moved_to)} — this is an old address it left behind (same MAC). It's hidden from Hosts and Home; nothing was deleted.${btns}</div>`;
+  }
+  return _foldsHtml(h) + ((h.also_seen_at || []).length
+    ? `<p class="note">Also seen at ${h.also_seen_at.map(_ipLink).join(", ")} — the same device (same MAC) used ${h.also_seen_at.length > 1 ? "these addresses" : "this address"} before.</p>` : "");
+}
+// S-53: old addresses folded (or removed) into this device, each with a dated Undo
+function _foldsHtml(h) {
+  const live = (h.folds || []).filter(f => f.can_undo);
+  const former = (h.folds || []).filter(f => f.former && (f.former.name || f.former.notes));
+  // "20 Dec" (the year only when it isn't this year): full timestamps read like a log file
+  const day = ts => { const d = _toDate(ts); if (!d) return "";
+    return d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}), timeZone: APP_TZ || undefined }); };
+  const left = ts => { const d = _toDate(ts); return d ? Math.ceil((d.getTime() - Date.now()) / 86400000) : 99; };
+  // [ Undo │ ⓘ ] — one pill, two real buttons (a button can't hold a button); the deadline is in the ⓘ,
+  // and shows by itself only in the last 14 days (owner + mini-debate 2026-12-29)
+  return (live.length ? `<div class="note fold-note"><b>Old addresses tidied into this device:</b><ul class="fold-done">${live.map(f => {
+      const n = left(f.undo_until);
+      const what = f.mode === "remove" ? "Undo brings it back as its own row" : "Undo puts it back as its own row with its history";
+      return `<li data-tip-row><span class="mono">${escHtml(f.old_ip)}</span> · ${f.mode === "remove" ? "removed" : "tidied"} ${escHtml(day(f.folded_at))}
+       <span class="undo-pill" role="group" aria-label="Undo for ${escHtml(f.old_ip)}"><button type="button" class="undo-btn" data-click="foldUndo" data-args="${dargs(f.id, h.ip)}" aria-label="Undo tidying ${escHtml(f.old_ip)}">Undo</button>${tipBtn(`${what}. You can undo until ${day(f.undo_until)}; after that it stays.`, `undoing ${f.old_ip}`)}</span>
+       ${n <= 14 ? `<span class="note warn fold-ends">${n <= 0 ? "Undo ends today" : `Undo ends in ${n} day${n === 1 ? "" : "s"}`}</span>` : ""}</li>`; }).join("")}</ul></div>` : "")
+    + former.map(f => `<div class="note fold-note"><b>Former device at <span class="mono">${escHtml(f.old_ip)}</span></b> (that address belongs to another device now):
+       ${f.former.name ? `name “${escHtml(f.former.name)}”` : ""}${f.former.notes ? `<pre class="fold-former">${escHtml(f.former.notes)}</pre>
+       <button type="button" class="btn btn-sm" data-click="foldCopy" data-args="${dargs(f.former.notes)}">Copy the notes</button>` : ""}</div>`).join("");
+}
+async function foldThis(ip, mode) {
+  const h = await api("GET", `/api/hosts/${ip}`).catch(() => null);
+  const fi = h?.fold_info; if (!fi) return tell("Can't tidy this one", "It's no longer an old address of a device that moved.");
+  const yours = (fi.yours || []).length ? `It holds ${fi.yours.join(", ")}: ${mode === "fold" ? "they move to the device" : "they'll be removed with it"}. ` : "";
+  const text = mode === "fold"
+    ? `${yours}Its earlier names, outages and notes move to ${fi.into_name || fi.into}, then this address row is removed so the next device that gets ${ip} starts clean. SSH keys for this address are cleared. You can undo it for 90 days from ${fi.into_name || fi.into}'s panel.`
+    : `${yours}The row and its history are removed; ${fi.into_name || fi.into} itself isn't touched. SSH keys for this address are cleared. You can undo it for 90 days from ${fi.into_name || fi.into}'s panel.`;
+  if (!await askConfirm(mode === "fold" ? `Fold ${ip} into ${fi.into_name || fi.into}?` : `Remove ${ip} and its history?`, { text, button: mode === "fold" ? "Fold" : "Remove" })) return;
+  try { await api("POST", `/api/hosts/${ip}/fold`, { mode }); }
+  catch (e) { return tell("Couldn't tidy it", e.message); }
+  showToast(mode === "fold" ? `${ip} folded into ${fi.into_name || fi.into}` : `${ip} removed`);
+  await refreshAfterSave(async () => { await _afterDeviceGone(); await showHostDetail(fi.into); });
+}
+async function foldUndo(id, ip) {
+  let r;
+  try { r = await api("POST", `/api/folds/${id}/undo`); } catch (e) { return tell("Couldn't undo it", e.message); }
+  if (r.restored) showToast("Undone: the old address is back"); else tell("Partly undone", r.why);
+  await refreshAfterSave(async () => { await _afterDeviceGone(); await showHostDetail(ip); });
+}
+async function foldCopy(text) {
+  try { await navigator.clipboard.writeText(text); showToast("Notes copied"); } catch (_) { tell("Copy these notes", text); }
 }
 
 async function showHostDetail(ip) {
@@ -1042,6 +1087,7 @@ function editDhcpToggled() {
   document.getElementById("editDhcpPoolRow").style.display = this.checked ? "" : "none";
 }
 
+registerActions({ foldThis, foldUndo, foldCopy });   // S-53
 registerActions({
   conflictAck, conflictUnack,
   turnAlertBackOn, setAwayQuiet, editTypeChanged,

@@ -1109,8 +1109,10 @@ function setTab(name) {
   closeSidebar();
   _stripRelease(true);                       // a held line shows when you change page
   if (name === "home")      window.loadHome?.();
-  if (name === "hosts" && !wasOn && _bootDataIn)            // a change made on another screen shows up here too
+  if (name === "hosts" && !wasOn && _bootDataIn) {          // a change made on another screen shows up here too
     loadHosts().then(renderHostsTable).catch(() => {});
+    window.loadFoldNote?.();                                  // S-53: old addresses to tidy (asked once)
+  }
   if (name === "topology" && _bootDataIn) loadGraph();   // during start-up, boot() draws it once the data is in (F-13)
   if (name === "scans")     loadScansTab();
   if (name === "hierarchy") loadHierarchy();

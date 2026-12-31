@@ -76,7 +76,7 @@ def test_column_fit_script_loaded(client):
 
 
 APP_FILES = ["core", "levels", "tips", "hosts", "host-detail", "scans", "services", "services-detail", "maintenance",
-             "explain", "ai-actions", "topology", "subnets", "settings", "statuspage", "home", "ssh", "welcome", "boot"]
+             "explain", "ai-actions", "topology", "subnets", "settings", "statuspage", "announce", "home", "ssh", "welcome", "boot"]
 
 
 def test_app_split_files_load_in_order(client):

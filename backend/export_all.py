@@ -96,7 +96,9 @@ FILES = {
         ORDER BY w.starts_at DESC""",
         [("title", "Title"), ("note", "Note"), ("starts_at", "Starts (UTC)"), ("ends_at", "Ends (UTC)"), ("state", "State"),
          ("service_ids", "Services"), ("host_ids", "Devices"), ("series_title", "Part of repeating"),
-         ("occurrence_date", "Repeat date"), ("detached", "Changed for this time only (1 = yes)"), ("created_at", "Added (UTC)")]),
+         ("occurrence_date", "Repeat date"), ("detached", "Changed for this time only (1 = yes)"),
+         ("announce", "Announced to your channel (1 = yes)"), ("announce_text", "What everyone sees"), ("announced_at", "Announced (UTC)"),
+         ("created_at", "Added (UTC)")]),
     "maintenance_repeating.csv": ("SELECT * FROM maintenance_series ORDER BY title",
         [("title", "Title"), ("note", "Note"), ("start_time", "Starts at (local time)"), ("duration_min", "Lasts (minutes)"),
          ("recurrence", "Repeats"), ("weekdays", "Weekdays (0 = Monday)"), ("month_day", "Day of the month"), ("nth", "Which week"),
@@ -170,7 +172,7 @@ FILES = {
 
 # Tables the export reads (a file may join several) → the table's columns NOT in any file, with why.
 LEFT_OUT_COLUMNS = {
-    "name_history": {"id": "internal number", "host_id": "shown as the device IP"},
+    "name_history": {"id": "internal number", "host_id": "shown as the device IP", "folded_from": "internal link (undo of a fold)"},
     "hosts": {"id": "internal number", "pos_x": "map position", "pos_y": "map position", "port_count": "worked out from ports.csv",
               "miss_count": "internal counter", "dhcp_pool": "worked out", "dhcp_reported": "internal flag",
               "offline_alerted": "internal flag", "conflict_count": "internal counter", "conflict_since": "internal",
@@ -192,7 +194,7 @@ LEFT_OUT_COLUMNS = {
     "scan_profiles": {"id": "internal number"},
     "scan_runs": {"id": "internal number", "subnet_id": "shown as the network", "schedule_id": "shown as the schedule name"},
     "change_events": {"id": "internal number", "run_id": "internal link"},
-    "host_events": {"id": "internal number", "host_id": "shown as the device IP"},
+    "host_events": {"id": "internal number", "host_id": "shown as the device IP", "folded_from": "internal link (undo of a fold)"},
     "monitor_events": {"id": "internal number", "service_id": "shown as the service name"},
     "ssh_keys": {"id": "internal number"},
     "ssh_access": {"id": "internal number", "ssh_key_id": "shown as the key name"},
@@ -213,6 +215,8 @@ LEFT_OUT_COLUMNS = {
 
 # Whole tables left out, with why.
 LEFT_OUT_TABLES = {
+    "announce_outbox": "posts waiting for or sent to your announcement channel (temporary queue)",
+    "fold_log": "undo snapshots of folded old addresses (kept 90 days; the history itself is exported with the device)",
     "ai_action_log": "AI history is private (it can quote anything you asked)",
     "ai_digests": "AI history is private",
     "ai_explanations": "AI history is private",

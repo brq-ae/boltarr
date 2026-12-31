@@ -3097,3 +3097,42 @@ a:not([class]) { color: var(--accent); }
 .home-hidden ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .home-hidden li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
 @media (prefers-reduced-motion: no-preference) { .home-cols.arranging .home-card { transition: box-shadow .12s; } }
+
+/* S-53: tidying old addresses */
+.fold-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 10px 14px 0; padding: 10px 14px; border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  border-radius: 10px; background: var(--surface); color: var(--text); font-size: 13px; }
+.fold-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.fold-note ul.fold-done { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.fold-note li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fold-until { color: var(--text-3); font-size: 11px; }
+.fold-former { white-space: pre-wrap; margin: 6px 0; font: inherit; }
+.fold-mode { border: 0; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; }
+.fold-mode legend { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.fold-mode label { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.fold-list { max-height: 320px; overflow: auto; display: grid; gap: 4px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
+.fold-row { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 4px 0; }
+.fold-yours { display: block; color: var(--text-3); font-size: 11.5px; }
+@media (pointer: coarse) { .fold-row input, .fold-mode input { min-width: 24px; min-height: 24px; } }
+
+/* S-57: 📣 Announcements */
+.ann-box { border: 1px dashed var(--border); border-radius: 8px; padding: 8px 10px; margin: 8px 0; display: grid; gap: 6px; }
+.ann-tick { display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 500; }
+.ann-preview { white-space: pre-wrap; margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--surface-2, var(--surface)); border: 1px solid var(--border); font: inherit; font-size: 13px; min-height: 1.4em; }
+.ann-steps { margin: 6px 0; padding-left: 20px; font-size: 13px; display: grid; gap: 4px; }
+#annPostBox { display: grid; gap: 6px; margin-top: 8px; }
+.ann-recent ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; font-size: 12.5px; }
+.ann-state { display: inline-block; min-width: 64px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
+.ann-state.failed, .ann-state.missed, .ann-state.unknown { color: var(--red-text, #ff8080); }
+@media (pointer: coarse) { .ann-tick input { min-width: 24px; min-height: 24px; } }
+
+/* the Hosts keyboard hint: always there on a computer (no jump under the mouse), never on touch screens */
+@media (pointer: coarse) { #hostsKbHint { display: none; } }
+
+/* S-53: [ Undo │ ⓘ ] — one pill holding two buttons */
+.undo-pill { display: inline-flex; align-items: stretch; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; background: var(--surface); vertical-align: middle; }
+.undo-pill .undo-btn { background: none; border: 0; color: var(--text); font: inherit; font-size: 12.5px; padding: 3px 10px; min-height: 26px; cursor: pointer; }
+.undo-pill .undo-btn:hover { background: var(--surface-2, rgba(255,255,255,.06)); }
+.undo-pill .tip { margin: 0; border-left: 1px solid var(--border); border-radius: 0; padding: 0 8px; min-height: 26px; min-width: 30px; width: auto; height: auto; }
+.fold-ends { display: inline; margin: 0; padding: 0 0 0 4px; }
+@media (pointer: coarse) { .undo-pill .undo-btn, .undo-pill .tip { min-height: 44px; } .undo-pill .tip { min-width: 40px; } }

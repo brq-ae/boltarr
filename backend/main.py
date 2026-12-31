@@ -33,6 +33,8 @@ from .config import get_config, get_llm_config, get_notifications_config, get_te
 from . import config as _config_mod
 from . import runs_on
 from . import identity
+from . import fold
+from . import announce
 from . import notify
 from . import monitor
 from . import liveness
@@ -94,6 +96,7 @@ def startup():
         macs.seed_from_history(conn)  # v0.34.0: devices whose MAC flipped (Unraid vhost0) go quiet at once
         statuslook.untick_devices_once(conn)   # status page bundle: devices off the status page once
         conn.commit()
+    announce.recover_after_restart()  # S-57: a post caught mid-send is never resent (it may have arrived)
     security.drop_stale_reports()
     if fresh:
         with get_conn() as conn:
@@ -922,6 +925,91 @@ def subnet_ask_router(data: AskRouterIn):
         return identity.ask_router(data.model_dump())
     finally:
         _ask_lock.release()
+
+
+# ── S-53: fold a device's old address rows into its current row ──────────────
+class FoldReq(BaseModel):
+    ips:  list[str] = Field(default_factory=list, max_length=500)
+    mode: Literal["fold", "remove"] = "fold"
+
+
+@app.get("/api/folds")
+def folds_overview():
+    """The one-time question (and the Hosts note): every old address row, plain or not, the mode,
+    and whether it was already answered."""
+    with get_conn() as conn:
+        cands = fold.candidates(conn)
+        snooze = conn.execute("SELECT v FROM app_meta WHERE k='fold_snooze'").fetchone()
+        return {"asked": fold.asked(conn), "mode": fold.get_mode(conn), "candidates": cands,
+                "snoozed_until": snooze["v"] if snooze else None}
+
+
+@app.post("/api/folds")
+def folds_do(data: FoldReq):
+    """Answer the one-time question: fold (or remove) the ticked old rows. Each one is checked again
+    here (it must still be an old address that moved), so nothing else can be removed this way."""
+    done, skipped = [], []
+    with get_conn() as conn:
+        allowed = {c["ip"]: c["into"] for c in fold.candidates(conn)}
+        for ip in data.ips:
+            if ip not in allowed:
+                skipped.append({"ip": ip, "why": "not an old address of a device that moved"}); continue
+            try:
+                fold.fold(conn, ip, allowed[ip], "asked", data.mode); conn.commit(); done.append(ip)
+            except Exception as e:
+                conn.rollback(); skipped.append({"ip": ip, "why": str(e)[:200]})
+        conn.execute("INSERT OR REPLACE INTO app_meta (k, v) VALUES ('fold_asked', ?)", (datetime.now(timezone.utc).isoformat(timespec="seconds"),))
+        conn.execute("INSERT OR REPLACE INTO app_meta (k, v) VALUES ('old_addresses', ?)", (data.mode,))
+        conn.commit()
+    return {"done": done, "skipped": skipped}
+
+
+@app.post("/api/folds/not-now")
+def folds_not_now():
+    with get_conn() as conn:
+        until = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(timespec="seconds")
+        conn.execute("INSERT OR REPLACE INTO app_meta (k, v) VALUES ('fold_snooze', ?)", (until,))
+        conn.commit()
+    return {"snoozed_until": until}
+
+
+class FoldModeIn(BaseModel):
+    mode: Literal["fold", "remove"]
+
+
+@app.put("/api/folds/mode")
+def folds_mode(data: FoldModeIn):
+    """The lasting choice for the daily job: fold old addresses' history into the device, or just remove them."""
+    with get_conn() as conn:
+        conn.execute("INSERT OR REPLACE INTO app_meta (k, v) VALUES ('old_addresses', ?)", (data.mode,))
+        conn.commit()
+    return {"mode": data.mode}
+
+
+@app.post("/api/hosts/{ip}/fold")
+def host_fold(ip: str, data: FoldModeIn):
+    """The '↪ Fold into …' button on an old address row (also for rows holding your own things)."""
+    with get_conn() as conn:
+        c = next((x for x in fold.candidates(conn) if x["ip"] == ip), None)
+        if not c:
+            raise HTTPException(409, "This isn't an old address of a device that moved, so it can't be folded")
+        try:
+            log = fold.fold(conn, ip, c["into"], "button", data.mode); conn.commit()
+        except LookupError as e:
+            conn.rollback(); raise HTTPException(404, str(e))
+    return {"ok": True, "fold_id": log, "into": c["into"]}
+
+
+@app.post("/api/folds/{fold_id}/undo")
+def fold_undo(fold_id: int):
+    with get_conn() as conn:
+        try:
+            r = fold.unfold(conn, fold_id); conn.commit()
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+    return r
 
 
 @app.get("/api/subnets/summary")
@@ -2170,6 +2258,10 @@ def get_host(ip: str):
         host["also_seen_at"] = sorted(identity.also_seen(mv).get(host["ip"], []), key=_ip_sort_key)
         host["name_history"] = [dict(r) for r in conn.execute(
             "SELECT name, until, why FROM name_history WHERE host_id=? ORDER BY id DESC LIMIT 5", (host["id"],))]
+        host["folds"] = fold.folds_into(conn, host["id"])                                # S-53
+        if host["moved_to"]:                       # a moved row: what folding it would involve
+            c = next((x for x in fold.candidates(conn) if x["ip"] == host["ip"]), None)
+            host["fold_info"] = {"into": c["into"], "into_name": c["into_name"], "yours": c["yours"]} if c else None
         return host
 
 
@@ -2847,6 +2939,8 @@ class MaintWindowIn(BaseModel):
     service_ids: list[int] = []
     host_ids:    list[int] = []
     repeat:      Optional[MaintRepeatIn] = None
+    announce:      bool = False          # S-57: 📣 also announce to everyone in the channel
+    announce_text: str = Field("", max_length=500)   # what everyone sees (the title may be private notes)
 
 
 def _local_to_utc(text: str, what: str) -> datetime:
@@ -2986,10 +3080,112 @@ def add_maintenance_window(data: MaintWindowIn):
         _push_soon()
         return _maint_out(series_id=sid)
     title, note, starts, ends, svc, hosts = _check_window(data, active=False)
+    if data.announce:
+        _announce_ok({"service_ids": svc, "host_ids": hosts})
     wid = planned.save(None, title, note, starts, ends, svc, hosts)
+    _announce_window(wid, data, None)
     planned.tick()                # a window that starts now starts straight away
     _push_soon()
     return _maint_out(id=wid)
+
+
+# ── S-57: 📣 Announcements ───────────────────────────────────────────────────
+def _announce_ok(w: dict):
+    if not announce.is_on():
+        raise HTTPException(400, "Set up 📣 Announcements first (Settings → Status page)")
+    with get_conn() as conn:
+        why = announce.check_window(conn, w)
+    if why:
+        raise HTTPException(400, why)
+
+
+def _announce_window(wid: int, data, before: dict | None):
+    with get_conn() as conn:
+        w = planned.get(conn, wid)
+        if not w:
+            return
+        was = bool(before and before.get("announce"))
+        conn.execute("UPDATE maintenance_windows SET announce=?, announce_text=?, announced_at=COALESCE(announced_at, ?) WHERE id=?",
+                     (1 if data.announce else 0, (data.announce_text or "").strip() or None,
+                      datetime.now(timezone.utc).isoformat(timespec="seconds") if data.announce and not was else None, wid))
+        w = planned.get(conn, wid)
+        announce.window_saved(conn, w, before)
+        conn.commit()
+        announce.flush_soon()
+
+
+class AnnounceSettingsIn(BaseModel):
+    enabled: bool = False
+    channel_id: str = Field("", max_length=64)
+    channel_name: str = Field("", max_length=100)
+
+
+class AnnouncePostIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=3500)
+
+
+@app.get("/api/announcements")
+def announcements_get():
+    from .config import get_telegram_config
+    with get_conn() as conn:
+        return {**announce.settings(conn), "bot_ready": bool(get_telegram_config().get("token")), "recent": announce.recent(conn)}
+
+
+@app.put("/api/announcements")
+def announcements_put(data: AnnounceSettingsIn):
+    try:
+        return announce.save_settings(data.enabled, data.channel_id, data.channel_name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/announcements/find")
+def announcements_find():
+    ok, res = announce.find_channel()
+    if not ok:
+        raise HTTPException(400, res)
+    return res
+
+
+@app.post("/api/announcements/check")
+def announcements_check():
+    ok, msg = announce.check()
+    return {"ok": ok, "message": msg}
+
+
+@app.post("/api/announcements/post")
+def announcements_post(data: AnnouncePostIn):
+    if not announce.is_on():
+        raise HTTPException(400, "Set up 📣 Announcements first")
+    with get_conn() as conn:
+        announce.post_text(conn, data.text); conn.commit()
+    announce.flush_soon()
+    return {"queued": True}
+
+
+@app.post("/api/announcements/test")
+def announcements_test():
+    if not announce.is_on():
+        raise HTTPException(400, "Set up 📣 Announcements first")
+    with get_conn() as conn:
+        announce._queue(conn, f"test:{datetime.now(timezone.utc).isoformat()}", "test",
+                        "🧪 Test from Boltarr: announcements to this channel work. You can delete this.")
+        conn.commit()
+    announce.flush()
+    return {"queued": True}
+
+
+@app.post("/api/maintenance-windows/{wid}/announce-back")
+def announce_back(wid: int):
+    """'Post “all back”' for an announced window (when Boltarr can't tell by itself that it's back)."""
+    with get_conn() as conn:
+        w = planned.get(conn, wid)
+        if not w or not w.get("announce"):
+            raise HTTPException(404, "This maintenance wasn't announced")
+        announce._queue(conn, f"win-{wid}:back", "back", announce.window_text(conn, w, "back"), ref=wid)
+        conn.commit()
+    announce.flush()
+    return {"queued": True}
 
 
 @app.put("/api/maintenance-series/{sid}")
@@ -3045,7 +3241,10 @@ def edit_maintenance_window(wid: int, data: MaintWindowIn):
     if w["state"] == "done":
         raise HTTPException(400, "This maintenance is over")
     title, note, starts, ends, svc, hosts = _check_window(data, active=w["state"] == "active")
+    if data.announce:
+        _announce_ok({"service_ids": svc, "host_ids": hosts})
     planned.save(wid, title, note, starts, ends, svc, hosts)
+    _announce_window(wid, data, w)
     planned.tick()
     _push_soon()
     return _maint_out()
@@ -3061,6 +3260,11 @@ def end_maintenance_window(wid: int):
 
 @app.delete("/api/maintenance-windows/{wid}")
 def delete_maintenance_window(wid: int):
+    with get_conn() as conn:                       # S-57: an announced window says it's cancelled
+        w = planned.get(conn, wid)
+        if w:
+            announce.window_cancelled(conn, w); conn.commit()
+            announce.flush_soon()
     if not planned.delete(wid):
         raise HTTPException(404, "Maintenance not found")
     _push_soon()
@@ -3084,6 +3288,7 @@ class NoticeIn(BaseModel):
     kind: str = "info"
     starts: Optional[str] = None     # "YYYY-MM-DDTHH:MM" in Boltarr's timezone
     ends: Optional[str] = None
+    announce: bool = False           # S-57: 📣 also announce it to everyone in the channel
 
 
 class NoteIn(BaseModel):
@@ -3165,17 +3370,31 @@ def statuspage_notices():
 
 @app.post("/api/statuspage/notices", status_code=201)
 def statuspage_notice_add(data: NoticeIn):
-    nid = statuslook.save_notice(None, _notice_in(data))
+    n = _notice_in(data)
+    if data.announce and not announce.is_on():
+        raise HTTPException(400, "Set up 📣 Announcements first (Settings → Status page)")
+    nid = statuslook.save_notice(None, n)
+    if data.announce:
+        with get_conn() as conn:
+            announce.notice_saved(conn, nid, n); conn.commit()
+        announce.flush_soon()
     _push_soon()
     return {"id": nid, "notices": [_notice_out(n) for n in statuslook.list_notices()]}
 
 
 @app.put("/api/statuspage/notices/{nid}")
 def statuspage_notice_edit(nid: int, data: NoticeIn):
+    n = _notice_in(data)
+    if data.announce and not announce.is_on():
+        raise HTTPException(400, "Set up 📣 Announcements first (Settings → Status page)")
     try:
-        statuslook.save_notice(nid, _notice_in(data))
+        statuslook.save_notice(nid, n)
     except KeyError:
         raise HTTPException(404, "Notice not found")
+    if data.announce:
+        with get_conn() as conn:
+            announce.notice_saved(conn, nid, n); conn.commit()
+        announce.flush_soon()
     _push_soon()
     return {"notices": [_notice_out(n) for n in statuslook.list_notices()]}
 

@@ -178,6 +178,7 @@
           </div>
         </div>
         <div id="hosts-panel-list" class="hosts-sub">
+        <div id="foldNote" hidden></div>
         <div class="table-toolbar">
           <input type="text" class="search-input" id="tableFilter" aria-label="Filter devices" placeholder="Filter by IP, hostname, service…">
           <select id="classFilter" aria-label="Show which addresses" class="search-input" style="max-width:150px;flex-shrink:0">
@@ -219,7 +220,7 @@
           <button class="btn btn-primary" style="font-size:11px;padding:5px 11px" data-click="openAddHost">+ Add Host</button>
         </div>
         <div class="table-wrap">
-          <div id="hostsKbHint" class="kb-hint note" hidden>↑↓ move · Enter open · Space tick (Shift+↑↓ for several, Esc clears) · F2 or E rename</div>
+          <div id="hostsKbHint" class="kb-hint note"><span class="kb-l">Press L to jump to the list · </span>↑↓ move · Enter open · Space tick (Shift+↑↓ for several, Esc clears) · F2 or E rename</div>
           <div id="hostsLive" class="sr-only" aria-live="polite"></div>
           <table id="hostsTable">
             <thead>
@@ -609,7 +610,7 @@
           <section class="set-card" data-nosave>
             <h3 class="set-card-title">⌨ Keyboard</h3>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
-              <input type="checkbox" id="setSlashSearch" data-change="setSlashSearch" checked> Press / to search<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About the / key" data-tip-text="Turn it off if you use voice control or a keyboard where / is easy to hit by accident. Ctrl+K (⌘K on a Mac) always opens search."></button>
+              <input type="checkbox" id="setSlashSearch" data-change="setSlashSearch" checked> One-key shortcuts: / to search, L to jump to the list<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About one-key shortcuts" data-tip-text="Turn them off if you use voice control or a keyboard where a single key is easy to hit by accident. Ctrl+K (⌘K on a Mac) always opens search."></button>
             </label>
             <p class="note" style="margin:0">Saved on this browser only.</p>
           </section>
@@ -656,6 +657,7 @@
 
           <section class="set-card" id="setTgCard">
             <h3 class="set-card-title">✈️ Where alerts go (Telegram)</h3>
+            <p class="note" style="margin:0"><b>Alerts: only you.</b> To tell other people about planned work, use 📣 Announcements (Settings → Status page), which posts to a separate channel.</p>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
               <input type="checkbox" id="setTgEnabled"> Enabled
             </label>
@@ -836,6 +838,18 @@
               <span class="note" style="margin:0">days</span>
             </div>
           </section>
+
+          <section class="set-card" id="setFoldCard" data-lvl="i" data-nosave>
+            <h3 class="set-card-title">↪ Old addresses of devices that moved<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About old addresses" data-tip-text="A phone or tablet that gets a new address leaves its old address row behind. Once a day Boltarr tidies the ones that are clearly the same device and hold nothing you typed; rows with your names or notes wait for you."></button></h3>
+            <div class="form-row" style="flex-wrap:wrap;gap:8px">
+              <label for="setFoldMode">Old addresses</label>
+              <select id="setFoldMode" data-change="saveFoldMode" style="max-width:320px">
+                <option value="fold">Fold their history into the device</option>
+                <option value="remove">Just remove them (start fresh)</option>
+              </select>
+            </div>
+            <p class="note" style="margin:0">Saved straight away. Every fold or removal can be undone for 90 days from the device's panel.</p>
+          </section>
         </div>
 
         <!-- ── Status page ── -->
@@ -943,10 +957,39 @@
                 <label><span>Show from <span class="note">(optional)</span></span> <input id="spNoticeStarts" type="datetime-local"></label>
                 <label><span>Until <span class="note">(optional — empty keeps it up)</span></span> <input id="spNoticeEnds" type="datetime-local"></label>
               </div>
+              <label class="ann-tick" id="spNoticeAnnRow" hidden><input type="checkbox" id="spNoticeAnnounce"> <span aria-hidden="true">📣</span> Also announce this to everyone in the channel</label>
               <div class="sp-actions">
                 <button class="btn btn-primary" data-click="spSaveNotice" id="spNoticeSaveBtn">Add notice</button>
                 <button class="btn-ghost" data-click="spCancelNotice" id="spNoticeCancel" hidden>Cancel</button>
               </div>
+            </div>
+          </section>
+
+          <section class="set-card" id="annCard" data-nosave>
+            <h3 class="set-card-title"><span aria-hidden="true">📣</span> Announcements: sent to everyone in your channel<button type="button" class="tip" data-click="tip" aria-expanded="false" aria-label="About Announcements" data-tip-text="Announcements go to everyone who joined your channel (friends, family, housemates, whoever you invited). They are not your private Alerts, so never put passwords, addresses or anything personal in them."></button></h3>
+            <p class="note" style="margin:0">Destination: a Telegram <b>channel</b> (members can't see each other; only you and Boltarr post). Boltarr never posts outages by itself.</p>
+            <div id="annNoBot" class="note warn" hidden>Set up your Telegram bot first: <a href="#" data-click="homeOpenAlerts">Settings → Alerts → Telegram</a>. Announcements use the same bot, in a separate channel.</div>
+            <ol class="ann-steps" id="annSteps">
+              <li>In Telegram, create a <b>channel</b> and make it private (don't link a discussion group).</li>
+              <li>Add your Boltarr bot to it as an <b>admin who can post</b>.</li>
+              <li><button type="button" class="btn btn-sm" data-click="annFind">🔎 Find my channel</button> <span id="annFound" class="note" aria-live="polite"></span></li>
+            </ol>
+            <div class="form-row" style="flex-wrap:wrap;gap:8px">
+              <label for="annChannel">Channel</label>
+              <input type="text" id="annChannel" class="mono" placeholder="-100… or @name" style="max-width:220px">
+              <label class="form-check"><input type="checkbox" id="annEnabled"> On</label>
+              <button type="button" class="btn btn-sm btn-primary" data-click="annSave">Save</button>
+              <button type="button" class="btn btn-sm" data-click="annCheck">Check</button>
+              <button type="button" class="btn btn-sm" data-click="annTest">Send a silent test post</button>
+            </div>
+            <p class="note" id="annStatus" aria-live="polite" style="margin:0"></p>
+            <div id="annPostBox" hidden>
+              <label for="annText" class="settings-sub" style="display:block">Post announcement</label>
+              <textarea id="annText" rows="2" maxlength="3500" data-input="annTextPreview" placeholder="e.g. Plex is down, I'm on it"></textarea>
+              <p class="note" style="margin:4px 0 0">Everyone in the channel will see:</p>
+              <pre class="ann-preview" id="annTextPreview" aria-live="polite"></pre>
+              <button type="button" class="btn btn-sm btn-primary" data-click="annPost">Post announcement</button>
+              <details class="ann-recent"><summary>Recent posts</summary><ul id="annRecent"></ul></details>
             </div>
           </section>
 
@@ -1612,6 +1655,20 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="foldModal">
+  <div class="modal" style="width:560px" role="dialog" aria-modal="true" aria-labelledby="foldTitle">
+    <div class="modal-title" id="foldTitle">Tidy old addresses</div>
+    <p class="note" style="margin:0 0 8px">These are addresses that devices moved away from (same network card, now somewhere else). Each is hidden from Hosts already; tidying removes the leftover row so the next device that gets that address starts clean.</p>
+    <fieldset class="fold-mode"><legend>What happens to their history</legend>
+      <label><input type="radio" name="foldMode" value="fold" checked> Fold it into the device (its earlier names, outages and your notes move across)</label>
+      <label><input type="radio" name="foldMode" value="remove"> Start fresh: remove them and their history (your devices themselves aren't touched)</label>
+    </fieldset>
+    <div id="foldRows" class="fold-list"></div>
+    <p class="note" style="margin:8px 0 0">Every one can be undone for 90 days from the device's panel. After this, Boltarr does the same once a day for rows that are clearly the same device and hold nothing you typed.</p>
+    <div class="modal-actions"><button class="btn" data-click="foldNotNow">Not now</button><button class="btn" data-click="closeFoldModal">Cancel</button><button class="btn btn-primary" id="foldGoBtn" data-click="foldGo">Tidy the ticked ones</button></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="oldLinksModal">
   <div class="modal" style="width:480px" role="dialog" aria-modal="true" aria-labelledby="oldLinksTitle">
     <div class="modal-title" id="oldLinksTitle">Draw these containers and VMs inside their machine?</div>
@@ -1995,6 +2052,16 @@
       <div class="form-2col">
         <div class="form-row"><label for="maintStarts">Starts</label><input type="datetime-local" id="maintStarts"></div>
         <div class="form-row"><label for="maintEnds">Ends</label><input type="datetime-local" id="maintEnds"></div>
+      </div>
+      <div class="ann-box" id="maintAnnBox" hidden>
+        <label class="ann-tick"><input type="checkbox" id="maintAnnounce" data-change="annMaintPreview"> <span aria-hidden="true">📣</span> Also announce this to everyone in the channel</label>
+        <div id="maintAnnMore" hidden>
+          <div class="form-row"><label for="maintAnnText">What everyone sees</label>
+            <input type="text" id="maintAnnText" maxlength="500" data-input="annMaintPreview" placeholder="e.g. Power cut: Plex and the cameras will be off"></div>
+          <p class="note" style="margin:0">Everyone in the channel will see:</p>
+          <pre class="ann-preview" id="maintAnnPreview" aria-live="polite"></pre>
+          <p class="note" style="margin:0">A reminder goes the evening before at 19:00, and “All back” once the services answer again. Not for repeating maintenance.</p>
+        </div>
       </div>
       <details class="maint-repeat" id="maintRepeatBox">
         <summary>Repeats: <b id="maintRepeatSummary">never</b></summary>
@@ -2460,6 +2527,7 @@
 <script src="/js/app/subnets.js"></script>
 <script src="/js/app/settings.js"></script>
 <script src="/js/app/statuspage.js"></script>
+<script src="/js/app/announce.js"></script>
 <script src="/js/app/home.js"></script>
 <script src="/js/app/ssh.js"></script>
 <script src="/js/app/welcome.js"></script>

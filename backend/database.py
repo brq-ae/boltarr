@@ -429,6 +429,41 @@ def init_db(path=None):
             "ALTER TABLE subnets ADD COLUMN dhcp_lease_s INTEGER",
             "ALTER TABLE subnets ADD COLUMN dhcp_lease_src TEXT",      # typed | detected
             "ALTER TABLE subnets ADD COLUMN dhcp_lease_at TEXT",
+            # S-53: folding a device's old address rows into its current row, with a 90-day undo
+            """CREATE TABLE IF NOT EXISTS fold_log (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                folded_at    TEXT NOT NULL,
+                old_ip       TEXT NOT NULL,
+                old_host_id  INTEGER NOT NULL,
+                into_host_id INTEGER,
+                how          TEXT NOT NULL,
+                mode         TEXT NOT NULL,
+                snapshot     TEXT NOT NULL,
+                undone_at    TEXT
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_fold_log_into ON fold_log(into_host_id)",
+            "ALTER TABLE host_events ADD COLUMN folded_from INTEGER",
+            "ALTER TABLE name_history ADD COLUMN folded_from INTEGER",
+            # S-57: 📣 Announcements to everyone in the owner's Telegram channel (announce.py)
+            """CREATE TABLE IF NOT EXISTS announce_outbox (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                key         TEXT NOT NULL UNIQUE,
+                kind        TEXT NOT NULL,
+                text        TEXT NOT NULL,
+                due_at      TEXT NOT NULL,
+                state       TEXT NOT NULL DEFAULT 'pending',
+                ref_window  INTEGER,
+                edit_of     INTEGER,
+                tg_msg_id   INTEGER,
+                tries       INTEGER NOT NULL DEFAULT 0,
+                last_error  TEXT,
+                created_at  TEXT NOT NULL,
+                sent_at     TEXT
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_announce_due ON announce_outbox(state, due_at)",
+            "ALTER TABLE maintenance_windows ADD COLUMN announce INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE maintenance_windows ADD COLUMN announce_text TEXT",
+            "ALTER TABLE maintenance_windows ADD COLUMN announced_at TEXT",
             # Bundle 3 (R-24): repeating maintenance. The rule lives here; tick() keeps real
             # maintenance_windows rows for the next 35 days (series_id + occurrence_date).
             """CREATE TABLE IF NOT EXISTS maintenance_series (

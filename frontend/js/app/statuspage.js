@@ -322,6 +322,7 @@ function spEditNotice(id) {
 function spCancelNotice() {
   spEditingNotice = null;
   ["spNoticeTitle", "spNoticeBody", "spNoticeStarts", "spNoticeEnds"].forEach(i => { document.getElementById(i).value = ""; });
+  const ann = document.getElementById("spNoticeAnnounce"); if (ann) ann.checked = false;   // off by default, every time
   document.getElementById("spNoticeKind").value = "info";
   document.getElementById("spNoticeSaveBtn").textContent = "Add notice";
   document.getElementById("spNoticeCancel").hidden = true;
@@ -329,7 +330,8 @@ function spCancelNotice() {
 async function spSaveNotice() {
   const $ = i => document.getElementById(i);
   const body = { title: $("spNoticeTitle").value, body: $("spNoticeBody").value, kind: $("spNoticeKind").value,
-                 starts: $("spNoticeStarts").value || null, ends: $("spNoticeEnds").value || null };
+                 starts: $("spNoticeStarts").value || null, ends: $("spNoticeEnds").value || null,
+                 announce: !!$("spNoticeAnnounce")?.checked };          // S-57
   try {
     const r = spEditingNotice ? await api("PUT", `/api/statuspage/notices/${spEditingNotice}`, body)
                               : await api("POST", "/api/statuspage/notices", body);

@@ -241,6 +241,8 @@ async function loadSettings() {
     document.getElementById("setLvOfflineAfter").value = lv.offline_after ?? 3;
 
     await loadNewPerNet();                                               // F-49
+    window.loadFoldMode?.();                                             // S-53
+    window.loadAnnouncements?.();                                        // S-57
     const ca = change_alerts || {};
     document.getElementById("setCaEnabled").checked          = !!ca.enabled;
     document.getElementById("setCaScope").value              = ca.scope || "static";
@@ -899,6 +901,7 @@ async function loadMonitorHealth() {
 function setSlashSearch() {
   const on = !!this.checked;
   try { localStorage.setItem("boltarr.slashSearch", on ? "on" : "off"); } catch (_) {}
+  document.querySelectorAll(".kb-l").forEach(x => { x.hidden = !on; });   // the hint only offers L when it works
   const k = document.querySelector(".gs-kbd"); if (k) k.hidden = !on;
 }
 function _syncSlashBox() {

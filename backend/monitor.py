@@ -638,8 +638,9 @@ def _compute_outages(evs: list[dict], window_seconds: int, limit: int, now: date
 
 def _anchor_status(conn, table: str, key_col: str, key, start: float) -> str | None:
     start_iso = datetime.fromtimestamp(start, timezone.utc).isoformat(timespec="seconds")
+    own = " AND folded_from IS NULL" if table == "host_events" else ""     # S-53: not an old address's history
     row = conn.execute(
-        f"SELECT status FROM {table} WHERE {key_col}=? AND ts < ? ORDER BY ts DESC LIMIT 1",
+        f"SELECT status FROM {table} WHERE {key_col}=?{own} AND ts < ? ORDER BY ts DESC LIMIT 1",
         (key, start_iso)).fetchone()
     return row["status"] if row else None
 
@@ -700,15 +701,17 @@ def reset_all_uptime() -> dict:
 
 # ── Host uptime (same engine, fed by liveness host_events) ────────────────────
 
-def _host_events(conn, host_id: int):
+def _host_events(conn, host_id: int, own_only: bool = False):
+    """own_only (uptime %): leave out outage history folded in from an old address (S-53)."""
     return [dict(r) for r in conn.execute(
-        "SELECT status, ts FROM host_events WHERE host_id=? ORDER BY ts", (host_id,)).fetchall()]
+        "SELECT status, ts FROM host_events WHERE host_id=?" + (" AND folded_from IS NULL" if own_only else "") + " ORDER BY ts",
+        (host_id,)).fetchall()]
 
 
 def host_uptime(host_id: int, window_seconds: int, now: datetime | None = None) -> dict | None:
     now = now or _now_dt()
     with get_conn() as conn:
-        evs = _host_events(conn, host_id)
+        evs = _host_events(conn, host_id, own_only=True)
         anchor = _anchor_status(conn, "host_events", "host_id", host_id, now.timestamp() - window_seconds)
     return _compute_uptime(evs, anchor, window_seconds, now)
 
@@ -1162,6 +1165,14 @@ def _loop() -> None:
                 except Exception as e:
                     from . import problems
                     problems.note("monitor", "keys", "The API key expiry check failed", str(e))
+                # S-57: 📣 Announcements due now (its own queue and Problems entry, never the alerts path)
+                try:
+                    from . import announce
+                    announce.flush()
+                except Exception as e:
+                    from . import problems
+                    problems.note("announce", "send", "Announcements aren't going out. People in your channel aren't getting updates.",
+                                  str(e), key="announce:send", big=True)
                 # Held-back alerts (quiet hours, failed sends) go out as one summary.
                 try:
                     flush_queue()
@@ -1206,6 +1217,15 @@ def _loop() -> None:
                         problems.prune()
                     except Exception:
                         pass
+                    try:                       # S-53: fold old address rows (after the owner's one-time answer)
+                        from . import fold, problems
+                        from .database import get_conn as _gc
+                        with _gc() as fc:
+                            fold.daily(fc)
+                        problems.resolve("fold", "daily")
+                    except Exception as e:
+                        from . import problems
+                        problems.note("fold", "daily", "Old addresses couldn't be folded today", str(e))
                     last_prune = _now_dt().timestamp()
             from . import problems
             problems.resolve("monitor", "round")

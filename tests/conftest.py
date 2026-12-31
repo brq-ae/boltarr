@@ -56,3 +56,11 @@ def _no_real_dhcp(monkeypatch):
     test sets identity._dhcp_discover itself."""
     from backend import identity
     monkeypatch.setattr(identity, "_dhcp_discover", lambda: "")
+
+
+@pytest.fixture(autouse=True)
+def _no_background_announcements(monkeypatch):
+    """S-57: saving queues a post and sends it in a background thread; tests send explicitly
+    (announce.flush()) so they never race that thread."""
+    from backend import announce
+    monkeypatch.setattr(announce, "flush_soon", lambda: None)

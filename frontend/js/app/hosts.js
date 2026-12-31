@@ -841,8 +841,8 @@ document.addEventListener("focusin", e => {
   if (tr && e.target === tr) _hostRowFocusIp = _ipOf(tr);
   if (inList) _hostKbActive = true;
   else if (!e.target.closest?.("#hostDetail, .modal-overlay, .toast")) _hostKbActive = false;
-  const hint = document.getElementById("hostsKbHint");
-  if (hint) hint.hidden = !inList;
+  // (the keyboard hint is always shown now: showing it on focus moved the table under the mouse,
+  //  so the first click on a row didn't open it — owner 2026-12-29)
 });
 
 // Closing the device panel opened with Enter brings you back to that row
@@ -1082,3 +1082,74 @@ function _rowClose(saved, leftRow = false) {
 window.addEventListener("beforeunload", e => {
   if (_rowEdit && Object.keys(_rowChanges()).length) { e.preventDefault(); e.returnValue = ""; }
 });
+
+
+// ── S-53: the one-time question about old addresses (debate 2026-12-29 + owner) ──
+let _foldCands = [];
+async function loadFoldNote() {
+  const box = document.getElementById("foldNote"); if (!box) return;
+  let r; try { r = await api("GET", "/api/folds"); } catch (_) { box.hidden = true; return; }
+  _foldCands = r.candidates || [];
+  const snoozed = r.snoozed_until && new Date(r.snoozed_until) > new Date();
+  if (r.asked || snoozed || !_foldCands.length) { box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+  box.innerHTML = `<div class="note fold-banner" role="status"><span><b>${_foldCands.length} old address${_foldCands.length === 1 ? "" : "es"}</b> belong${_foldCands.length === 1 ? "s" : ""} to devices that moved. Tidy them up?</span>
+    <button type="button" class="btn btn-sm btn-primary" data-click="openFoldModal">Review…</button></div>`;
+}
+function openFoldModal() {
+  const rows = _foldCands.map(c => `<label class="fold-row"><input type="checkbox" value="${escHtml(c.ip)}"${c.yours.length ? "" : " checked"}>
+      <span><span class="mono">${escHtml(c.ip)}</span> → ${escHtml(c.into_name)} <span class="mono">${escHtml(c.into)}</span>
+      ${c.yours.length ? `<span class="fold-yours">holds ${escHtml(c.yours.join(", "))}</span>` : ""}</span></label>`).join("");
+  document.getElementById("foldRows").innerHTML = rows || `<p class="note">Nothing to tidy.</p>`;
+  dialogOpen(document.getElementById("foldModal"), document.getElementById("foldGoBtn"));
+}
+function closeFoldModal() { dialogClose(document.getElementById("foldModal")); }
+async function foldGo() {
+  const ips = [...document.querySelectorAll("#foldRows input:checked")].map(x => x.value);
+  const mode = document.querySelector('input[name="foldMode"]:checked')?.value || "fold";
+  if (!ips.length) return showToast("Tick at least one, or press Not now.");
+  let r; try { r = await api("POST", "/api/folds", { ips, mode }); } catch (e) { return tell("Couldn't tidy them", e.message); }
+  closeFoldModal();
+  showToast(`${r.done.length} old address${r.done.length === 1 ? "" : "es"} ${mode === "fold" ? "folded into their devices" : "removed"}` + (r.skipped.length ? ` · ${r.skipped.length} skipped` : ""), 8000);
+  await refreshAfterSave(async () => { await _afterDeviceGone(); await loadFoldNote(); });
+}
+async function foldNotNow() {
+  try { await api("POST", "/api/folds/not-now"); } catch (_) {}
+  closeFoldModal(); loadFoldNote();
+  showToast("OK. Boltarr will ask again in 30 days.");
+}
+async function saveFoldMode() {
+  const v = document.getElementById("setFoldMode").value;
+  try { await api("PUT", "/api/folds/mode", { mode: v }); showToast(v === "fold" ? "Old addresses: their history will be folded into the device" : "Old addresses: removed without their history"); }
+  catch (e) { tell("Not saved", e.message); }
+}
+async function loadFoldMode() {
+  const el = document.getElementById("setFoldMode"); if (!el) return;
+  try { el.value = (await api("GET", "/api/folds")).mode || "fold"; } catch (_) {}
+}
+registerActions({ openFoldModal, closeFoldModal, foldGo, foldNotNow, saveFoldMode });
+
+
+// L = jump to the list (owner idea 2026-12-29): focus the row you were last on, else the first.
+// A one-key shortcut, so it never fires while typing, and it follows the same on/off setting as /
+// (Settings → General → Keyboard; WCAG 2.1.4).
+function _oneKeyOn() { try { return localStorage.getItem("boltarr.slashSearch") !== "off"; } catch (_) { return true; } }
+function hostsJumpToList() {
+  const rows = _hostRows(); if (!rows.length) return false;
+  _hostKbActive = true;
+  const cur = rows.find(r => _ipOf(r) === _hostRowFocusIp) || rows[0];
+  rows.forEach(r => { r.tabIndex = r === cur ? 0 : -1; });
+  cur.focus({ preventScroll: false });
+  _hostRowFocusIp = _ipOf(cur);
+  return true;
+}
+document.addEventListener("keydown", e => {
+  if (e.key !== "l" && e.key !== "L") return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || !_oneKeyOn()) return;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  if (!document.getElementById("panel-hosts")?.classList.contains("active") || document.querySelector(".modal-overlay.open")) return;
+  if (document.getElementById("hosts-panel-list")?.hidden || currentHostsTab !== "list") return;
+  if (hostsJumpToList()) e.preventDefault();
+});
+if (!_oneKeyOn()) document.querySelectorAll(".kb-l").forEach(x => { x.hidden = true; });

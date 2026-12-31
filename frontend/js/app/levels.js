@@ -484,6 +484,7 @@ const LEVEL_FEATURES = [
   // Settings
   { name: "Short device names", words: "names domain full hostname long lan", at: "#setNamesCard", go: () => _goSetting("#setNamesCard") },
   { name: "DHCP lease time", words: "dhcp lease time router ask how long address", at: "#subnetLeaseRow", go: () => { setTab("subnets"); openAddSubnet(); } },
+  { name: "Old addresses of devices that moved", words: "fold tidy old addresses moved start fresh remove history", at: "#setFoldCard", go: () => _goSetting("#setFoldCard") },
   { name: "IP History settings", words: "dhcp leases keep days", at: "#setIphCard", go: () => _goSetting("#setIphCard") },
   { name: "Login service in front", words: "proxy authelia authentik sso trusted", at: "#loginProxyPart", go: () => _goSetting("#loginProxyPart") },
   { name: "Allowed dashboards", words: "frame embed iframe homepage dashboard", at: "#setSecuritySection", go: () => _goSetting("#setSecuritySection") },

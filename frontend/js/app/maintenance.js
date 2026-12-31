@@ -173,6 +173,8 @@ async function _maintOpenForm(w, sr = null, everyTime = false, preset = null) {
   const src = everyTime && sr ? sr : w;
   document.getElementById("maintTitle").value = src ? src.title : "";
   document.getElementById("maintNote").value = src ? src.note : "";
+  if (window.loadAnnouncements && !window._annLoaded) { await loadAnnouncements(); window._annLoaded = true; }
+  window.annMaintFill?.(w, inSeries);                                 // S-57: 📣 announce (off by default)
   const start = Math.ceil(Date.now() / 3600000) * 3600000;           // the next full hour
   document.getElementById("maintStarts").value = w ? w.starts_local : _maintLocalIn((start - Date.now()) / 60000);
   document.getElementById("maintEnds").value = w ? w.ends_local : _maintLocalIn((start - Date.now()) / 60000 + 60);
@@ -289,6 +291,8 @@ async function maintSave() {
     ends: document.getElementById("maintEnds").value,
     host_ids: [...maintPicked.host],
     service_ids: [...maintPicked.svc],
+    announce: !!document.getElementById("maintAnnounce")?.checked,               // S-57
+    announce_text: document.getElementById("maintAnnText")?.value || "",
   };
   const scope = document.getElementById("maintScope");
   const everyTime = maintEditingSeries && (scope.hidden ? !maintEditing : scope.querySelector('input[value="all"]').checked);

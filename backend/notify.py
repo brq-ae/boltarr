@@ -6,6 +6,7 @@ got it. Config (server, topic, token, bot token, chat ID) comes from
 data/config.yaml via config.py — nothing is hardcoded here.
 """
 import html
+import os
 import re
 import threading
 import time
@@ -25,7 +26,7 @@ _tg_health = {"last_ok": None, "last_error": None, "last_error_at": None}   # Te
 _fail_mono = 0.0       # ntfy
 _tg_fail_mono = 0.0    # Telegram
 
-TELEGRAM_API = "https://api.telegram.org"
+TELEGRAM_API = os.environ.get("BOLTARR_TELEGRAM_API", "https://api.telegram.org")   # override: demo/test only
 _TG_MAX = 4096         # Telegram's limit for one message
 
 # ntfy shows these tags as emoji; Telegram gets the same emoji in front of the title

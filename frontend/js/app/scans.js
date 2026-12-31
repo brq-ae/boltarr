@@ -34,6 +34,7 @@ const _CHANGE_META = {
       ? `A new device took over this address (the lease of ${escHtml(e.old_value)} ran out)`   // S-55
       : "New host discovered") +
     (e.new_value ? ` — open ports ${escHtml(String(e.new_value).split(",").join(", "))}` : "") },
+  address_folded:   { icon: "↪", cls: "chg-id",     text: e => e.new_value ? `Old address tidied into ${escHtml(e.new_value)} (the same device moved there). Changes below this line belong to that device; a device that gets this address next starts fresh.` : "Old address removed (start fresh). Changes below this line belong to the earlier device." },
   address_reused:   { icon: "⇄", cls: "chg-id",     text: e => `Address now used by ${escHtml(e.new_value||"?")}, a device seen before (the lease of ${escHtml(e.old_value||"?")} ran out) — the name and notes here may belong to the earlier device` },
   port_opened:      { icon: "▲", cls: "chg-open",   text: e => `Port ${escHtml(e.port)} opened` },
   port_closed:      { icon: "▼", cls: "chg-closed", text: e => `Port ${escHtml(e.port)} closed` },
