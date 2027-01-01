@@ -5,12 +5,119 @@
 
 let sshKeys = [];
 let sshKeyVisible = new Set();
+let sshOverview = { keys: [], deleted: [], found: [] };   // S-58: where each key is (GET /api/ssh-overview)
+const _sshWhereOpen = new Set();                            // key lists unfolded past 5
 
 async function loadSshKeys() {
-  sshKeys = await api("GET", "/api/ssh-keys");
+  const [keys, over] = await Promise.all([api("GET", "/api/ssh-keys"), api("GET", "/api/ssh-overview").catch(() => null)]);
+  sshKeys = Array.isArray(keys) ? keys : [];
+  sshOverview = _sshOver(over);
   levelInUse("sshkeys", sshKeys.length > 0);
   renderSshKeys();
-  renderSshFound(await api("GET", "/api/ssh-found").catch(() => []));
+  renderSshFound(sshOverview.found || []);
+}
+
+function _sshOver(o) {               // a missing or odd answer is an empty page, never an error
+  const list = x => (Array.isArray(x) ? x : []);
+  o = o && typeof o === "object" && !Array.isArray(o) ? o : {};
+  return { keys: list(o.keys).map(k => ({ ...k, devices: list(k.devices), same_as: list(k.same_as) })),
+           deleted: list(o.deleted).map(k => ({ ...k, devices: list(k.devices) })), found: list(o.found) };
+}
+
+// S-58: one key on one device + user, in words (never colour alone, never a bare ✓: it's what the
+// device last reported, not checked now)
+function _sshWhereTags(d) {
+  const t = [], tag = (w, warn) => `<span class="ssh-tag${warn ? " warn" : ""}">${w}</span>`;
+  if (d.gone) t.push(tag("address no longer a device", 1));
+  if (d.state === "reported") t.push(tag(`reported ${escHtml(shortDay(d.date))}`));
+  if (d.state === "hand") t.push(tag(`added by hand, seen ${escHtml(shortDay(d.date))}`));
+  if (d.state === "planned") t.push(tag("planned, command not run yet", 1));
+  if (d.state === "removing") t.push(tag("removed on the next run", 1));
+  if (d.waiting) t.push(tag("waiting for the device's report", 1));
+  if (d.old) t.push(tag("old report", 1));
+  if (d.count_off) t.push(tag("count didn't match", 1));
+  if (d.other_sender) t.push(tag("reported from another address", 1));
+  if (d.changing) t.push(tag("address can change", 1));
+  return t.join(" ");
+}
+
+function _sshWhereHtml(id, devices) {
+  if (!devices.length) return `<p class="ssh-where-none">Not on any device yet.</p>`;
+  const n = new Set(devices.map(d => d.ip)).size;
+  const open = _sshWhereOpen.has(id), show = open ? devices : devices.slice(0, 5);
+  const li = d => {
+    const name = _sshDevice(d.ip, d.label);
+    const dev = d.gone ? `<span class="ssh-where-dev mono">${escHtml(name)}</span>`
+      : `<button type="button" class="ssh-where-dev" data-click="openFoundDevice" data-args="${dargs(d.ip)}" aria-label="${escHtml(`Open ${name}'s SSH tab (user ${d.user})`)}">${escHtml(name)}</button>`;
+    // "removed on the next run": don't wait for your next deployment there, run it now
+    const cmd = d.state === "removing" && !d.gone
+      ? ` <button type="button" class="btn btn-sm" data-click="sshWhereCopy" data-args="${dargs(d.ip, d.user)}" aria-label="${escHtml(`Copy the deploy command for ${name} (user ${d.user})`)}">Copy command</button>` : "";
+    return `<li class="ssh-where-item" data-where="${escHtml(d.ip + " " + d.user)}">${dev}<span class="ssh-where-user">${escHtml(d.user)}</span>${_sshWhereTags(d)}${cmd}</li>`;
+  };
+  return `<div class="ssh-where"><div class="ssh-where-head">On ${n} device${n === 1 ? "" : "s"}</div>
+    <ul class="ssh-where-list">${show.map(li).join("")}</ul>
+    ${devices.length > 5 ? `<button type="button" class="btn-link ssh-where-more" aria-expanded="${open}" data-click="toggleSshWhere" data-args="${dargs(String(id))}">${open ? "Show fewer" : `Show all ${devices.length}`}</button>` : ""}</div>`;
+}
+
+// S-58: the deploy command for one device + user, right from the SSH Keys page; then watch for
+// its report (up to 10 minutes, while this page is open) and redraw when it's in.
+let _sshWhereWatch = null;
+const _removingOn = (o, ip, user) => [...o.keys, ...o.deleted].reduce((n, k) =>
+  n + k.devices.filter(d => d.ip === ip && d.user === user && d.state === "removing").length, 0);
+async function sshWhereCopy(ip, user) {
+  if (!SSH_USER_RE.test(user)) return tell("This username can't go into a command", `Remove "${user}" and add it again.`);
+  let link;
+  try { link = await api("POST", `/api/hosts/${encodeURIComponent(ip)}/deploy-link`, { user, origin: location.origin }); }
+  catch (e) { return tell("Couldn't make the deploy command", e.message); }
+  const name = _sshDevice(ip, (allHosts.find(h => h.ip === ip) || {}).hostname || ip);
+  try {
+    await copyText(link.command);
+    showToast(`Copied: run it on ${name} as root or with sudo, within 10 minutes (it works once).`);
+  } catch (_) {                      // the browser wouldn't copy: show it to select by hand
+    const li = [...document.querySelectorAll("#sshKeysList .ssh-where-item")].find(x => x.dataset.where === `${ip} ${user}`);
+    if (li) {
+      li.querySelector(".ssh-where-cmd")?.remove();
+      li.insertAdjacentHTML("beforeend", `<div class="ssh-where-cmd"><label class="note" for="sshWhereCmdBox">Couldn't copy: select the command and copy it. Run it on ${escHtml(name)} within 10 minutes.</label>
+        <textarea id="sshWhereCmdBox" class="mono" readonly rows="3"></textarea></div>`);
+      const box = li.querySelector("textarea"); box.value = link.command; box.focus(); box.select();
+    }
+  }
+  _sshWhereWatch = { ip, user, n: _removingOn(sshOverview, ip, user), until: Date.now() + 600000 };
+  setTimeout(_sshWhereTick, 4000);
+}
+async function _sshWhereTick() {
+  const w = _sshWhereWatch;
+  if (!w || Date.now() > w.until || !document.getElementById("panel-sshkeys")?.classList.contains("active")) return;
+  try {
+    const o = _sshOver(await api("GET", "/api/ssh-overview"));
+    if (_removingOn(o, w.ip, w.user) < w.n && _sshWhereWatch === w) {
+      _sshWhereWatch = null;
+      await loadSshKeys();
+      return showToast("The device reported back: removed ✓");
+    }
+  } catch (_) {}
+  if (_sshWhereWatch === w) setTimeout(_sshWhereTick, 4000);
+}
+
+function toggleSshWhere(id) {
+  if (_sshWhereOpen.has(id)) _sshWhereOpen.delete(id); else _sshWhereOpen.add(id);
+  renderSshKeys();
+  [...document.querySelectorAll(".ssh-where-more")].find(b => b.dataset.args === dargs(String(id)))?.focus();
+}
+
+// Which of these devices have SSH keys (reported or added by hand), for the delete warning.
+async function sshKeysOn(ips) {
+  let o;
+  try { o = _sshOver(await api("GET", "/api/ssh-overview")); } catch { return {}; }
+  const want = new Set(ips), out = {};
+  for (const k of [...(o.keys || []), ...(o.deleted || [])])
+    for (const d of k.devices) if (want.has(d.ip) && d.state !== "planned") (out[d.ip] ||= new Set()).add(k.name);
+  return out;
+}
+
+function _sshAnd(names) {
+  if (names.length > 3) return names.slice(0, 3).join(", ") + ` and ${names.length - 3} more`;
+  return names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : (names[0] || "");
 }
 
 // S-35: keys devices reported that aren't in Boltarr, one row per key ("is my old
@@ -41,11 +148,19 @@ async function openFoundDevice(ip) {
 function renderSshKeys() {
   const el = document.getElementById("sshKeysList");
   if (!el) return;
+  const over = Object.fromEntries((sshOverview.keys || []).map(o => [o.id, o]));
+  const del = sshOverview.deleted || [];
+  const deletedHtml = del.length ? `<div class="ssh-deleted">
+      <div class="ssh-found-overview-head">Deleted from Boltarr, still on devices</div>
+      <p class="note">Each one is removed the next time you run the deploy command on that device.</p>
+      ${del.map(g => `<div class="ssh-key-row"><div class="ssh-key-info"><div class="ssh-key-name">${escHtml(g.name)}</div>
+        <div class="ssh-key-preview mono">${escHtml(g.fp)}</div>${_sshWhereHtml("del-" + g.fp, g.devices)}</div></div>`).join("")}</div>` : "";
   if (!sshKeys.length) {
-    el.innerHTML = `<div style="font-size:12px;color:var(--text-3);padding:8px 0">No keys registered yet.</div>`;
+    el.innerHTML = `<div style="font-size:12px;color:var(--text-3);padding:8px 0">No keys registered yet.</div>` + deletedHtml;
     return;
   }
   el.innerHTML = sshKeys.map(k => {
+    const o = over[k.id] || { devices: [], same_as: [] };
     const visible  = sshKeyVisible.has(k.id);
     const preview  = visible ? k.public_key : (k.fingerprint || (k.public_key.substring(0, 40) + "…"));
     const eyeTitle = visible ? "Hide key" : "Show key";
@@ -53,11 +168,12 @@ function renderSshKeys() {
     return `
     <div class="ssh-key-row" id="sshkrow-${k.id}">
       <div class="ssh-key-info">
-        <div class="ssh-key-name">${escHtml(k.name)}</div>
+        <div class="ssh-key-name">${escHtml(k.name)}${(o.same_as || []).length ? ` <span class="ssh-tag warn">same key as ${escHtml(o.same_as.join(", "))}</span>` : ""}</div>
         <div class="ssh-key-preview mono" id="sshkprev-${k.id}">${escHtml(preview)}</div>
+        ${_sshWhereHtml(k.id, o.devices || [])}
       </div>
       <div class="ssh-key-inline-actions">
-        <button class="btn-icon" title="${eyeTitle}" data-click="toggleSshKeyView" data-args="[${k.id}]">${eyeIcon}</button>
+        <button class="btn-icon" title="${eyeTitle}" data-click="toggleSshKeyView" data-args="[${k.id}]" aria-label="${escHtml(`${eyeTitle} ${k.name}`)}">${eyeIcon}</button>
         <button class="btn-icon" title="Copy key" data-click="copySshKey" data-args="[${k.id}]" aria-label="${escHtml(`Copy the key ${k.name}`)}">⎘</button>
         <button class="btn-icon btn-danger" title="Remove" data-click="deleteSshKey" data-args="[${k.id}]" aria-label="${escHtml(`Remove the key ${k.name}`)}">✕</button>
       </div>
@@ -70,7 +186,7 @@ function renderSshKeys() {
         </div>
       </div>
     </div>`;
-  }).join("");
+  }).join("") + deletedHtml;
 }
 
 function toggleSshKeyView(id) {
@@ -90,7 +206,7 @@ function toggleSshKeyView(id) {
   const eyeIcon  = visible ? "🙈" : "👁";
   const eyeTitle = visible ? "Hide key" : "Show key";
   const inlineEye = row.querySelector(".ssh-key-inline-actions button:first-child");
-  if (inlineEye) { inlineEye.textContent = eyeIcon; inlineEye.title = eyeTitle; }
+  if (inlineEye) { inlineEye.textContent = eyeIcon; inlineEye.title = eyeTitle; inlineEye.setAttribute("aria-label", `${eyeTitle} ${k.name}`); }
   const menuEye = row.querySelector(".svc-menu button:first-child");
   if (menuEye) menuEye.textContent = `${eyeIcon} ${eyeTitle}`;
 }
@@ -133,8 +249,22 @@ async function addSshKey() {
 }
 
 async function deleteSshKey(id) {
-  if (!await askConfirm("Remove this key?", { text: "It will also remove all host access assignments for it.", button: "Remove", danger: true })) return;
-  await api("DELETE", `/api/ssh-keys/${id}`);
+  // S-58: removing a key here never takes it off a device: say where it still is
+  const k = sshKeys.find(x => x.id === id) || { name: "this key" };
+  const o = (sshOverview.keys || []).find(x => x.id === id) || {};
+  const devs = o.devices || [], same = o.same_as || [];
+  const label = d => `${_sshDevice(d.ip, d.label)} (${d.user})`;
+  const tagged = devs.filter(d => d.state === "reported" || d.state === "removing").map(label);
+  const hand = devs.filter(d => d.state === "hand").map(label);
+  const text = [
+    tagged.length ? `Still on ${_sshAnd(tagged)}. Removing it here doesn't take it off them at once: the next time you run the deploy command on each, it takes this key off (and only this key).` : "",
+    same.length ? `The same key is also in Boltarr as “${same[0]}”, which still gives access.` : "",
+  ].filter(Boolean).join(" ") || (hand.length ? "" : "It isn't on any device Boltarr knows of. Its plans for devices are removed too.");
+  // copies added by hand: only removed if you say so (maybe you only want Boltarr to stop managing it)
+  const tick = hand.length ? { label: `Also remove the copies added by hand (on ${_sshAnd(hand)}) the next time the command runs there`, checked: true } : null;
+  const a = await askConfirmTick(`Remove ${k.name}?`, { text, button: "Remove", danger: true, tick });
+  if (!a.ok) return;
+  await api("DELETE", `/api/ssh-keys/${id}${tick && a.ticked ? "?also_hand=true" : ""}`);
   await loadSshKeys();
   showToast("Key removed");
 }
@@ -273,18 +403,26 @@ async function loadHostSshSection(ip) {
   }).join("");
 
   const keyOptions = keys.map(k => `<option value="${k.id}">${escHtml(k.name)}</option>`).join("");
+  // S-58: a device on a changing (DHCP) address: the plan is saved under the address. Same rule as
+  // the Hosts list (classification from GET /api/hosts); unknown = no warning (no false alarms).
+  const me = (typeof allHosts !== "undefined" ? allHosts : []).find(h => h.ip === ip) || {};
+  const changing = me.classification === "dynamic" && !me.no_dhcp_warn;
+  const changeNote = changing ? `<div class="ssh-changing">
+      <p class="note warn" data-tip-row><span aria-hidden="true">⚠ </span><strong>This device's address can change.</strong> The keys you plan here are saved under its address, so a device that gets this address later would show this plan. Reserve the address for this device in your router first.${tipBtn("Keys only go to the machine where you run the command. Boltarr never sends them to an address.", "keys and changing addresses")}</p>
+      <button type="button" class="btn" data-dhcp-ignore="${escHtml(ip)}">I've reserved it, stop warning</button></div>` : "";
 
   el.innerHTML = `
     ${usersHTML || `<div style="font-size:12px;color:var(--text-3);padding:8px 0;margin-bottom:12px">No SSH access configured for this host yet.</div>`}
+    ${changeNote}
     <div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px;display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
       <div class="field" style="flex:2;min-width:120px">
-        <label style="font-size:10px">Key${termTip("ssh-key")}</label>
+        <label for="sshAccessKey" style="font-size:10px">Key${termTip("ssh-key")}</label>
         <select id="sshAccessKey" style="width:100%">
           ${keyOptions || '<option value="">— no keys registered —</option>'}
         </select>
       </div>
       <div class="field" style="flex:1;min-width:80px">
-        <label style="font-size:10px">Username</label>
+        <label for="sshAccessUser" style="font-size:10px">Username</label>
         <input type="text" id="sshAccessUser" value="root" placeholder="root" style="width:100%">
       </div>
       <button class="btn btn-primary" style="font-size:11px;padding:5px 10px;white-space:nowrap" data-click="addHostSshAccess" data-args="${dargs(ip)}">+ Grant Access</button>
@@ -414,5 +552,5 @@ registerActions({
   sshKeyMenuCopy:   id => { closeSshKeyMenus(); copySshKey(id); },
   sshKeyMenuDelete: id => { closeSshKeyMenus(); deleteSshKey(id); },
   removeHostSshAccess, copySshCurl, downloadAuthorizedKeys, addHostSshAccess,
-  assignFoundKey, markFoundKey, adoptFoundKey, openFoundDevice,
+  assignFoundKey, markFoundKey, adoptFoundKey, openFoundDevice, toggleSshWhere, sshWhereCopy,
 });

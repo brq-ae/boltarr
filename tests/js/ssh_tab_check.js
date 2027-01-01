@@ -55,7 +55,7 @@ let OVERVIEW = [{ fp: "SHA256:unknown0001", type: "ssh-ed25519", comment: "<b>bo
     if (path.endsWith("/ssh-status")) return j(STATUS);
     if (path.endsWith("/ssh-access")) return j(ACCESS);
     if (path === "/api/ssh-keys") return j([{ id: 1, name: "Work laptop", public_key: "ssh-ed25519 AAAA", fingerprint: "x" }]);
-    if (path === "/api/ssh-found") return j(OVERVIEW);
+    if (path === "/api/ssh-overview") return j({ keys: [], deleted: [], found: OVERVIEW });   // S-58: the found list comes with the overview
     if (path === "/api/hosts") return j([{ id: 1, ip: IP, hostname: "demo-box", ports: [] },
                                          { id: 2, ip: "10.35.1.11", hostname: "demo-pi.lan.example.com", display_name: "demo-pi", ports: [] }]);
     if (path === "/api/graph") return j({ nodes: [], edges: [] });

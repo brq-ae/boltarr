@@ -389,3 +389,165 @@ def test_device_text_is_stored_as_plain_short_text(client, device):
     _report(client, ("K", HAND + ' <img src=x onerror=alert(1)> \x1b[2J' + "x" * 300))
     c = status(client)["found"][0]["comment"]
     assert c.startswith("<img src=x onerror=alert(1)>") and "\x1b" not in c and len(c) <= 100
+
+
+# ── S-58: where each key is, the wrong machine, one key one name ─────────────
+
+def _over(client):
+    o = client.get("/api/ssh-overview").json()
+    return o, {k["name"]: k for k in o["keys"]}
+
+
+def _report_n(client, n, *found):
+    link = client.post(f"/api/hosts/{IP}/deploy-link", json={"user": ME}).json()
+    client.get(link["path"])
+    body = f"#boltarr-report 1\nA 0\nI {n}\n" + "".join(f"F {flag} {k}\n" for flag, k in found)
+    assert client.post(link["path"] + "/done", content=body.encode()).status_code == 200
+
+
+def test_overview_says_where_each_key_is(client, device):
+    _, ids = device
+    o, keys = _over(client)
+    assert [d["state"] for d in keys["Work laptop"]["devices"]] == ["planned"]           # command not run yet
+    assert keys["Spare"]["devices"] == []
+    _report_n(client, 2, ("K", K3 + " spare-by-hand"))
+    o, keys = _over(client)
+    d = keys["Work laptop"]["devices"][0]
+    assert (d["ip"], d["label"], d["user"], d["state"]) == (IP, "demo-ssh-box", ME, "reported") and d["date"] and not d["old"]
+    assert not d["count_off"] and not d["gone"] and not d["waiting"]
+    assert [x["state"] for x in keys["Spare"]["devices"]] == ["hand"]                  # a copy added by hand
+    # taken away in Boltarr: still there until the next run
+    acc = next(a for a in client.get(f"/api/hosts/{IP}/ssh-access").json() if a["name"] == "Phone")
+    client.delete(f"/api/ssh-access/{acc['id']}")
+    assert [x["state"] for x in _over(client)[1]["Phone"]["devices"]] == ["removing"]
+    # deleted from Boltarr: listed apart, still on the device
+    client.delete(f"/api/ssh-keys/{ids['Phone']}")
+    o, keys = _over(client)
+    assert "Phone" not in keys and [(g["name"], [x["state"] for x in g["devices"]]) for g in o["deleted"]] == [("Phone", ["removing"])]
+    # an old report
+    with get_conn() as c:
+        c.execute("UPDATE ssh_installs SET done_at='2020-01-01 00:00:00', sent_at='2020-01-01 00:00:00'"); c.commit()
+    assert _over(client)[1]["Work laptop"]["devices"][0]["old"]
+
+
+def test_overview_flags_a_count_that_didnt_match(client, device):
+    _report_n(client, 1)                                                                # 2 sent, 1 counted
+    assert _over(client)[1]["Work laptop"]["devices"][0]["count_off"]
+    _report_n(client, 2)
+    assert not _over(client)[1]["Work laptop"]["devices"][0]["count_off"]
+    _report(client)                                                                     # no count in the report: unknown, not 0
+    assert not _over(client)[1]["Work laptop"]["devices"][0]["count_off"]
+    _report_n(client, 1)
+    client.post(f"/api/hosts/{IP}/ssh-access", json={"ssh_key_id": device[1]["Spare"], "username": ME})
+    spare = _over(client)[1]["Spare"]["devices"][0]
+    assert spare["state"] == "planned" and not spare["count_off"]                      # only on what was installed
+
+
+def test_overview_marks_a_changing_address(client, device):
+    with get_conn() as c:
+        c.execute("INSERT INTO subnets (name, cidr, dhcp_start, dhcp_end) VALUES ('demo ssh', '10.35.0.0/24', '10.35.0.2', '10.35.0.99')")
+        c.commit()
+    try:
+        assert _over(client)[1]["Work laptop"]["devices"][0]["changing"]
+        client.put(f"/api/hosts/{IP}", json={"no_dhcp_warn": True})                    # "I've reserved it"
+        assert not _over(client)[1]["Work laptop"]["devices"][0]["changing"]
+    finally:
+        with get_conn() as c:
+            c.execute("DELETE FROM subnets WHERE name='demo ssh'"); c.commit()
+
+
+def test_a_plan_on_an_address_that_is_no_device_still_shows(client, device):
+    _, ids = device
+    with get_conn() as c:
+        c.execute("INSERT INTO ssh_access (ssh_key_id, host_ip, username) VALUES (?, '10.35.0.77', 'root')", (ids["Spare"],)); c.commit()
+    d = _over(client)[1]["Spare"]["devices"]
+    assert [(x["label"], x["gone"], x["state"]) for x in d] == [("10.35.0.77", True, "planned")]
+    with get_conn() as c:
+        c.execute("DELETE FROM ssh_access WHERE host_ip='10.35.0.77'"); c.commit()
+
+
+def test_the_same_key_twice_is_refused(client, device):
+    r = client.post("/api/ssh-keys", json={"name": "Copy", "public_key": K1 + " another-comment"})
+    assert r.status_code == 409 and "Work laptop" in r.json()["detail"]
+
+
+def test_deleting_a_device_clears_keys_on_its_extra_addresses(client, device):
+    _, ids = device
+    with get_conn() as c:
+        hid = c.execute("SELECT id FROM hosts WHERE ip=?", (IP,)).fetchone()[0]
+        c.execute("INSERT INTO host_aliases (host_id, ip) VALUES (?, '10.35.0.12')", (hid,))
+        c.execute("INSERT INTO ssh_access (ssh_key_id, host_ip, username) VALUES (?, '10.35.0.12', 'root')", (ids["Spare"],))
+        c.commit()
+    client.delete(f"/api/hosts/{IP}")
+    with get_conn() as c:
+        assert not c.execute("SELECT 1 FROM ssh_access WHERE host_ip IN (?, '10.35.0.12')", (IP,)).fetchone()
+
+
+def _two_devices(c, mac_b="AA:00:00:35:00:02"):
+    hid = c.execute("SELECT id FROM hosts WHERE ip=?", (IP,)).fetchone()[0]
+    c.execute("UPDATE hosts SET mac='AA:00:00:35:00:01' WHERE id=?", (hid,))
+    c.execute("INSERT INTO hosts (ip, hostname, mac) VALUES ('10.35.0.11', 'demo-kids-tablet', ?)", (mac_b,))
+    c.commit()
+    return hid
+
+
+def test_wrong_machine_rule(client, device):
+    with get_conn() as c:
+        hid = _two_devices(c)
+        link = {"host_id": hid}
+        assert "made for demo-ssh-box, but it ran on demo-kids-tablet (10.35.0.11)" in ssh_deploy.wrong_machine(c, link, "10.35.0.11")
+        assert ssh_deploy.wrong_machine(c, link, IP) is None                          # the device itself
+        assert ssh_deploy.wrong_machine(c, link, "10.35.0.250") is None               # unknown (VPN, proxy, Docker)
+        c.execute("UPDATE hosts SET mac='AA:00:00:35:00:01' WHERE ip='10.35.0.11'"); c.commit()
+        assert ssh_deploy.wrong_machine(c, link, "10.35.0.11") is None                # same card: it moved
+        c.execute("UPDATE hosts SET mac=NULL WHERE ip='10.35.0.11'"); c.commit()
+        assert ssh_deploy.wrong_machine(c, link, "10.35.0.11") is None                # can't tell
+        c.execute("DELETE FROM hosts WHERE ip='10.35.0.11'"); c.commit()
+
+
+def test_the_command_refuses_to_run_on_another_known_device(client, bridge, shell, device, monkeypatch):
+    from backend import main
+    home, _ = device
+    with get_conn() as c:
+        _two_devices(c)
+    monkeypatch.setattr(main, "_client_ip", lambda request: "10.35.0.11")
+    try:
+        link = client.post(f"/api/hosts/{IP}/deploy-link", json={"user": ME, "origin": bridge}).json()
+        code = link["path"].rsplit("/", 1)[1]
+        rc, out, _ = run(client, bridge, shell, home, code=code)
+        assert rc == 1 and "made for demo-ssh-box, but it ran on demo-kids-tablet" in out and "Nothing was changed" in out
+        assert ak(home) == NASTY.encode()
+        assert client.get(link["path"]).status_code == 404                              # that code is spent
+        assert status(client)["state"] == "none"                                        # nothing recorded
+    finally:
+        with get_conn() as c:
+            c.execute("DELETE FROM hosts WHERE ip='10.35.0.11'"); c.commit()
+
+
+def test_a_sold_laptops_key_comes_off_every_device_on_the_next_run(client, bridge, shell, device):
+    """Owner: 'I sold a laptop… when I delete its key, the next deploy should remove that key on
+    its own, not everything else' — Boltarr's own copies and (with also_hand) copies added by hand."""
+    home, ids = device
+    rc, out, tag = run(client, bridge, shell, home)                                   # the device reports HAND (added by hand)
+    assert rc == 0, out
+    sold = client.post("/api/ssh-keys", json={"name": "Sold laptop", "public_key": HAND}).json()["id"]
+    assert [d["state"] for d in _over(client)[1]["Sold laptop"]["devices"]] == ["hand"]
+    assert client.delete(f"/api/ssh-keys/{sold}?also_hand=true").status_code == 204
+    o = _over(client)[0]
+    assert [(g["name"], [d["state"] for d in g["devices"]]) for g in o["deleted"]] == [("Sold laptop", ["removing"])]
+    assert not any(g["fp"] == o["deleted"][0]["fp"] for g in o["found"])                # listed once, with the key
+    before = ak(home).decode()
+    rc, out, _ = run(client, bridge, shell, home)                                     # the next deploy, for anything
+    assert rc == 0, out
+    after = ak(home).decode()
+    assert blob(HAND) not in after                                                    # the sold laptop's key is gone…
+    assert [l for l in before.split("\n") if blob(HAND) not in l] == after.split("\n")   # …and nothing else changed
+    assert _over(client)[0]["deleted"] == []
+
+
+def test_deleting_a_key_without_also_hand_leaves_hand_copies(client, device):
+    _report(client, ("K", HAND + " me@laptop"))
+    sold = client.post("/api/ssh-keys", json={"name": "Sold laptop", "public_key": HAND}).json()["id"]
+    client.delete(f"/api/ssh-keys/{sold}")
+    with get_conn() as c:
+        assert not c.execute("SELECT 1 FROM ssh_key_marks WHERE mark='remove'").fetchone()

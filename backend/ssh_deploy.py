@@ -24,7 +24,7 @@ import secrets
 import struct
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 TTL = 600                   # a link works for 10 minutes: one download, then one report
 REPORT_MAX_BYTES = 256 * 1024
@@ -160,7 +160,7 @@ D="$H/.ssh"; F="$D/authorized_keys"; W="$D/.boltarr-work"; umask 077
 mkdir -p "$D" && chmod 700 "$D" && rm -rf "$W" && mkdir "$W" || {{ say "could not use $D. Nothing was changed."; exit 1; }}
 trap "rm -rf \\"$W\\"" EXIT
 curl -sfL -o "$W/in" "$URL" || {{ say "could not get the keys: this command works once, within 10 minutes. Copy it again in Boltarr. Nothing was changed."; exit 1; }}
-tr -d "\\r" < "$W/in" > "$W/dl"; N=$(sed -n "s/^#boltarr-end \\([0-9][0-9]*\\)$/\\1/p" "$W/dl")
+tr -d "\\r" < "$W/in" > "$W/dl"; R=$(sed -n "s/^#boltarr-refuse //p" "$W/dl" | head -n 1); [ -n "$R" ] && {{ say "$R"; exit 1; }}; N=$(sed -n "s/^#boltarr-end \\([0-9][0-9]*\\)$/\\1/p" "$W/dl")
 grep -v "^#" "$W/dl" | grep . > "$W/keys"; sed -n "s/^#boltarr-drop //p" "$W/dl" > "$W/drop"; sed -n "s/^#boltarr-remove //p" "$W/dl" > "$W/rm"
 [ -n "$N" ] && [ "$(grep -c . "$W/keys")" = "$N" ] || {{ say "the download from Boltarr was incomplete. Nothing was changed."; exit 1; }}
 cnt() {{ grep -v "^[[:space:]]*#" "$1" | grep -cE "(^|[[:space:],\\"])(ssh|ecdsa|sk)-[a-z0-9@.-]+ [A-Za-z0-9+/]"; }}
@@ -239,7 +239,7 @@ def mark_sent(conn, link: dict, sender: str):
 
 def parse_report(text: str) -> dict:
     """Read what the command sent back. Anything odd is counted, never guessed."""
-    rep = {"add_only": False, "installed": 0, "tagged_before": 0, "removals": {}, "found": [], "unreadable": 0, "more": 0}
+    rep = {"add_only": False, "installed": None, "tagged_before": 0, "removals": {}, "found": [], "unreadable": 0, "more": 0}
     lines = (text or "").splitlines()
     if not lines or lines[0].strip() != "#boltarr-report 1":
         raise ValueError("not a Boltarr report")
@@ -290,13 +290,14 @@ def record_report(conn, link: dict, rep: dict, sender: str) -> dict:
         else:
             removed.append({"name": name, "fp": m["fp"], "lines": before})
             conn.execute("DELETE FROM ssh_key_marks WHERE host_id=? AND username=? AND fingerprint=?", (host_id, user, m["fp"]))
-    conn.execute("""INSERT INTO ssh_installs (host_id, username, sent_at, done_at, sender, add_only, removed, not_removed, unreadable, more_found)
-                    VALUES (?,?,?,?,?,?,?,?,?,?)
+    conn.execute("""INSERT INTO ssh_installs (host_id, username, sent_at, done_at, sender, add_only, removed, not_removed, unreadable,
+                                              more_found, reported_n)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(host_id, username) DO UPDATE SET done_at=excluded.done_at, sender=excluded.sender,
                       add_only=excluded.add_only, removed=excluded.removed, not_removed=excluded.not_removed,
-                      unreadable=excluded.unreadable, more_found=excluded.more_found""",
+                      unreadable=excluded.unreadable, more_found=excluded.more_found, reported_n=excluded.reported_n""",
                  (host_id, user, ts, ts, sender, int(rep["add_only"]), json.dumps(removed), json.dumps(not_removed),
-                  rep["unreadable"], rep["more"]))
+                  rep["unreadable"], rep["more"], rep["installed"]))
     iid = conn.execute("SELECT id FROM ssh_installs WHERE host_id=? AND username=?", (host_id, user)).fetchone()[0]
     conn.execute("DELETE FROM ssh_install_keys WHERE install_id=?", (iid,))
     conn.executemany("INSERT INTO ssh_install_keys (install_id, fingerprint, name) VALUES (?,?,?)",
@@ -396,3 +397,154 @@ def found_overview(conn) -> list[dict]:
         g["cert_authority"] |= bool(r["cert_authority"])
         g["devices"].append({"ip": r["ip"], "label": r["label"], "user": r["username"], "mark": r["mark"]})
     return sorted(groups.values(), key=lambda g: (-len(g["devices"]), g["comment"].lower()))
+
+
+# ── Is the command running on the device it was made for? (S-58) ─────────────
+
+def _host_at(conn, ip: str):
+    """The device row at this address (its own address or one of its extra ones), or None."""
+    return conn.execute("""SELECT id, ip, mac, COALESCE(NULLIF(hostname, ''), ip) AS label FROM hosts WHERE ip=?
+                           UNION SELECT h.id, h.ip, h.mac, COALESCE(NULLIF(h.hostname, ''), h.ip) FROM host_aliases a
+                           JOIN hosts h ON h.id = a.host_id WHERE a.ip=? LIMIT 1""", (ip, ip)).fetchone()
+
+
+def wrong_machine(conn, link: dict, sender: str):
+    """A sentence when the command clearly runs on ANOTHER known device (its own row, a different
+    MAC), else None. Unknown senders (VPN, proxy, Docker) and the same MAC (it moved in the last
+    10 minutes) are let through: a false refusal would only get in the way."""
+    there = _host_at(conn, sender or "")
+    if not there or there["id"] == link["host_id"]:
+        return None
+    mine = conn.execute("SELECT mac, COALESCE(NULLIF(hostname, ''), ip) AS label FROM hosts WHERE id=?",
+                        (link["host_id"],)).fetchone()
+    if not mine:
+        return None
+    a = {r[0].upper() for r in conn.execute("SELECT mac FROM host_macs WHERE host_id=?", (link["host_id"],)) if r[0]}
+    b = {r[0].upper() for r in conn.execute("SELECT mac FROM host_macs WHERE host_id=?", (there["id"],)) if r[0]}
+    a |= {mine["mac"].upper()} if mine["mac"] else set()
+    b |= {there["mac"].upper()} if there["mac"] else set()
+    if not a or not b or a & b:
+        return None                                       # can't tell, or the same network card
+    return (f"this command was made for {clean(mine['label'], 60)}, but it ran on {clean(there['label'], 60)} "
+            f"({there['ip']}). Nothing was changed. If this is the same machine, merge the two in Boltarr and copy the command again.")
+
+
+# ── Where each key is, for the SSH Keys page (S-58) ──────────────────────────
+
+OLD_REPORT_DAYS = 90
+
+
+def _state(fp, planned: set, installed: dict, found: dict, marks: dict):
+    """One key on one device + user: (state, date). From what's planned in Boltarr and what the
+    device said the last time the deploy command ran there."""
+    if fp in installed:
+        return ("reported", installed[fp]) if fp in planned else ("removing", installed[fp])
+    if fp in found:
+        return ("removing", found[fp]) if marks.get(fp) == "remove" else ("hand", found[fp])
+    if fp in planned:
+        return ("planned", None)
+    return (None, None)
+
+
+def overview(conn, now: datetime | None = None) -> dict:
+    """Every key Boltarr knows, with the devices + users it's on (or planned for), plus keys
+    still on devices after you deleted them from Boltarr, plus the found-not-in-Boltarr list.
+    A handful of bulk queries: no per-device loop against the database."""
+    from .changes import classify_host
+    now = now or datetime.now(timezone.utc)
+    old_before = (now.astimezone(timezone.utc) - timedelta(days=OLD_REPORT_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    subnets = [dict(s) for s in conn.execute("SELECT cidr, dhcp_start, dhcp_end FROM subnets")]
+    hosts = {r["id"]: dict(r) for r in conn.execute(
+        "SELECT id, ip, mac, COALESCE(NULLIF(hostname, ''), ip) AS label, static_override, no_dhcp_warn FROM hosts")}
+    by_ip = {h["ip"]: hid for hid, h in hosts.items()}
+    ips_of = {hid: {h["ip"]} for hid, h in hosts.items()}
+    for r in conn.execute("SELECT host_id, ip FROM host_aliases"):
+        by_ip.setdefault(r["ip"], r["host_id"])
+        ips_of.setdefault(r["host_id"], set()).add(r["ip"])
+
+    keys = []
+    for r in conn.execute("SELECT id, name, public_key, fingerprint FROM ssh_keys ORDER BY name"):
+        keys.append({"id": r["id"], "name": r["name"], "fp": blob_fingerprint(r["public_key"]) or r["fingerprint"] or ""})
+    names = {}
+    for k in keys:
+        names.setdefault(k["fp"], []).append(k["name"])
+
+    # (device key, user) → facts.  A device key is a host id, or "ip:<address>" for a plan on an
+    # address that is no longer any device.
+    pairs: dict = {}
+
+    def pair(dk, user):
+        return pairs.setdefault((dk, user), {"planned": set(), "installed": {}, "found": {}, "marks": {}, "inst": None})
+
+    for r in conn.execute("SELECT a.host_ip, a.username, k.public_key, k.fingerprint FROM ssh_access a "
+                          "JOIN ssh_keys k ON k.id = a.ssh_key_id"):
+        dk = by_ip.get(r["host_ip"], "ip:" + r["host_ip"])
+        pair(dk, r["username"])["planned"].add(blob_fingerprint(r["public_key"]) or r["fingerprint"] or "")
+    for r in conn.execute("SELECT * FROM ssh_installs"):
+        if r["host_id"] in hosts:
+            pair(r["host_id"], r["username"])["inst"] = dict(r)
+    for r in conn.execute("SELECT i.host_id, i.username, i.done_at, k.fingerprint, k.name FROM ssh_install_keys k "
+                          "JOIN ssh_installs i ON i.id = k.install_id WHERE i.done_at IS NOT NULL"):
+        if r["host_id"] in hosts:
+            p = pair(r["host_id"], r["username"])
+            p["installed"][r["fingerprint"]] = r["done_at"]
+            p.setdefault("inst_names", {})[r["fingerprint"]] = r["name"]
+    for r in conn.execute("SELECT host_id, username, fingerprint, last_seen FROM ssh_found_keys"):
+        if r["host_id"] in hosts:
+            pair(r["host_id"], r["username"])["found"][r["fingerprint"]] = r["last_seen"]
+    gone_by_mark = {}
+    for r in conn.execute("SELECT host_id, username, fingerprint, mark, deleted_key FROM ssh_key_marks"):
+        if r["host_id"] in hosts:
+            pair(r["host_id"], r["username"])["marks"][r["fingerprint"]] = r["mark"]
+            if r["deleted_key"] and r["mark"] == "remove":
+                gone_by_mark.setdefault(r["fingerprint"], r["deleted_key"])
+
+    def device(dk, user, p):
+        if isinstance(dk, int):
+            h = hosts[dk]
+            cls = classify_host(h["ip"], subnets, h["static_override"])
+            inst = p["inst"] or {}
+            sender = inst.get("sender")
+            n_sent = len(p["installed"])
+            return {"ip": h["ip"], "label": h["label"], "user": user, "gone": False,
+                    "changing": cls == "dynamic" and not h["no_dhcp_warn"],
+                    "other_sender": bool(inst.get("done_at") and sender and sender not in ips_of.get(dk, set())),
+                    "count_off": bool(inst.get("done_at") and inst.get("reported_n") is not None
+                                      and inst["reported_n"] != n_sent and not inst.get("add_only")),
+                    "waiting": bool(inst.get("sent_at") and (not inst.get("done_at") or inst["sent_at"] > inst["done_at"]))}
+        return {"ip": dk[3:], "label": dk[3:], "user": user, "gone": True, "changing": False,
+                "other_sender": False, "count_off": False, "waiting": False}
+
+    def rows_for(fp):
+        out = []
+        for (dk, user), p in pairs.items():
+            st, when = _state(fp, p["planned"], p["installed"], p["found"], p["marks"])
+            if not st:
+                continue
+            d = device(dk, user, p)
+            d.update({"state": st, "date": when, "old": bool(when and when < old_before)})
+            if st not in ("reported", "removing"):
+                d["count_off"] = False                  # about what was installed, not about a plan
+            out.append(d)
+        # what needs you first, so folding the list after 5 never hides it
+        out.sort(key=lambda d: (0 if (d["gone"] or d["count_off"] or d["other_sender"] or d["old"] or d["waiting"]
+                                      or d["state"] in ("planned", "removing")) else 1, d["label"].lower(), d["user"]))
+        return out
+
+    known = {k["fp"] for k in keys}
+    out_keys = [{"id": k["id"], "name": k["name"], "fp": k["fp"], "same_as": [n for n in names.get(k["fp"], []) if n != k["name"]],
+                 "devices": rows_for(k["fp"]) if k["fp"] else []} for k in keys]
+    # tagged Boltarr lines for keys you've since deleted: still on the device until the next run
+    gone_keys = {}
+    for (dk, user), p in pairs.items():
+        for fp, name in (p.get("inst_names") or {}).items():
+            if fp not in known:
+                gone_keys.setdefault(fp, name or "(no name)")
+    for fp, name in gone_by_mark.items():                 # copies added by hand, marked when you deleted the key
+        if fp not in known:
+            gone_keys.setdefault(fp, name)
+    deleted = [{"fp": fp, "name": name, "devices": rows_for(fp)} for fp, name in sorted(gone_keys.items(), key=lambda x: x[1].lower())]
+    listed = {d["fp"] for d in deleted if d["devices"]}
+    return {"keys": out_keys, "deleted": [d for d in deleted if d["devices"]],
+            "found": [g for g in found_overview(conn) if g["fp"] not in listed],
+            "old_days": OLD_REPORT_DAYS}

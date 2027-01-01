@@ -358,6 +358,11 @@ function _toDate(ts) {
   return new Date(/[TZ+]/.test(ts) ? ts : ts.replace(" ", "T") + "Z");
 }
 function _ts(s) { const d = _toDate(s); return d ? d.getTime() : null; }
+// "20 Dec" (the year only when it isn't this year): full timestamps read like a log file
+function shortDay(ts) {
+  const d = _toDate(ts); if (!d) return "";
+  return d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}), timeZone: APP_TZ || undefined });
+}
 
 // Relative time until a future timestamp, e.g. "in 8h 32m" / "due now".
 function fmtRelFuture(ts) {

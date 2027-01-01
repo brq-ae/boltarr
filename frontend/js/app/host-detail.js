@@ -60,7 +60,7 @@ document.addEventListener("click", async e => {
   if (!b) return;
   const ip = b.dataset.dhcpIgnore;
   await api("PUT", `/api/hosts/${ip}`, { no_dhcp_warn: true });
-  b.closest(".dhcp-warn-box")?.remove();
+  b.closest(".dhcp-warn-box, .ssh-changing")?.remove();
   await loadHosts(); renderHostsTable();
   showToast("DHCP warnings off for this host (turn back on in Edit)");
 });
@@ -93,9 +93,7 @@ function movedNotesHtml(h) {
 function _foldsHtml(h) {
   const live = (h.folds || []).filter(f => f.can_undo);
   const former = (h.folds || []).filter(f => f.former && (f.former.name || f.former.notes));
-  // "20 Dec" (the year only when it isn't this year): full timestamps read like a log file
-  const day = ts => { const d = _toDate(ts); if (!d) return "";
-    return d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}), timeZone: APP_TZ || undefined }); };
+  const day = shortDay;
   const left = ts => { const d = _toDate(ts); return d ? Math.ceil((d.getTime() - Date.now()) / 86400000) : 99; };
   // [ Undo │ ⓘ ] — one pill, two real buttons (a button can't hold a button); the deadline is in the ⓘ,
   // and shows by itself only in the last 14 days (owner + mini-debate 2026-12-29)
@@ -825,7 +823,10 @@ async function _afterDeviceGone() {
 
 async function deleteHost(ip) {
   const label = ip.startsWith("node-") ? "this device" : ip;
-  if (!await askConfirm(`Delete ${label} and all its connections?`, { button: "Delete", danger: true })) return;
+  // S-58: Boltarr forgets which keys were on it, but they stay on the machine
+  const keys = [...((await sshKeysOn([ip]))[ip] || [])];
+  const text = keys.length ? `It had the SSH key${keys.length > 1 ? "s" : ""} ${_sshAnd(keys)}. Deleting it here forgets that, but the keys stay on the machine.` : undefined;
+  if (!await askConfirm(`Delete ${label} and all its connections?`, { text, button: "Delete", danger: true })) return;
   try {
     await api("DELETE", `/api/hosts/${ip}`);
     hideHostDetail();

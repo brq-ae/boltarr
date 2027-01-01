@@ -264,7 +264,7 @@ function _focusPageFallback() {
 
 let _ask = null;   // { resolve, input } while the window is open
 
-function _askOpen(title, { text = "", button = "OK", danger = false, input = null, cancel = true } = {}) {
+function _askOpen(title, { text = "", button = "OK", danger = false, input = null, cancel = true, tick = null } = {}) {
   if (_ask) _askDone(null);   // a new question replaces one still open
   const $ = id => document.getElementById(id);
   $("askTitle").textContent = title;
@@ -276,6 +276,9 @@ function _askOpen(title, { text = "", button = "OK", danger = false, input = nul
   box.autocomplete = box.type === "password" ? "current-password" : "off";
   ok.textContent = button;
   ok.className = "btn " + (danger ? "btn-danger" : "btn-primary");
+  $("askTickRow").hidden = !tick;                                     // S-58: one optional tick ("also remove copies…")
+  $("askTick").checked = !!(tick && tick.checked);
+  $("askTickText").textContent = (tick && tick.label) || "";
   return new Promise(resolve => {
     _ask = { resolve, input: !!input };
     dialogOpen($("askModal"), input ? box : danger ? $("askCancel") : ok);   // a delete starts on Cancel
@@ -288,6 +291,10 @@ function _askDone(answer) {
   resolve(answer);
 }
 function askConfirm(title, opts) { return _askOpen(title, opts).then(a => a === true); }
+// The same, with one tick box: resolves { ok, ticked }.
+function askConfirmTick(title, opts) {
+  return _askOpen(title, opts).then(a => ({ ok: a === true, ticked: document.getElementById("askTick").checked }));
+}
 function askText(title, opts = {}) { return _askOpen(title, { ...opts, input: opts.input || {} }).then(a => typeof a === "string" ? a : null); }
 // A message with only OK (S-34 step 2), for something that failed or needs reading:
 // tell("Couldn't save the service", e.message). Resolves when it's closed.

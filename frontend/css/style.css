@@ -2566,6 +2566,33 @@ html[data-level="basic"] [data-more], html[data-level="intermediate"] [data-more
 .ssh-known summary { font-size: 11px; color: var(--text-3); cursor: pointer; padding: 4px 0; }
 .ssh-tag { display: inline-block; font-size: 10px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--border2); color: var(--text-2); margin-left: 4px; }
 .ssh-tag.warn { border-color: var(--yellow); color: var(--yellow); }
+/* S-58: where each key is — a real list; each device a button (24px, 44px rows on touch) */
+.ssh-where { margin-top: 6px; }
+.ssh-where-head { font-size: 11px; color: var(--text-2); margin-bottom: 2px; }
+.ssh-where-list { list-style: none; margin: 0; padding: 0; }
+.ssh-where-item { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12px; padding: 2px 0; min-width: 0; }
+.ssh-where-dev { background: none; border: none; padding: 2px 4px; margin-left: -4px; min-height: 24px; color: var(--accent); font: inherit;
+  font-size: 12px; cursor: pointer; text-decoration: underline; overflow-wrap: anywhere; text-align: left; min-width: 0; }
+span.ssh-where-dev { color: var(--text); text-decoration: none; cursor: default; }
+.ssh-where-user { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
+.ssh-where-item .ssh-tag { margin-left: 0; }
+.ssh-where-more { min-height: 24px; padding: 2px 0; }
+.ssh-where-none { font-size: 11px; color: var(--text-3); margin: 4px 0 0; }
+.ssh-deleted { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.ssh-deleted .note { margin: 0; }
+.ask-tick { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--text); margin: 0 0 14px; cursor: pointer; }
+.ask-tick input { margin-top: 3px; min-width: 16px; min-height: 16px; }
+.ssh-where-cmd { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 2px; width: 100%; }
+.ssh-where-cmd textarea { width: 100%; font-size: 11px; }
+.ssh-where-item .btn-sm { font-size: 11px; padding: 2px 8px; min-height: 24px; }
+@media (pointer: coarse) { .ssh-where-item .btn-sm { min-height: 44px; } }
+.ssh-changing { margin: 0 0 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ssh-changing .note { margin: 0; }
+.ssh-changing .btn { font-size: 11px; padding: 4px 9px; min-height: 24px; }
+@media (pointer: coarse) {
+  .ssh-where-item { flex-direction: column; align-items: flex-start; padding: 4px 0; border-bottom: 1px solid var(--border); }
+  .ssh-where-dev, .ssh-where-more, .ssh-changing .btn { min-height: 44px; }
+}
 .btn-link { background: none; border: none; padding: 0; color: var(--accent); font: inherit; font-size: 11px; cursor: pointer; text-decoration: underline; }
 
 /* S-17: column widths. A faint line on each column's right edge; a wider invisible grab

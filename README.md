@@ -25,7 +25,7 @@ A self-hosted network dashboard for mapping, monitoring, and analyzing your loca
 - **Names that stay true** — the network's name is re-checked with your router after each scan; one it no longer confirms is marked, then cleared after 48 hours into the device's name history. A phone or tablet that moves address shows "also seen at …" and its old rows step aside (hidden, never deleted). **Tidy old addresses** folds their history into the device, or starts fresh, with Undo for 90 days
 - **Global search and export** — find any host or service by IP, MAC, name, vendor, notes, port or URL (`/` or `Ctrl+K`); export Hosts, Services or IP History as CSV or JSON
 - **VLAN management** — define VLANs, assign them to connections, visualize on topology
-- **SSH key registry** — which keys belong on which hosts and users, with a safe copy-paste deploy command
+- **SSH key registry** — which keys belong on which hosts and users, with a safe copy-paste deploy command; see where every key is, and remove a lost or sold device's key everywhere on the next run
 
 **Watch it**
 - **Change tracking** — records what each scan finds different (new hosts, opened/closed ports, MAC/hostname changes), with a retention window

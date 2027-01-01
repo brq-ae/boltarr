@@ -74,10 +74,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // A real action uses it, and answering no sends nothing
   sent.length = 0;
   const del = w.deleteHost("10.46.0.1");
+  for (let i = 0; i < 20 && !win.classList.contains("open"); i++) await sleep(10);   // S-58: asks after a quick SSH-keys look
   check(win.classList.contains("open") && /Delete .*demo-nas|Delete .*10\.46\.0\.1/.test($("askTitle").textContent), `Delete host asks in Boltarr's window ("${$("askTitle").textContent}")`);
   $("askCancel").click(); await del; await sleep(20);
   check(!sent.length, "No: nothing deleted");
-  const del2 = w.deleteHost("10.46.0.1"); $("askOk").click(); await del2; await sleep(20);
+  const del2 = w.deleteHost("10.46.0.1");
+  for (let i = 0; i < 20 && !win.classList.contains("open"); i++) await sleep(10);
+  $("askOk").click(); await del2; await sleep(20);
   check(sent.some(s => s[0] === "DELETE" && s[1] === "/api/hosts/10.46.0.1"), "Yes: the device is deleted");
   check(popups === 0, `the browser's own popups were never used (${popups})`);
   console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");

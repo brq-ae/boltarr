@@ -143,13 +143,13 @@ FILES = {
     "ssh_key_marks.csv": ("""
         SELECT h.ip, m.* FROM ssh_key_marks m JOIN hosts h ON h.id = m.host_id ORDER BY h.ip, m.username""",
         [("ip", "Device IP"), ("username", "User"), ("fingerprint", "Fingerprint"), ("mark", "Marked as"), ("name", "Name"),
-         ("created_at", "Marked (UTC)")]),
+         ("created_at", "Marked (UTC)"), ("deleted_key", "Set by deleting the Boltarr key")]),
     "ssh_key_installs.csv": ("""
         SELECT h.ip, i.*, (SELECT GROUP_CONCAT(IFNULL(k.name, k.fingerprint), ', ') FROM ssh_install_keys k WHERE k.install_id = i.id) AS keys
         FROM ssh_installs i JOIN hosts h ON h.id = i.host_id ORDER BY i.sent_at DESC""",
         [("ip", "Device IP"), ("username", "User"), ("keys", "Keys"), ("sent_at", "Sent (UTC)"), ("done_at", "Done (UTC)"),
          ("sender", "Sent from"), ("add_only", "Add only (1 = yes)"), ("removed", "Removed"), ("not_removed", "Not removed"),
-         ("unreadable", "Unreadable"), ("more_found", "More found")]),
+         ("unreadable", "Unreadable"), ("more_found", "More found"), ("reported_n", "Boltarr keys the device counted")]),
     "status_page_notices.csv": ("SELECT * FROM status_notices ORDER BY created_at DESC",
         [("title", "Title"), ("body", "Message"), ("kind", "Kind"), ("starts_at", "Shown from (UTC)"), ("ends_at", "Shown until (UTC)"),
          ("created_at", "Added (UTC)")]),

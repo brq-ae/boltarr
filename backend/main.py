@@ -1974,6 +1974,10 @@ def use_deploy_link(code: str, request: Request):
         return _deploy_gone()
     from fastapi.responses import PlainTextResponse
     with get_conn() as conn:
+        wrong = ssh_deploy.wrong_machine(conn, link, _client_ip(request))          # S-58
+        if wrong:
+            ssh_deploy.take_report(code)                                          # this code is spent
+            return PlainTextResponse("#boltarr-refuse " + wrong + "\n")
         text = ssh_deploy.payload(conn, link)
         ssh_deploy.mark_sent(conn, link, _client_ip(request))
     return PlainTextResponse(text)
@@ -2188,6 +2192,14 @@ def adopt_found_key(data: AdoptKeyIn):
                            (data.name, f"{f['key_type']} {f['blob']}", f["fingerprint"]))
         conn.commit()
         return dict(conn.execute("SELECT * FROM ssh_keys WHERE id=?", (cur.lastrowid,)).fetchone())
+
+
+@app.get("/api/ssh-overview")
+def ssh_overview():
+    """Where each key is, from what devices reported (SSH Keys page, S-58). Not in API v1:
+    it's a map of where each key gets you in."""
+    with get_conn() as conn:
+        return ssh_deploy.overview(conn)
 
 
 @app.get("/api/ssh-found")
@@ -2562,6 +2574,8 @@ def delete_host(ip: str):
         host = conn.execute("SELECT id FROM hosts WHERE ip=?", (ip,)).fetchone()
         if not host:
             raise HTTPException(404, "Host not found")
+        for a in _get_aliases(conn, host["id"]):            # S-58: its extra addresses' keys too
+            conn.execute("DELETE FROM ssh_access WHERE host_ip=?", (a,))
         conn.execute("DELETE FROM hosts WHERE ip=?", (ip,))
         conn.execute("DELETE FROM connections WHERE src_ip=? OR dst_ip=?", (ip, ip))
         conn.execute("DELETE FROM ssh_access WHERE host_ip=?", (ip,))   # a new device at this IP mustn't inherit keys
@@ -2579,6 +2593,10 @@ def bulk_delete_hosts(data: HostBulkDelete):
         return {"ok": True, "deleted": 0}
     with get_conn() as conn:
         ph = ",".join("?" * len(data.ips))
+        extra = [r[0] for r in conn.execute(f"SELECT a.ip FROM host_aliases a JOIN hosts h ON h.id = a.host_id WHERE h.ip IN ({ph})",
+                                            data.ips)]
+        if extra:
+            conn.execute(f"DELETE FROM ssh_access WHERE host_ip IN ({','.join('?' * len(extra))})", extra)
         conn.execute(f"DELETE FROM hosts WHERE ip IN ({ph})", data.ips)
         conn.execute(f"DELETE FROM connections WHERE src_ip IN ({ph}) OR dst_ip IN ({ph})",
                      data.ips + data.ips)
@@ -5109,6 +5127,10 @@ def add_ssh_key(data: SshKeyIn):
     key = data.public_key            # checked by SshKeyIn
     fp = _ssh_fingerprint(key)
     with get_conn() as conn:
+        same = ssh_deploy.blob_fingerprint(key)
+        for r in conn.execute("SELECT name, public_key FROM ssh_keys"):                 # S-58: one key, one name
+            if same and ssh_deploy.blob_fingerprint(r["public_key"]) == same:
+                raise HTTPException(409, f"This key is already in Boltarr as \u201c{r['name']}\u201d.")
         cur = conn.execute(
             "INSERT INTO ssh_keys (name, public_key, fingerprint) VALUES (?,?,?)",
             (data.name, key, fp)
@@ -5118,8 +5140,18 @@ def add_ssh_key(data: SshKeyIn):
     return dict(row)
 
 @app.delete("/api/ssh-keys/{key_id}", status_code=204)
-def delete_ssh_key(key_id: int):
+def delete_ssh_key(key_id: int, also_hand: bool = False):
+    """Boltarr's own copies go on each device's next run anyway. also_hand: copies added by hand
+    that devices reported are marked Remove too, so the next run takes this key, and only this
+    key, off every device (S-58: "I sold that laptop")."""
     with get_conn() as conn:
+        row = conn.execute("SELECT name, public_key, fingerprint FROM ssh_keys WHERE id=?", (key_id,)).fetchone()
+        if row and also_hand:
+            fp = ssh_deploy.blob_fingerprint(row["public_key"]) or row["fingerprint"]
+            for f in conn.execute("SELECT host_id, username, blob FROM ssh_found_keys WHERE fingerprint=?", (fp,)).fetchall():
+                conn.execute("DELETE FROM ssh_key_marks WHERE host_id=? AND username=? AND fingerprint=?", (f["host_id"], f["username"], fp))
+                conn.execute("INSERT INTO ssh_key_marks (host_id, username, fingerprint, mark, blob, name, deleted_key) "
+                             "VALUES (?,?,?,'remove',?,?,?)", (f["host_id"], f["username"], fp, f["blob"], row["name"], row["name"]))
         conn.execute("DELETE FROM ssh_keys WHERE id=?", (key_id,))
         conn.commit()
 

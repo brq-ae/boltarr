@@ -396,7 +396,9 @@ function hostsUpdateBulkBtn() {
 async function hostsDeleteSelected() {
   const ips = Array.from(document.querySelectorAll(".host-checkbox:checked")).map(cb => cb.dataset.ip);
   if (!ips.length) return showToast("Nothing selected");
-  if (!await askConfirm(`Delete ${ips.length} host${ips.length > 1 ? "s" : ""}?`, { text: "This can't be undone.", button: "Delete", danger: true })) return;
+  const withKeys = Object.keys(await sshKeysOn(ips));                 // S-58
+  const keysNote = withKeys.length ? ` ${withKeys.length === 1 ? "One of them has" : `${withKeys.length} of them have`} SSH keys (${_sshAnd(withKeys)}): Boltarr forgets that, but the keys stay on the machines.` : "";
+  if (!await askConfirm(`Delete ${ips.length} host${ips.length > 1 ? "s" : ""}?`, { text: "This can't be undone." + keysNote, button: "Delete", danger: true })) return;
   try { await api("DELETE", "/api/hosts", { ips }); }
   catch (e) { return tell("Couldn't delete", e.message); }
   await refreshAfterSave(_afterDeviceGone);

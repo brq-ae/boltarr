@@ -49,7 +49,7 @@ const DONE = /Done, but couldn't refresh the page/;
 (async () => {
   const cases = [
     ["adding a device", b => { b.d.getElementById("addHostIp").value = "10.45.0.2"; return b.w.saveAddHost(); }],
-    ["deleting a device", b => { const p = b.w.deleteHost("10.45.0.1"); b.d.getElementById("askOk").click(); return p; }],
+    ["deleting a device", async b => { const p = b.w.deleteHost("10.45.0.1"); await sleep(40); b.d.getElementById("askOk").click(); return p; }],   // S-58: asks after a quick SSH-keys look
     ["saving a subnet", b => { b.d.getElementById("subnetName").value = "Demo LAN"; b.d.getElementById("subnetCidr").value = "10.45.0.0/24"; return b.w.saveSubnet(); }],
   ];
   for (const [what, act] of cases) {

@@ -641,6 +641,10 @@ def init_db(path=None):
             # you dismissed it (hidden); it shows again, marked, if it's refused again
             "ALTER TABLE refused_hosts ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE refused_hosts ADD COLUMN came_back INTEGER NOT NULL DEFAULT 0",
+            # S-58: how many Boltarr keys the device counted in its file after the run (vs how many were sent)
+            "ALTER TABLE ssh_installs ADD COLUMN reported_n INTEGER",
+            # S-58: a "remove" mark set by deleting a Boltarr key (its name), so the page lists the copy with that key
+            "ALTER TABLE ssh_key_marks ADD COLUMN deleted_key TEXT",
         ]:
             if isinstance(sql, tuple):            # (step, one-time follow-up when the step ran now)
                 if _migrate(conn, sql[0]):
